@@ -27,20 +27,21 @@ function probe_fov_alignment
 %         box outside a recording (Go back keeps the editor open)
 %   K1    read_binning reads VBIN/HBIN of a FITS header; binning_mismatch
 %         refuses a recording with another binning
-%   D1    the calibration window: a typed position (asked again after a
-%         mistake), a measured one, a cancelled one, a same-size one kept
+%   D1    the calibration window places recordings by rule, without
+%         asking: the same centre for another size, the reconstruction
+%         frame for its size (a target shares no scene with the heart)
 %   F1-F5 still pixels give the position while the heart moves; the load
 %         dialog's question (measured, typed, same position, cancelled);
 %         the position's source survives JSON; cut folders of another
 %         position are not reused; another recording of the same size lends
 %         its alignment
 %   C1-C6 calibration: a recording with a smaller frame is placed in the
-%         reconstruction frame (measured), its tiles equal the
+%         reconstruction frame (same centre), its tiles equal the
 %         reconstruction-frame tiles where it has pixels and are zero
 %         elsewhere; check_frames takes it with its offset, refuses it
 %         without one, refuses one that misses a tile, and refuses a cut
-%         folder of another frame; C6 a recording that does not match well
-%         enough needs its position typed in
+%         folder of another frame; C1 and C6 a recording of another
+%         size is placed at the same centre, not measured on its images
 % Needs OM_APP_HEADLESS=1 (no windows). No data files.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_fov_alignment" -noFigureWindows
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -243,8 +244,8 @@ for f = 1:nfr
     imwrite(uint16(round(b(16:55, :))), cal_crop, 'WriteMode', mode);   % 40 rows from row 16
 end
 [place, perr] = rabbit_calibration.placement(rec_frame, [H W], cal_crop);
-check('C1', isempty(perr) && strcmp(place.source, 'measured') && isequal(place.offset, [15 0]) && ...
-    place.trusted && contains(place.note, 'shifted 15 px down'), sprintf('%s %s (%s)', mat2str(place.offset), place.note, place.why));
+check('C1', isempty(perr) && strcmp(place.source, 'same centre') && isequal(place.offset, [10 0]) && ...
+    contains(place.note, 'not checked against images'), sprintf('%s %s', mat2str(place.offset), place.note));
 win = [1 60; 61 150; 151 240; 241 300];
 tdir = fullfile(root, 'ctiles');
 [nf, Hc] = rabbit_calibration.write_tiles(cal_crop, tdir, win, [], struct('offset', [15 0], 'frame_hw', [H W]));
@@ -284,30 +285,28 @@ for f = 1:nfr
     imwrite(uint16(round(imgaussfilt(rand(45, W), 1.5) * 3000 + 100)), other, 'WriteMode', mode);
 end
 [place6, perr6] = rabbit_calibration.placement(rec_frame, [H W], other);
-check('C6', isempty(perr6) && isempty(place6.source) && ~place6.same_size && ~isempty(place6.why), place6.why);
+check('C6', isempty(perr6) && strcmp(place6.source, 'same centre') && isequal(place6.offset, [7 0]) && ~place6.same_size, place6.note);
 
 %% D: the calibration window's questions
 fake = struct('pycamset_python', '', 'pycamset_checkout', '', 'set_tool_path', @(varargin) [], ...
     'calibration_root', @() root, 'record_calibration_failure', @(varargin) [], 'cancel_calibration', @() []);
 win_bounds = spec.roi_bounds;
 w = rabbit_calibration_dialog(fake, win_bounds, 8000, @() [], [H W], [H W], rec_frame);
-headless_push('inputdlg', {'x', '1'});                % a mistake: asked again
-headless_push('inputdlg', {'15', '0'});
 okd1 = w.add_row(other, 'fit', 'PuzzleBoardCube', 7, 30, 'x');
 okd2 = w.add_row(cal_crop, 'holdout', 'PuzzleBoardCube', 7, 30, 'x');
-headless_push('inputdlg', {});                        % Cancel: not added
-okd3 = w.add_row(other, 'holdout', 'PuzzleBoardCube', 7, 30, 'x');
 same_other = fullfile(root, 'same_other.tif');
 for f = 1:nfr
     mode = 'overwrite'; if f > 1, mode = 'append'; end
     imwrite(uint16(round(imgaussfilt(rand(H, W), 1.5) * 3000 + 100)), same_other, 'WriteMode', mode);
 end
-okd4 = w.add_row(same_other, 'holdout', 'PuzzleBoardCube', 7, 30, 'x');   % default answer: They line up
+okd4 = w.add_row(same_other, 'holdout', 'PuzzleBoardCube', 7, 30, 'x');
 sp = w.make_spec();
-check('D1', okd1 && okd2 && ~okd3 && okd4 && numel(sp.recordings) == 3 && ...
-    isequal(sp.recordings(1).frame_offset, [15 0]) && strcmp(sp.recordings(1).offset_source, 'typed') && ...
-    isequal(sp.recordings(2).frame_offset, [15 0]) && strcmp(sp.recordings(2).offset_source, 'measured') && ...
-    isequal(sp.recordings(3).frame_offset, [0 0]) && strcmp(sp.recordings(3).offset_source, 'same frame'), ...
+q = getappdata(groot, 'om_headless_queue');
+check('D1', okd1 && okd2 && okd4 && numel(sp.recordings) == 3 && ...
+    isequal(sp.recordings(1).frame_offset, [7 0]) && strcmp(sp.recordings(1).offset_source, 'same centre') && ...
+    isequal(sp.recordings(2).frame_offset, [10 0]) && strcmp(sp.recordings(2).offset_source, 'same centre') && ...
+    isequal(sp.recordings(3).frame_offset, [0 0]) && strcmp(sp.recordings(3).offset_source, 'same frame') && ...
+    (~isfield(q, 'inputdlg') || isempty(q.inputdlg)), ...
     strjoin(w.Table.Data(:, 6)', ' | '));
 w.close_window();
 
