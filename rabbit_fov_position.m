@@ -718,8 +718,9 @@ classdef rabbit_fov_position
         function l = link(ka, A, a_hw, pa, kb, B, b_hw, pb)
             %% [row column score usable] of recording a in recording b, from either direction when kept
             % usable: the score is MIN_SCORE or more and the position is
-            % trusted or comes from a prior (an unsure image-search match
-            % says too little to check another position with)
+            % trusted, or comes from a prior the images moved by at most
+            % REFINE_MAX px (an unsure image-search match, or a prior moved
+            % further, says too little to check another position with)
             back = [];
             if ~isempty(ka) && ~isempty(kb)
                 back = rabbit_fov_position.pair_cache(sprintf('%s>%s>%s', kb, ka, ...
@@ -732,8 +733,10 @@ classdef rabbit_fov_position
                 e = rabbit_fov_position.pair(ka, A, a_hw, kb, B, b_hw, rabbit_fov_position.header_offset(pa, pb));
                 p = [e.off e.cols_off];
             end
+            moved = Inf;
+            if ~isempty(e.prior), moved = max(abs(e.refinement)); end
             ok = isfinite(e.ncc) && e.ncc >= rabbit_fov_position.MIN_SCORE && ...
-                (e.trusted || ~strcmp(e.hypothesis, 'image search'));
+                (e.trusted || moved <= rabbit_fov_position.REFINE_MAX);
             l = [p e.ncc ok];
         end
 
@@ -750,7 +753,6 @@ classdef rabbit_fov_position
             % recording, nearest in acquisition time first (FITS FRAME or
             % DATE, else the file time), at most n.
             % skipped: one phrase per reason, e.g. '1 under a calibration folder'.
-            paths = {};
             skipped = {};
             om_path = char(om_path); rec_path = char(rec_path);
             folders = {};
@@ -798,26 +800,26 @@ classdef rabbit_fov_position
         end
 
         function t = acquired(path)
-            %% When a recording was made (datenum): its FITS FRAME or DATE, else the file time; NaN when unknown
+            %% When a recording was made (seconds): its FITS FRAME or DATE, else the file time; NaN when unknown
             t = NaN;
             try
                 [~, ~, ext] = fileparts(char(path));
                 if any(strcmpi(ext, {'.fits', '.fit'}))
                     kw = fitsinfo(char(path)).PrimaryData.Keywords;
-                    names = upper(strtrim(kw(:, 1)));
+                    names = strtrim(kw(:, 1));
                     for key = {'FRAME', 'DATE'}
-                        v = kw(strcmp(names, key{1}), 2);
+                        v = kw(strcmpi(names, key{1}), 2);
                         if ~isempty(v) && ischar(v{1})
                             n = sscanf(strrep(strrep(v{1}, 'T', ' '), ':', ' '), '%d-%d-%d %d %d %f')';
                             if numel(n) >= 6
-                                t = datenum(n(1:6));
+                                t = posixtime(datetime(n(1:6)));
                                 return;
                             end
                         end
                     end
                 end
                 d = dir(char(path));
-                if isscalar(d), t = d.datenum; end
+                if isscalar(d), t = posixtime(datetime(d.datenum, 'ConvertFrom', 'datenum')); end
             catch
                 t = NaN;
             end
