@@ -63,7 +63,8 @@ classdef rabbit_fov_position
         MIN_MARGIN_FREE = 0.15 % the margin needed when no prior explains the position
         MIN_SCORE = 0.3        % and the score it needs at least
         CLOSURE_TOL = 2        % px two routes between the same recordings may differ by
-        MAX_MEMBERS = 6        % other recordings in the folder a line-up is checked against
+        MAX_MEMBERS = 3        % other recordings in the folder a line-up is checked against
+        SKIP_MARGIN = 0.3      % a prior the images did not move, with this margin, is not cross-checked
         REFINE_MAX = 8         % px the images may move a prior position and still be trusted
         FEATURE = 'intensity'  % what is compared: 'intensity' (the median frame) or 'gradient' (its gradient magnitude)
         DARK_PCT = 15          % the darkest pixels of a frame left out (percent): sensor noise and the sensor's own row pattern
@@ -266,31 +267,49 @@ classdef rabbit_fov_position
                 [size(b_st, 1) size(b_st, 2)], header);
         end
 
-        function est = measure_summaries(A, B, a_hw, b_hw, header)
+        function est = measure_summaries(A, B, a_hw, b_hw, header, quick)
             %% measure, from summaries already made (summarise) and the frame sizes
+            % quick (optional, default false): only the position and its
+            % prior, without the runner-up, margin or verdict (trusted
+            % false), for a route of the cross-check
+            if nargin < 6, quick = false; end
+            % Frames lit in turn: every pair of groups is searched, and the
+            % best kept; for a quick route only the pair whose coarse match
+            % is best (a quarter of the time with two lights in each)
+            pairs_ij = [repelem((1:numel(A))', numel(B), 1), repmat((1:numel(B))', numel(A), 1)];
+            if quick && size(pairs_ij, 1) > 1
+                best = -Inf; keep = 1;
+                for q = 1:size(pairs_ij, 1)
+                    G = rabbit_fov_position.coarse_map(A(pairs_ij(q, 1)), B(pairs_ij(q, 2)));
+                    if ~isempty(G) && max(G.cmap(:)) > best, best = max(G.cmap(:)); keep = q; end
+                end
+                pairs_ij = pairs_ij(keep, :);
+            end
             est = [];
-            for i = 1:numel(A)
-                for j = 1:numel(B)
-                    e = rabbit_fov_position.solve(A(i), B(j), a_hw, b_hw, header);
+            for q = 1:size(pairs_ij, 1)
+                i = pairs_ij(q, 1); j = pairs_ij(q, 2);
+                    e = rabbit_fov_position.solve(A(i), B(j), a_hw, b_hw, header, quick);
                     if numel(A) > 1 || numel(B) > 1
                         e.method = sprintf('%s; frames lit in turn, groups %d and %d compared', e.method, i, j);
                     end
                     if isempty(est) || (isfinite(e.ncc) && ~(e.ncc <= est.ncc))
                         est = e;
                     end
-                end
             end
             est.snapped = false;
             before = [est.off est.cols_off];
             % Where frame b is large enough to hold frame a in a direction
             % but a sticks out by just 1 px, a is put inside: areas of
             % interest usually share an edge, and a box at that edge would
-            % otherwise be refused for a pixel
-            if est.trusted && b_hw(1) >= a_hw(1) && (est.off == -1 || est.off == b_hw(1) - a_hw(1) + 1)
+            % otherwise be refused for a pixel. A quick route is put where
+            % the app would place it, so that routes and positions compare
+            % alike
+            placed = est.trusted || quick;
+            if placed && b_hw(1) >= a_hw(1) && (est.off == -1 || est.off == b_hw(1) - a_hw(1) + 1)
                 est.off = min(max(est.off, 0), b_hw(1) - a_hw(1));
                 est.snapped = true;
             end
-            if est.trusted && b_hw(2) >= a_hw(2) && (est.cols_off == -1 || est.cols_off == b_hw(2) - a_hw(2) + 1)
+            if placed && b_hw(2) >= a_hw(2) && (est.cols_off == -1 || est.cols_off == b_hw(2) - a_hw(2) + 1)
                 est.cols_off = min(max(est.cols_off, 0), b_hw(2) - a_hw(2));
                 est.snapped = true;
             end
@@ -299,34 +318,48 @@ classdef rabbit_fov_position
             end
         end
 
-        function est = solve(a, b, a_hw, b_hw, header)
-            %% The search for one pair of summaries (see measure)
-            est = struct('off', 0, 'cols_off', 0, 'ncc', NaN, 'overlap', NaN, 'edge', false, ...
-                'hypothesis', '', 'prior', [], 'prior_score', NaN, 'refinement', [], 'runner_up', [NaN NaN NaN], ...
-                'margin', NaN, 'candidates', struct('source', {}, 'off', {}, 'score', {}), ...
-                'trusted', false, 'snapped', false, 'why', '', ...
-                'method', 'median frames, masked normalised cross-correlation (Padfield 2012)');
+        function G = coarse_map(a, b)
+            %% The score of every shift on 4 x 4 block means, and what the full-resolution search needs ([] when too little to compare)
+            G = [];
             fa = a.feature; fb = b.feature;
             ma = a.mask & isfinite(fa); mb = b.mask & isfinite(fb);
             fa(~ma) = 0; fb(~mb) = 0;
             if min([size(fa) size(fb)]) < 16 || nnz(ma) < 256 || nnz(mb) < 256 || ...
                     max(fa(ma)) == min(fa(ma)) || max(fb(mb)) == min(fb(mb))
-                est.why = 'the two recordings share too few still pixels to compare';
                 return;
             end
-            min_share = 0.25 * min(numel(fa), numel(fb));   % frames overlap by at least this many pixels
-            min_used = 0.25 * min(nnz(ma), nnz(mb));        % and share at least this many counted pixels
-            % Coarse map of every shift on 4 x 4 block means
+            G.fa = fa; G.fb = fb; G.ma = ma; G.mb = mb;
+            G.min_share = 0.25 * min(numel(fa), numel(fb));   % frames overlap by at least this many pixels
+            G.min_used = 0.25 * min(nnz(ma), nnz(mb));        % and share at least this many counted pixels
             f = 4;
+            G.f = f;
             na = rabbit_stack_io.block_mean(double(ma), f);
             nb = rabbit_stack_io.block_mean(double(mb), f);
             ac = rabbit_stack_io.block_mean(fa, f) ./ max(na, eps);
             bc = rabbit_stack_io.block_mean(fb, f) ./ max(nb, eps);
             [cmap, ov] = rabbit_stack_io.masked_ncc(ac, bc, na > 0.5, nb > 0.5);
-            frames_c = rabbit_stack_io.masked_ncc_overlap(size(ac), size(bc));
-            cmap(frames_c * f * f < min_share | ov * f * f < min_used) = -Inf;
-            rows_c = ((1:size(cmap, 1))' - size(ac, 1)) * f;   % 0-based shift of each coarse row
-            cols_c = ((1:size(cmap, 2)) - size(ac, 2)) * f;
+            G.frames_c = rabbit_stack_io.masked_ncc_overlap(size(ac), size(bc));
+            cmap(G.frames_c * f * f < G.min_share | ov * f * f < G.min_used) = -Inf;
+            G.cmap = cmap;
+            G.rows_c = ((1:size(cmap, 1))' - size(ac, 1)) * f;   % 0-based shift of each coarse row
+            G.cols_c = ((1:size(cmap, 2)) - size(ac, 2)) * f;
+        end
+
+        function est = solve(a, b, a_hw, b_hw, header, quick)
+            %% The search for one pair of summaries (see measure and measure_summaries for quick)
+            if nargin < 6, quick = false; end
+            est = struct('off', 0, 'cols_off', 0, 'ncc', NaN, 'overlap', NaN, 'edge', false, ...
+                'hypothesis', '', 'prior', [], 'prior_score', NaN, 'refinement', [], 'runner_up', [NaN NaN NaN], ...
+                'margin', NaN, 'candidates', struct('source', {}, 'off', {}, 'score', {}), ...
+                'trusted', false, 'snapped', false, 'why', '', ...
+                'method', 'median frames, masked normalised cross-correlation (Padfield 2012)');
+            G = rabbit_fov_position.coarse_map(a, b);
+            if isempty(G)
+                est.why = 'the two recordings share too few still pixels to compare';
+                return;
+            end
+            fa = G.fa; fb = G.fb; ma = G.ma; mb = G.mb; f = G.f; cmap = G.cmap; frames_c = G.frames_c;
+            rows_c = G.rows_c; cols_c = G.cols_c; min_share = G.min_share; min_used = G.min_used;
             score = @(r, k) rabbit_fov_position.score_at(fa, fb, ma, mb, r, k, min_share, min_used);
             % Each prior, refined within its window
             pr = rabbit_fov_position.priors(a_hw, b_hw, header);
@@ -383,6 +416,10 @@ classdef rabbit_fov_position
                     break;
                 end
             end
+            if quick
+                est.why = 'not checked: a route of the cross-check';
+                return;
+            end
             % The runner-up: the best position more than APART px away
             D = rabbit_fov_position.APART;
             far = @(r, k) max(abs(r - win(1)), abs(k - win(2))) > D;
@@ -395,7 +432,7 @@ classdef rabbit_fov_position
             c(abs(rows_c - win(1)) <= D & abs(cols_c - win(2)) <= D) = -Inf;
             c(c < imdilate(c, ones(3))) = -Inf;
             [v, i] = sort(c(:), 'descend');
-            for q = find(isfinite(v(1:min(20, end))))'
+            for q = find(isfinite(v(1:min(8, end))))'
                 [ri, ki] = ind2sub(size(c), i(q));
                 cand(end + 1, :) = rabbit_fov_position.refine(score, [rows_c(ri) cols_c(ki)], 4, far); %#ok<AGROW>
             end
@@ -506,7 +543,6 @@ classdef rabbit_fov_position
             [v, n, nf] = rabbit_stack_io.ncc_at(fa, fb, r, k, ma, mb);
             if nf < min_share || n < min_used, v = -Inf; end
         end
-
         function tf = is_peak(score, c)
             %% No shift next to c scores higher than c (c: [row column score])
             tf = true;
@@ -534,7 +570,6 @@ classdef rabbit_fov_position
                 end
             end
         end
-
         function t = hypothesis_text(est)
             %% The hypothesis in plain words, e.g. 'same centre, refined by images (-7 rows, 0 columns)'
             t = '';
@@ -704,14 +739,19 @@ classdef rabbit_fov_position
             if isKey(kept, key), est = kept(key); end
         end
 
-        function est = pair(ka, A, a_hw, kb, B, b_hw, header)
+        function est = pair(ka, A, a_hw, kb, B, b_hw, header, quick)
             %% measure_summaries of a in b, kept by the recordings' keys (not kept when a key is '')
+            % quick (optional): as measure_summaries; a full measurement
+            % already kept serves a quick request too
+            if nargin < 8, quick = false; end
             key = sprintf('%s>%s>%s', ka, kb, mat2str(header));
             if ~isempty(ka) && ~isempty(kb)
                 est = rabbit_fov_position.pair_cache(key);
+                if isempty(est) && quick, est = rabbit_fov_position.pair_cache([key '>quick']); end
                 if ~isempty(est), return; end
             end
-            est = rabbit_fov_position.measure_summaries(A, B, a_hw, b_hw, header);
+            est = rabbit_fov_position.measure_summaries(A, B, a_hw, b_hw, header, quick);
+            if quick, key = [key '>quick']; end
             if ~isempty(ka) && ~isempty(kb), rabbit_fov_position.pair_cache(key, est); end
         end
 
@@ -719,18 +759,21 @@ classdef rabbit_fov_position
             %% [row column score usable] of recording a in recording b, from either direction when kept
             % usable: the score is MIN_SCORE or more and the position is
             % trusted, or comes from a prior the images moved by at most
-            % REFINE_MAX px (an unsure image-search match, or a prior moved
-            % further, says too little to check another position with)
+            % REFINE_MAX px (an image-search match, or a prior moved
+            % further, says too little to check another position with). A
+            % route is measured quickly (no runner-up, so never trusted by
+            % itself) unless a full measurement of the pair is kept.
             back = [];
             if ~isempty(ka) && ~isempty(kb)
-                back = rabbit_fov_position.pair_cache(sprintf('%s>%s>%s', kb, ka, ...
-                    mat2str(rabbit_fov_position.header_offset(pb, pa))));
+                bk = sprintf('%s>%s>%s', kb, ka, mat2str(rabbit_fov_position.header_offset(pb, pa)));
+                back = rabbit_fov_position.pair_cache(bk);
+                if isempty(back), back = rabbit_fov_position.pair_cache([bk '>quick']); end
             end
             if ~isempty(back)
                 e = back;
                 p = -[e.off e.cols_off];
             else
-                e = rabbit_fov_position.pair(ka, A, a_hw, kb, B, b_hw, rabbit_fov_position.header_offset(pa, pb));
+                e = rabbit_fov_position.pair(ka, A, a_hw, kb, B, b_hw, rabbit_fov_position.header_offset(pa, pb), true);
                 p = [e.off e.cols_off];
             end
             moved = Inf;
@@ -825,7 +868,7 @@ classdef rabbit_fov_position
             end
         end
 
-        function [est, cc] = assess(om_st, om_path, rec_path, exclude, n_loaded)
+        function [est, cc] = assess(om_st, om_path, rec_path, exclude, n_loaded, fig)
             %% The optical mapping frames' position in a reconstruction recording, checked against the folder
             % om_st: frames of the optical mapping recording (rows as
             % stored); om_path: its file ('' when not known); rec_path:
@@ -839,10 +882,16 @@ classdef rabbit_fov_position
             % value is not changed). cc: n (routes used), names, via (one
             % row per route), disagree, implied (the routes' median when
             % they agree among themselves within CLOSURE_TOL px, else
-            % []), skipped (why recordings were left out) and text (for
-            % History).
+            % []), skipped (why recordings were left out), cancelled and
+            % text (for History). Each other recording is measured against
+            % the optical mapping and the reconstruction recordings only.
+            % fig (optional): a figure for a progress dialog with Cancel;
+            % Cancel keeps the position's own verdict. No check is made
+            % when the position is a prior the images did not move, with a
+            % margin of SKIP_MARGIN or more.
             if nargin < 4, exclude = {}; end
             if nargin < 5, n_loaded = size(om_st, 3); end
+            if nargin < 6, fig = []; end
             O = rabbit_fov_position.summarise(om_st);
             o_hw = [size(om_st, 1) size(om_st, 2)];
             ko = rabbit_fov_position.file_key(om_path);
@@ -851,11 +900,33 @@ classdef rabbit_fov_position
             kr = rabbit_fov_position.file_key(rec_path);
             est = rabbit_fov_position.pair(ko, O, o_hw, kr, R, r_hw, rabbit_fov_position.header_offset(om_path, rec_path));
             cc = struct('n', 0, 'names', {{}}, 'via', zeros(0, 2), 'disagree', false, 'implied', [], ...
-                'skipped', '', 'text', '');
+                'skipped', '', 'cancelled', false, 'text', '');
+            if est.trusted && ~isempty(est.prior) && all(est.refinement == 0) && ...
+                    est.margin >= rabbit_fov_position.SKIP_MARGIN
+                cc.text = sprintf(['cross-check not needed: the position is exactly the %s, with a margin of %.2f ' ...
+                    'over the next best place'], est.hypothesis, est.margin);
+                return;
+            end
             [paths, skipped] = rabbit_fov_position.folder_members(om_path, rec_path, exclude, ...
                 rabbit_fov_position.MAX_MEMBERS);
+            dlg = [];
+            if ~isempty(fig) && ~isempty(paths)
+                dlg = uiprogressdlg(fig, 'Title', 'Line up the reconstruction recording', 'Cancelable', 'on', ...
+                    'Message', sprintf('Checking the position against %d other recordings in this folder... 0 of %d', ...
+                    numel(paths), numel(paths)), 'Value', 0);
+                closer = onCleanup(@() close(dlg));
+            end
             n_bad = 0;
             for p = 1:numel(paths)
+                if ~isempty(dlg)
+                    if dlg.CancelRequested
+                        cc.cancelled = true;
+                        break;
+                    end
+                    dlg.Message = sprintf('Checking the position against %d other recordings in this folder... %d of %d', ...
+                        numel(paths), p, numel(paths));
+                    dlg.Value = (p - 1) / numel(paths);
+                end
                 try
                     [M, m_hw] = rabbit_fov_position.summary_of(paths{p});
                 catch
@@ -874,6 +945,12 @@ classdef rabbit_fov_position
                     [~, nm, ex] = fileparts(paths{p});
                     cc.names{end + 1} = [nm ex];
                 end
+            end
+            if cc.cancelled
+                cc.via = zeros(0, 2);
+                cc.names = {};
+                cc.text = 'cross-check cancelled; position not checked against other recordings';
+                return;
             end
             if n_bad > 0, skipped{end + 1} = sprintf('%d not readable or without enough still pixels', n_bad); end
             cc.skipped = strjoin(skipped, ', ');
@@ -947,7 +1024,7 @@ classdef rabbit_fov_position
                 end
                 try
                     [est, cc] = rabbit_fov_position.assess(om_st, om_path, stack.source, exclude, ...
-                        size(main.data.image_stack, 3));
+                        size(main.data.image_stack, 3), fig);
                 catch
                     est = [];   % not measurable: asked below as untrusted
                 end
@@ -1262,7 +1339,7 @@ classdef rabbit_fov_position
             if isempty(m) || ~isstruct(m)
                 t = sprintf('%s lined up with the optical mapping image as it is (same frame).', what);
                 if isfield(res, 'check') && ~isempty(res.check)
-                    t = sprintf('%s Cross-check: %s.', t, res.check);
+                    t = sprintf('%s %s%s.', t, upper(res.check(1)), res.check(2:end));
                 end
                 return;
             end
@@ -1281,7 +1358,7 @@ classdef rabbit_fov_position
                     t = sprintf('%s lined up: %s (as the %s recording, same frame size).', what, pos, m.follows);
             end
             if isfield(res, 'check') && ~isempty(res.check)
-                t = sprintf('%s Cross-check: %s.', t, res.check);
+                t = sprintf('%s %s%s.', t, upper(res.check(1)), res.check(2:end));
             end
         end
 
