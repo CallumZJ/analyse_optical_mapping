@@ -25,8 +25,7 @@ classdef rabbit_fov_position
     % and how far the images moved it. A position no prior explains needs
     % the larger margin MIN_MARGIN_FREE. A prior the images moved by more
     % than CLOSURE_TOL px is taken only when the move is at most REFINE_MAX
-    % px and the score gains at least REFINE_GAIN on the prior position
-    % itself. When the app is not sure it offers its two best places, each
+    % px and the score there is at least that at the prior position itself. When the app is not sure it offers its two best places, each
     % with where it came from. Three or more recordings of one scene can be
     % checked together (joint): their positions must add up, and a pair
     % that does not is asked about with the value the others imply. A
@@ -60,7 +59,6 @@ classdef rabbit_fov_position
         MIN_SCORE = 0.3        % and the score it needs at least
         CLOSURE_TOL = 2        % px two routes between the same recordings may differ by
         REFINE_MAX = 8         % px the images may move a prior position and still be trusted
-        REFINE_GAIN = 0.02     % and the score gain over the prior position itself that move needs
         FEATURE = 'intensity'  % what is compared: 'intensity' (the median frame) or 'gradient' (its gradient magnitude)
         DARK_PCT = 15          % the darkest pixels of a frame left out (percent): sensor noise and the sensor's own row pattern
     end
@@ -413,20 +411,18 @@ classdef rabbit_fov_position
             if isempty(est.prior), need = rabbit_fov_position.MIN_MARGIN_FREE; end
             est.trusted = est.margin >= need && best_v >= rabbit_fov_position.MIN_SCORE;
             % A prior the images moved is taken only when they moved it by
-            % at most REFINE_MAX px and the match improved clearly on the
-            % prior position itself; a move within CLOSURE_TOL px is
-            % measurement noise and counts as confirming the prior
+            % at most REFINE_MAX px and the match there is at least as good
+            % as at the prior position itself; a move within CLOSURE_TOL px
+            % is measurement noise and counts as confirming the prior
             moved = 0;
             if ~isempty(est.prior), moved = max(abs(est.refinement)); end
             refine_why = '';
             if moved > rabbit_fov_position.REFINE_MAX
-                refine_why = sprintf('the images moved the %s position by %d rows and %d columns, more than %d px', ...
-                    est.hypothesis, est.refinement(1), est.refinement(2), rabbit_fov_position.REFINE_MAX);
-            elseif moved > rabbit_fov_position.CLOSURE_TOL && ...
-                    ~(best_v - est.prior_score >= rabbit_fov_position.REFINE_GAIN)
-                refine_why = sprintf(['moving the %s position by %d rows and %d columns improves the match only ' ...
-                    'slightly (score %.2f against %.2f)'], est.hypothesis, est.refinement(1), est.refinement(2), ...
-                    best_v, est.prior_score);
+                refine_why = sprintf('the images moved the %s position by %s, more than %d px', ...
+                    est.hypothesis, rabbit_fov_position.move_text(est.refinement), rabbit_fov_position.REFINE_MAX);
+            elseif moved > rabbit_fov_position.CLOSURE_TOL && ~(best_v >= est.prior_score)
+                refine_why = sprintf(['moving the %s position by %s does not improve the match (score %.2f ' ...
+                    'against %.2f)'], est.hypothesis, rabbit_fov_position.move_text(est.refinement), best_v, est.prior_score);
             end
             if est.trusted && ~isempty(refine_why)
                 est.trusted = false;
@@ -470,6 +466,19 @@ classdef rabbit_fov_position
             end
             [~, o] = sort([c.score], 'descend');
             c = c(o);
+        end
+
+        function off = suggested(est)
+            %% The shift filled in when the app asks (without another recording to go through)
+            % The prior position when the images moved it more than
+            % REFINE_MAX px (too far to be the better guess), else the
+            % better-scoring of the offered places.
+            off = [est.off est.cols_off];
+            if ~isempty(est.prior) && max(abs(est.refinement)) > rabbit_fov_position.REFINE_MAX
+                off = est.prior;
+            elseif isfield(est, 'candidates') && ~isempty(est.candidates)
+                off = est.candidates(1).off;
+            end
         end
 
         function t = unsure_text(est)
@@ -526,8 +535,22 @@ classdef rabbit_fov_position
             if all(est.refinement == 0)
                 t = [t ', confirmed by images'];
             else
-                t = sprintf('%s, refined by images (%d rows, %d columns)', t, est.refinement(1), est.refinement(2));
+                t = sprintf('%s, refined by images (%s)', t, rabbit_fov_position.move_text(est.refinement));
             end
+        end
+
+        function t = move_text(d)
+            %% A move in words without its zero parts: '7 rows', '-4 columns', '7 rows and -4 columns'
+            parts = {};
+            names = {'row', 'column'};
+            for k = 1:2
+                if d(k) ~= 0
+                    s = 's'; if abs(d(k)) == 1, s = ''; end
+                    parts{end + 1} = sprintf('%d %s%s', d(k), names{k}, s); %#ok<AGROW>
+                end
+            end
+            t = strjoin(parts, ' and ');
+            if isempty(t), t = 'nothing'; end
         end
 
         function c = closure(om_in_this, om_in_other, other_in_this)
@@ -766,7 +789,7 @@ classdef rabbit_fov_position
             % or ''; res.note: what was offered, for History.
             % When the app is not sure it offers its two best places, each
             % with where it came from, and fills the typed shift with the
-            % better one, or with the value the other recordings imply.
+            % value the other recordings imply, else as suggested says.
             % alt (optional): struct label, mapping, note: another
             % loaded recording of the same frame size whose alignment can be
             % reused; offered first when the app is not sure of its own
@@ -824,7 +847,7 @@ classdef rabbit_fov_position
                         'UniformOutput', false);
                     [labels, keep] = unique(labels, 'stable');
                     cands = cands(keep);
-                    if ~isempty(cands), prefill_off = cands(1).off; end
+                    if measured, prefill_off = rabbit_fov_position.suggested(est); end
                     if isempty(cands)
                         msg = sprintf('The app could not compare the %s recording with the optical mapping recording.', which);
                     else
