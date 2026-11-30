@@ -676,6 +676,28 @@ classdef rabbit_fov_position
             end
         end
 
+        function t = progress_text(k, n, took)
+            %% The progress message while member k of n is checked; took: seconds each member done so far took
+            % What the app does and why, with the time left: 'estimating...'
+            % until a member is done, then the mean time per member times
+            % the members left, rounded (about 25 s, about 1 min 10 s)
+            if isempty(took)
+                left = 'estimating...';
+            else
+                s = mean(took) * (n - numel(took));
+                if s < 60
+                    left = sprintf('about %d s left', max(5, 5 * round(s / 5)));
+                else
+                    s = 10 * round(s / 10);
+                    left = sprintf('about %d min', floor(s / 60));
+                    if mod(s, 60) > 0, left = sprintf('%s %d s', left, mod(s, 60)); end
+                    left = [left ' left'];
+                end
+            end
+            t = sprintf(['Checking where the reconstruction recording sits against %d other recordings in this ' ...
+                'folder (%d of %d, %s). Cancel skips this check.'], n, k, n, left);
+        end
+
         function k = file_key(path)
             %% A recording's identity for the caches: its path, size and modification time ('' when not there)
             k = '';
@@ -912,19 +934,21 @@ classdef rabbit_fov_position
             dlg = [];
             if ~isempty(fig) && ~isempty(paths)
                 dlg = uiprogressdlg(fig, 'Title', 'Line up the reconstruction recording', 'Cancelable', 'on', ...
-                    'Message', sprintf('Checking the position against %d other recordings in this folder... 0 of %d', ...
-                    numel(paths), numel(paths)), 'Value', 0);
+                    'Message', rabbit_fov_position.progress_text(1, numel(paths), []), 'Value', 0);
                 closer = onCleanup(@() close(dlg));
             end
             n_bad = 0;
+            took = [];   % seconds each member took, for the time left
+            started = [];
             for p = 1:numel(paths)
+                if ~isempty(started), took(end + 1) = toc(started); end %#ok<AGROW>
+                started = tic;
                 if ~isempty(dlg)
                     if dlg.CancelRequested
                         cc.cancelled = true;
                         break;
                     end
-                    dlg.Message = sprintf('Checking the position against %d other recordings in this folder... %d of %d', ...
-                        numel(paths), p, numel(paths));
+                    dlg.Message = rabbit_fov_position.progress_text(p, numel(paths), took);
                     dlg.Value = (p - 1) / numel(paths);
                 end
                 try

@@ -37,9 +37,10 @@ function probe_fov_priors
 %         position is asked about with their value filled in; an unrelated
 %         recording changes no value silently; a second check reads no
 %         frames (cache)
-%   X5-X7 Cancel in the progress dialog keeps the position's verdict and
+%   X5-X8 Cancel in the progress dialog keeps the position's verdict and
 %         History says so; at most three other recordings are used; a
-%         prior the images did not move, with a clear margin, is not checked
+%         prior the images did not move, with a clear margin, is not checked;
+%         the progress shows estimating..., then the time left
 % Needs OM_APP_HEADLESS=1 (no windows). No data files.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_fov_priors" -noFigureWindows
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -312,9 +313,22 @@ res5 = rabbit_fov_position.line_up(app_x, fig, 'reconstruction', struct('source'
 rmappdata(groot, 'om_headless_cancel_after');
 hl = cellstr(app_x.history_field.Value);
 check('X5', cc5.cancelled && e5.trusted && cc5.n == 0 && res5.ok && strcmp(res5.how, 'measured') && ...
-    contains(prog.MessageHistory{1}, 'Checking the position against 3 other recordings in this folder... 0 of 3') && ...
+    contains(prog.MessageHistory{1}, 'against 3 other recordings in this folder (1 of 3, estimating...)') && ...
     contains(hl{end}, 'Cross-check cancelled; position not checked against other recordings'), ...
     sprintf('%s | %s', prog.MessageHistory{1}, hl{end}));
+% X8: the time left: estimating until a member is done, then about ... left
+rabbit_fov_position.pair_cache('clear');
+[~, cc8] = rabbit_fov_position.assess(a_mem, om_x, rec_x, {}, size(a_mem, 3), fig);
+prog = getappdata(groot, 'om_headless_last_progress');
+mh = prog.MessageHistory;
+t1 = rabbit_fov_position.progress_text(2, 3, 12);
+t2 = rabbit_fov_position.progress_text(2, 3, 35);
+t3 = rabbit_fov_position.progress_text(3, 3, [20 22]);
+check('X8', contains(mh{1}, '(1 of 3, estimating...)') && any(contains(mh, '(2 of 3, about ')) && ...
+    contains(mh{end}, '(3 of 3, about ') && contains(mh{1}, 'Cancel skips this check') && ...
+    contains(t1, '(2 of 3, about 25 s left)') && contains(t2, '(2 of 3, about 1 min 10 s left)') && ...
+    contains(t3, 'about 20 s left') && cc8.n >= 1, sprintf('%s | %s | %s | %s', mh{1}, mh{end}, t1, t2));
+
 % X6: at most three other recordings, the nearest in time
 write_stack(fullfile(xdir, 'm3.tif'), record(B(1) + 30, B(2) + 120, 240, 1060, 8, base));
 write_stack(fullfile(xdir, 'm4.tif'), record(B(1) + 20, B(2) + 80, 260, 1140, 8, other));
