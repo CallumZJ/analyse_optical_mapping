@@ -340,9 +340,10 @@ end
         function [place, err] = placement(rec_source, rec_hw, cal_path, roi_json, held)
             %% Where a calibration recording's frames sit in the reconstruction frame, if it can be measured
             % Same camera, not moved: the two frames differ only by the
-            % camera's area of interest. Measured on the still pixels of up
-            % to 30 frames of each and checked on the odd and the even
-            % frames (rabbit_fov_position.measure). A cube recording and
+            % camera's area of interest. Measured on the static structure of
+            % up to 30 frames of each, from the usual places of an area of
+            % interest and the headers' position, and trusted on its margin
+            % over the next best place (rabbit_fov_position.measure). A cube recording and
             % the heart recording usually do not look alike enough (no
             % agreement on the reference rabbit data), so the window asks
             % for the position then
@@ -373,7 +374,7 @@ end
             %       in the app only)
             if nargin < 5, held = []; end
             place = struct('offset', [], 'score', NaN, 'note', '', 'source', '', 'trusted', false, ...
-                'why', '', 'same_size', false);
+                'why', '', 'same_size', false, 'hypothesis', '', 'confidence', NaN);
             err = '';
             [~, nm, ex] = fileparts(cal_path);
             nm = [nm ex];
@@ -424,10 +425,13 @@ end
                             'the %dx%d of the reconstruction images'], rec_source, size(ref, 1), size(ref, 2), ...
                             rec_hw(1), rec_hw(2));
                     else
-                        est = rabbit_fov_position.measure(rabbit_fov_position.sample_frames(cal_path), ref);
+                        est = rabbit_fov_position.measure(rabbit_fov_position.sample_frames(cal_path), ref, ...
+                            rabbit_fov_position.header_offset(cal_path, rec_source));
                         place.trusted = est.trusted;
                         place.score = est.ncc;
                         place.why = est.why;
+                        place.hypothesis = rabbit_fov_position.hypothesis_text(est);
+                        place.confidence = est.margin;
                         if est.trusted
                             place.offset = [est.off est.cols_off];
                             place.source = 'measured';
@@ -457,10 +461,12 @@ end
             if strcmp(place.source, 'measured')
                 if isequal(place.offset, [0 0]) && place.same_size
                     place.source = 'same frame';
-                    place.note = sprintf('lines up with the reconstruction recording (checked by the app, score %.2f)', place.score);
+                    place.note = sprintf(['lines up with the reconstruction recording (checked by the app, score %.2f, ' ...
+                        'confidence %.2f)'], place.score, place.confidence);
                 else
                     place.note = sprintf(['lined up by the app: shifted %d px down and %d px right in the ' ...
-                        'reconstruction image (score %.2f)'], place.offset(1), place.offset(2), place.score);
+                        'reconstruction image (%s; score %.2f, confidence %.2f)'], place.offset(1), place.offset(2), ...
+                        place.hypothesis, place.score, place.confidence);
                 end
             end
         end
