@@ -325,8 +325,9 @@ for f = 1:12
     om_st(:, :, f) = s2(41:80, 31:230);
 end
 est = rabbit_fov_position.measure(om_st, rec_st);
-check('F1', est.trusted && isequal([est.off est.cols_off], [30 20]) && isequal(est.halves, [30 20; 30 20]), ...
-    sprintf('%s, halves %s, score %.3f', mat2str([est.off est.cols_off]), mat2str(est.halves), est.ncc));
+check('F1', est.trusted && isequal([est.off est.cols_off], [30 20]) && strcmp(est.hypothesis, 'same centre'), ...
+    sprintf('%s (%s), score %.3f, margin %.3f', mat2str([est.off est.cols_off]), ...
+    rabbit_fov_position.hypothesis_text(est), est.ncc, est.margin));
 fig = uifigure('Visible', 'off');
 figc = onCleanup(@() delete(fig));
 r1 = rabbit_fov_position.ask_om_position(fig, 'reconstruction', om_hw, [100 240], est);   % default: use it
