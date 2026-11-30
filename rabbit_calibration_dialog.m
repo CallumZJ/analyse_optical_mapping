@@ -38,7 +38,6 @@ classdef rabbit_calibration_dialog < handle
         Reference = ''      % the reconstruction recording, to place the calibration frames against
         RoiJson = ''        % the ROI file, whose region-dialog line-ups can place a calibration recording
         Held = []           % the line-ups the app holds now, when the ROI file has none
-        SameSizeAnswer = '' % the file whose "They line up" answer also covers later same-size recordings
         Places = {}         % per table row: struct offset, score, note, source (rabbit_calibration.placement)
         LastDir = ''        % folder of the last calibration
         LastOk = false
@@ -150,10 +149,9 @@ classdef rabbit_calibration_dialog < handle
         function ok = add_row(obj, path, role, type, n_points, edge_mm, ~)
             % (a 7th argument, an Edge from value from older callers, is ignored)
             %% One recording in the table, with its frame placed in the reconstruction frame
-            % A measured, trusted position is used; a same-size recording
-            % that could not be measured is asked about (same position or
-            % typed); one of another size needs its position typed in. A
-            % cancelled question leaves the recording out.
+            % The position follows rabbit_calibration.placement's rule (a
+            % calibration target shares no scene with the heart, so it is
+            % not measured on the images); Set position types another.
             ok = false;
             place = struct('offset', [], 'score', NaN, 'note', '', 'source', '');
             if ~isempty(obj.FrameHw)
@@ -162,64 +160,12 @@ classdef rabbit_calibration_dialog < handle
                     uialert(obj.Figure, err, 'Rig calibration');
                     return;
                 end
-                if isempty(p.source)
-                    p = obj.ask_unmeasured(char(path), p);
-                    if isempty(p), return; end
-                end
                 place = struct('offset', p.offset, 'score', p.score, 'note', p.note, 'source', p.source);
             end
             obj.Places{end + 1} = place;
             obj.Table.Data = [obj.Table.Data; {char(path), char(role), char(type), obj.cell_text(n_points), ...
                 obj.cell_text(edge_mm), place.note}];
             ok = true;
-        end
-
-        function p = ask_unmeasured(obj, path, p)
-            %% The user's answer for a recording the app could not line up itself; [] when cancelled
-            % In plain words; the numbers only in the fields
-            [~, nm, ex] = fileparts(path);
-            % One answer for all recordings of the reconstruction's size:
-            % asked for the first only
-            if p.same_size && ~isempty(obj.SameSizeAnswer)
-                p.offset = [0 0];
-                p.source = 'same frame';
-                p.note = sprintf('lines up with the reconstruction recording (same size; not checked; as answered for %s)', ...
-                    obj.SameSizeAnswer);
-                return;
-            end
-            while true
-                if p.same_size
-                    answer = uiconfirm(obj.Figure, sprintf(['%s%s is the same size as the reconstruction ' ...
-                        'recording, but the two look too different for the app to check that they line up (a cube ' ...
-                        'recording rarely looks like the heart recording). It is taken to line up unless you enter a ' ...
-                        'shift; the answer also holds for further recordings of this size.'], nm, ex), 'Line up the calibration recording', ...
-                        'Options', {'They line up', 'Enter the shift...', 'Cancel'}, 'DefaultOption', 1, ...
-                        'CancelOption', 3, 'Icon', 'warning');
-                else
-                    answer = 'Enter the shift...';
-                end
-                switch answer
-                    case 'They line up'
-                        p.offset = [0 0];
-                        p.source = 'same frame';
-                        p.note = 'lines up with the reconstruction recording (same size; not checked)';
-                        obj.SameSizeAnswer = [nm ex];
-                        return;
-                    case 'Enter the shift...'
-                        new = obj.ask_position(path, [], p.score, p.same_size);
-                        if ~isempty(new)
-                            p.offset = new.offset; p.source = new.source; p.note = new.note;
-                            return;
-                        end
-                        if ~p.same_size
-                            p = [];   % no shift, no recording
-                            return;
-                        end
-                    otherwise
-                        p = [];
-                        return;
-                end
-            end
         end
 
         function place = ask_position(obj, path, off, score, same_size)
