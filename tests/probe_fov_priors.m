@@ -32,6 +32,11 @@ function probe_fov_priors
 %   G2-G3 a calibration recording is placed by rule (same centre; the
 %         reconstruction's placement at its size), and History says it was
 %         not checked against images
+%   X1-X4 the cross-check against the other recordings in the folder:
+%         they agree and the position stays trusted; a mis-measured
+%         position is asked about with their value filled in; an unrelated
+%         recording changes no value silently; a second check reads no
+%         frames (cache)
 % Needs OM_APP_HEADLESS=1 (no windows). No data files.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_fov_priors" -noFigureWindows
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -243,6 +248,59 @@ res = rabbit_fov_position.line_up(main, fig, 'calibration', struct('source', rec
 lines = cellstr(main.history_field.Value);
 check('G3', res.ok && strcmp(res.mapping.follows, 'reconstruction') && res.mapping.om_window_in_rec.off == 50 && ...
     contains(lines{end}, 'placed by the reconstruction recording''s placement (same area)'), lines{end});
+
+%% X1-X4: the cross-check against the other recordings in the folder
+xdir = fullfile(root, 'folder');
+mkdir(xdir);
+    function write_stack(path, st)
+        for fr = 1:size(st, 3)
+            wm = 'overwrite'; if fr > 1, wm = 'append'; end
+            imwrite(uint16(st(:, :, fr)), path, 'WriteMode', wm);
+        end
+    end
+a_st = record(B(1) + 50, B(2) + 150, 200, 1000, 16, other);
+om_x = fullfile(xdir, 'om.tif'); write_stack(om_x, a_st);
+rec_x = fullfile(xdir, 'rec.tif'); write_stack(rec_x, b_st);
+write_stack(fullfile(xdir, 'm1.tif'), record(B(1) + 25, B(2) + 100, 250, 1100, 12, base));
+write_stack(fullfile(xdir, 'm2.tif'), record(B(1) + 40, B(2) + 50, 220, 1200, 12, other));
+mkdir(fullfile(xdir, 'calibration'));
+write_stack(fullfile(xdir, 'calibration', 'cube.tif'), single(rand(260, 1100, 4) * 1000));
+a_mem = single(uint16(a_st));                       % the frames as the app holds them
+rabbit_fov_position.summary_of('', 'clear');
+tic; [e, cc] = rabbit_fov_position.assess(a_mem, om_x, rec_x); t1 = toc;
+check('X1', e.trusted && isequal([e.off e.cols_off], [50 150]) && cc.n == 2 && ~cc.disagree && ...
+    isequal(cc.implied, [50 150]) && contains(cc.text, 'checked against 2 other recordings in this folder'), ...
+    sprintf('%s (%s); %s', mat2str([e.off e.cols_off]), rabbit_fov_position.hypothesis_text(e), cc.text));
+reads = rabbit_fov_position.summary_of('', 'stats');
+tic; [e2, cc2] = rabbit_fov_position.assess(a_mem, om_x, rec_x); t2 = toc;
+check('X4', rabbit_fov_position.summary_of('', 'stats') == reads && isequal(e2.off, e.off) && cc2.n == 2, ...
+    sprintf('second check read no frames (%d read by the first); %.1f s then %.1f s', reads, t1, t2));
+% a mis-measured position: kept as if the measurement had said 10 rows lower
+ko = sprintf('%s|%d frames', rabbit_fov_position.file_key(om_x), size(a_mem, 3));
+wrong = e; wrong.off = 60;
+rabbit_fov_position.pair_cache(sprintf('%s>%s>%s', ko, rabbit_fov_position.file_key(rec_x), mat2str([])), wrong);
+[e3, cc3] = rabbit_fov_position.assess(a_mem, om_x, rec_x);
+app_x = struct('data', struct('image_stack', a_mem, 'height', 200, 'width', 1000, 'calibration_loaded', false, ...
+    'reconstruction_loaded', false, 'reconstruction_fov_mapping', [], 'calibration_fov_mapping', []), ...
+    'file_info', struct('file', 'om.tif', 'name', 'om.tif', 'path', [xdir filesep], 'type', '.tif'), ...
+    'history_field', uitextarea(fig, 'Value', {''}));
+setappdata(groot, 'om_headless_dialogs', []);
+headless_push('inputdlg', {'50', '150'});
+res = rabbit_fov_position.line_up(app_x, fig, 'reconstruction', struct('source', rec_x, 'height', 300, 'width', 1300));
+dlg = getappdata(groot, 'om_headless_dialogs');
+q = dlg(strcmp({dlg.kind}, 'uiconfirm'));
+hl = cellstr(app_x.history_field.Value);
+check('X2', ~e3.trusted && e3.off == 60 && cc3.disagree && isequal(cc3.implied, [50 150]) && res.ok && ...
+    isscalar(q) && contains(q.message, 'it starts 50 px down and 150 px right; that is filled in') && ...
+    contains(hl{end}, 'which put it elsewhere, so the app asked'), sprintf('%s | %s', q.message, hl{end}));
+% an unrelated recording in the folder: no value changes silently
+rng(13);
+write_stack(fullfile(xdir, 'unrelated.tif'), single(repmat(imgaussfilt(rand(300, 1300), 3) * 2000, 1, 1, 6)));
+rabbit_fov_position.pair_cache('clear');
+[e4, cc4] = rabbit_fov_position.assess(a_mem, om_x, rec_x);
+check('X3', isequal([e4.off e4.cols_off], [50 150]) && e4.trusted == ~cc4.disagree && ...
+    ~any(strcmp(cc4.names, 'cube.tif')), sprintf('%s, trusted %d; %s', mat2str([e4.off e4.cols_off]), ...
+    e4.trusted, cc4.text));
 
 fprintf('RESULT: %d passed, %d failed\n', pass, fail);
 if fail == 0

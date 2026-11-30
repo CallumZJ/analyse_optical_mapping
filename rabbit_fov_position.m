@@ -31,7 +31,12 @@ classdef rabbit_fov_position
     % that does not is asked about with the value the others imply. A
     % calibration recording shows a target, not the heart, so it shares no
     % scene with the others: it is placed by rule (place_calibration) and
-    % kept out of these checks.
+    % kept out of these checks. When a reconstruction recording is lined up,
+    % up to MAX_MEMBERS other recordings in the same folders give second
+    % routes (assess): if any lands more than CLOSURE_TOL px away, a trusted
+    % position becomes a question (its value is never changed), with their
+    % value filled in when they agree among themselves. Summaries and
+    % measurements are kept for the MATLAB session (summary_of, pair_cache).
     % What is compared. Each recording is summarised by the median of up to
     % N_FRAMES evenly spaced frames, each frame divided by its own mean
     % (a change of brightness does not count). When the frame means fall
@@ -58,6 +63,7 @@ classdef rabbit_fov_position
         MIN_MARGIN_FREE = 0.15 % the margin needed when no prior explains the position
         MIN_SCORE = 0.3        % and the score it needs at least
         CLOSURE_TOL = 2        % px two routes between the same recordings may differ by
+        MAX_MEMBERS = 6        % other recordings in the folder a line-up is checked against
         REFINE_MAX = 8         % px the images may move a prior position and still be trusted
         FEATURE = 'intensity'  % what is compared: 'intensity' (the median frame) or 'gradient' (its gradient magnitude)
         DARK_PCT = 15          % the darkest pixels of a frame left out (percent): sensor noise and the sensor's own row pattern
@@ -255,10 +261,13 @@ classdef rabbit_fov_position
             % trusted, snapped, why (plain words when not trusted), method.
             if nargin < 3, header = []; end
             if nargin < 4, feature = rabbit_fov_position.FEATURE; end
-            A = rabbit_fov_position.summarise(a_st, feature);
-            B = rabbit_fov_position.summarise(b_st, feature);
-            a_hw = [size(a_st, 1) size(a_st, 2)];
-            b_hw = [size(b_st, 1) size(b_st, 2)];
+            est = rabbit_fov_position.measure_summaries(rabbit_fov_position.summarise(a_st, feature), ...
+                rabbit_fov_position.summarise(b_st, feature), [size(a_st, 1) size(a_st, 2)], ...
+                [size(b_st, 1) size(b_st, 2)], header);
+        end
+
+        function est = measure_summaries(A, B, a_hw, b_hw, header)
+            %% measure, from summaries already made (summarise) and the frame sizes
             est = [];
             for i = 1:numel(A)
                 for j = 1:numel(B)
@@ -632,6 +641,270 @@ classdef rabbit_fov_position
             end
         end
 
+        function k = file_key(path)
+            %% A recording's identity for the caches: its path, size and modification time ('' when not there)
+            k = '';
+            path = char(path);
+            if isempty(path), return; end
+            if isfolder(path)
+                d = dir(path);
+                k = sprintf('%s|folder|%d|%.6f', path, numel(d), max([d.datenum 0]));
+            elseif isfile(path)
+                d = dir(path);
+                k = sprintf('%s|%d|%.6f', path, d.bytes, d.datenum);
+            end
+        end
+
+        function [s, hw] = summary_of(path, cmd)
+            %% The summary (summarise) of a recording, read once per MATLAB session and file version
+            % cmd (optional): 'stats' returns the number of frames read so
+            % far (s; hw []), 'clear' empties this cache and the pair cache.
+            persistent cache reads
+            if isempty(cache), cache = containers.Map(); reads = 0; end
+            if nargin > 1
+                if strcmp(cmd, 'clear')
+                    cache = containers.Map();
+                    reads = 0;
+                    rabbit_fov_position.pair_cache('clear');
+                end
+                s = reads;
+                hw = [];
+                return;
+            end
+            k = rabbit_fov_position.file_key(path);
+            if ~isempty(k) && isKey(cache, k)
+                v = cache(k);
+                s = v.s;
+                hw = v.hw;
+                return;
+            end
+            st = rabbit_fov_position.sample_frames(path);
+            reads = reads + size(st, 3);
+            s = rabbit_fov_position.summarise(st);
+            hw = [size(st, 1) size(st, 2)];
+            if ~isempty(k), cache(k) = struct('s', s, 'hw', hw); end
+        end
+
+        function est = pair_cache(key, est)
+            %% Measurements kept for the MATLAB session, by the two recordings' keys
+            % pair_cache(key) returns the kept one ([] if none);
+            % pair_cache(key, est) keeps one; pair_cache('clear') empties it.
+            persistent kept
+            if isempty(kept), kept = containers.Map(); end
+            if strcmp(key, 'clear')
+                kept = containers.Map();
+                est = [];
+                return;
+            end
+            if nargin > 1
+                kept(key) = est;
+                return;
+            end
+            est = [];
+            if isKey(kept, key), est = kept(key); end
+        end
+
+        function est = pair(ka, A, a_hw, kb, B, b_hw, header)
+            %% measure_summaries of a in b, kept by the recordings' keys (not kept when a key is '')
+            key = sprintf('%s>%s>%s', ka, kb, mat2str(header));
+            if ~isempty(ka) && ~isempty(kb)
+                est = rabbit_fov_position.pair_cache(key);
+                if ~isempty(est), return; end
+            end
+            est = rabbit_fov_position.measure_summaries(A, B, a_hw, b_hw, header);
+            if ~isempty(ka) && ~isempty(kb), rabbit_fov_position.pair_cache(key, est); end
+        end
+
+        function l = link(ka, A, a_hw, pa, kb, B, b_hw, pb)
+            %% [row column score usable] of recording a in recording b, from either direction when kept
+            % usable: the score is MIN_SCORE or more and the position is
+            % trusted or comes from a prior (an unsure image-search match
+            % says too little to check another position with)
+            back = [];
+            if ~isempty(ka) && ~isempty(kb)
+                back = rabbit_fov_position.pair_cache(sprintf('%s>%s>%s', kb, ka, ...
+                    mat2str(rabbit_fov_position.header_offset(pb, pa))));
+            end
+            if ~isempty(back)
+                e = back;
+                p = -[e.off e.cols_off];
+            else
+                e = rabbit_fov_position.pair(ka, A, a_hw, kb, B, b_hw, rabbit_fov_position.header_offset(pa, pb));
+                p = [e.off e.cols_off];
+            end
+            ok = isfinite(e.ncc) && e.ncc >= rabbit_fov_position.MIN_SCORE && ...
+                (e.trusted || ~strcmp(e.hypothesis, 'image search'));
+            l = [p e.ncc ok];
+        end
+
+        function [paths, skipped] = folder_members(om_path, rec_path, exclude, n)
+            %% Other recordings of the same scene to check a line-up against
+            % Files (.fits, .fit, .tif, .tiff) directly in the optical
+            % mapping recording's folder and, when it differs, the
+            % reconstruction recording's folder; not those two, nor the
+            % paths in exclude (the loaded calibration recording). Left
+            % out as calibration recordings, which show a target and share
+            % no scene with the heart: anything under a folder named
+            % calibration (cut folders are folders and are not listed
+            % either). Kept: the same binning as the optical mapping
+            % recording, nearest in acquisition time first (FITS FRAME or
+            % DATE, else the file time), at most n.
+            % skipped: one phrase per reason, e.g. '1 under a calibration folder'.
+            paths = {};
+            skipped = {};
+            om_path = char(om_path); rec_path = char(rec_path);
+            folders = {};
+            if ~isempty(om_path), folders{end + 1} = fileparts(om_path); end
+            if ~isempty(rec_path)
+                rf = rec_path;
+                if isfile(rec_path), rf = fileparts(rec_path); end
+                if ~any(strcmp(folders, rf)), folders{end + 1} = rf; end
+            end
+            own = [{om_path, rec_path}, cellstr(exclude)];
+            cand = {};
+            for f = 1:numel(folders)
+                if isempty(folders{f}) || ~isfolder(folders{f}), continue; end
+                d = dir(folders{f});
+                d = d(~[d.isdir]);
+                for k = 1:numel(d)
+                    [~, ~, ext] = fileparts(d(k).name);
+                    if ~any(strcmpi(ext, {'.fits', '.fit', '.tif', '.tiff'})), continue; end
+                    p = fullfile(d(k).folder, d(k).name);
+                    if any(cellfun(@(x) ~isempty(x) && rabbit_stack_io.same_file(x, p), own)), continue; end
+                    cand{end + 1} = p; %#ok<AGROW>
+                end
+            end
+            cand = unique(cand, 'stable');
+            is_cal = cellfun(@(p) any(strcmpi(regexp(fileparts(p), '[\\/]', 'split'), 'calibration')), cand);
+            if any(is_cal), skipped{end + 1} = sprintf('%d under a calibration folder', nnz(is_cal)); end
+            cand = cand(~is_cal);
+            bins = rabbit_stack_io.read_binning(om_path);
+            same = true(size(cand));
+            for k = 1:numel(cand)
+                b = rabbit_stack_io.read_binning(cand{k});
+                same(k) = ~(all(isfinite(bins)) && all(isfinite(b)) && ~isequal(bins, b));
+            end
+            if any(~same), skipped{end + 1} = sprintf('%d of another binning', nnz(~same)); end
+            cand = cand(same);
+            t0 = rabbit_fov_position.acquired(om_path);
+            dt = cellfun(@(p) abs(rabbit_fov_position.acquired(p) - t0), cand);
+            [~, o] = sort(dt);
+            cand = cand(o);
+            if numel(cand) > n
+                skipped{end + 1} = sprintf('%d further away in time', numel(cand) - n);
+                cand = cand(1:n);
+            end
+            paths = cand;
+        end
+
+        function t = acquired(path)
+            %% When a recording was made (datenum): its FITS FRAME or DATE, else the file time; NaN when unknown
+            t = NaN;
+            try
+                [~, ~, ext] = fileparts(char(path));
+                if any(strcmpi(ext, {'.fits', '.fit'}))
+                    kw = fitsinfo(char(path)).PrimaryData.Keywords;
+                    names = upper(strtrim(kw(:, 1)));
+                    for key = {'FRAME', 'DATE'}
+                        v = kw(strcmp(names, key{1}), 2);
+                        if ~isempty(v) && ischar(v{1})
+                            n = sscanf(strrep(strrep(v{1}, 'T', ' '), ':', ' '), '%d-%d-%d %d %d %f')';
+                            if numel(n) >= 6
+                                t = datenum(n(1:6));
+                                return;
+                            end
+                        end
+                    end
+                end
+                d = dir(char(path));
+                if isscalar(d), t = d.datenum; end
+            catch
+                t = NaN;
+            end
+        end
+
+        function [est, cc] = assess(om_st, om_path, rec_path, exclude, n_loaded)
+            %% The optical mapping frames' position in a reconstruction recording, checked against the folder
+            % om_st: frames of the optical mapping recording (rows as
+            % stored); om_path: its file ('' when not known); rec_path:
+            % the reconstruction recording; exclude: paths that are not
+            % members (the loaded calibration recording); n_loaded: the
+            % frames of the optical mapping recording loaded, for the cache.
+            % Each other recording of the scene (folder_members) gives a
+            % second route: optical mapping in it, and it in the
+            % reconstruction recording. When a route lands more than
+            % CLOSURE_TOL px away the position is no longer trusted (its
+            % value is not changed). cc: n (routes used), names, via (one
+            % row per route), disagree, implied (the routes' median when
+            % they agree among themselves within CLOSURE_TOL px, else
+            % []), skipped (why recordings were left out) and text (for
+            % History).
+            if nargin < 4, exclude = {}; end
+            if nargin < 5, n_loaded = size(om_st, 3); end
+            O = rabbit_fov_position.summarise(om_st);
+            o_hw = [size(om_st, 1) size(om_st, 2)];
+            ko = rabbit_fov_position.file_key(om_path);
+            if ~isempty(ko), ko = sprintf('%s|%d frames', ko, n_loaded); end
+            [R, r_hw] = rabbit_fov_position.summary_of(rec_path);
+            kr = rabbit_fov_position.file_key(rec_path);
+            est = rabbit_fov_position.pair(ko, O, o_hw, kr, R, r_hw, rabbit_fov_position.header_offset(om_path, rec_path));
+            cc = struct('n', 0, 'names', {{}}, 'via', zeros(0, 2), 'disagree', false, 'implied', [], ...
+                'skipped', '', 'text', '');
+            [paths, skipped] = rabbit_fov_position.folder_members(om_path, rec_path, exclude, ...
+                rabbit_fov_position.MAX_MEMBERS);
+            n_bad = 0;
+            for p = 1:numel(paths)
+                try
+                    [M, m_hw] = rabbit_fov_position.summary_of(paths{p});
+                catch
+                    n_bad = n_bad + 1;   % not readable
+                    continue;
+                end
+                if ~any(arrayfun(@(g) nnz(g.mask) >= 256, M))
+                    n_bad = n_bad + 1;   % too few still pixels
+                    continue;
+                end
+                km = rabbit_fov_position.file_key(paths{p});
+                l1 = rabbit_fov_position.link(ko, O, o_hw, om_path, km, M, m_hw, paths{p});
+                l2 = rabbit_fov_position.link(km, M, m_hw, paths{p}, kr, R, r_hw, rec_path);
+                if l1(4) && l2(4)
+                    cc.via(end + 1, :) = l1(1:2) + l2(1:2);
+                    [~, nm, ex] = fileparts(paths{p});
+                    cc.names{end + 1} = [nm ex];
+                end
+            end
+            if n_bad > 0, skipped{end + 1} = sprintf('%d not readable or without enough still pixels', n_bad); end
+            cc.skipped = strjoin(skipped, ', ');
+            cc.n = size(cc.via, 1);
+            if cc.n == 0
+                cc.text = 'no other recordings to check against';
+            else
+                cc.text = sprintf('checked against %s in this folder', ...
+                    rabbit_stack_io.count_words(cc.n, 'other recording', 'other recordings'));
+                if max(range(cc.via, 1)) <= rabbit_fov_position.CLOSURE_TOL
+                    cc.implied = round(median(cc.via, 1));
+                end
+                if isfinite(est.ncc)
+                    cc.disagree = any(any(abs(cc.via - [est.off est.cols_off]) > rabbit_fov_position.CLOSURE_TOL, 2));
+                end
+            end
+            if cc.disagree
+                cc.text = [cc.text ', which put it elsewhere, so the app asked'];
+                if est.trusted
+                    est.trusted = false;
+                    if isempty(cc.implied)
+                        est.why = 'the other recordings in this folder do not agree with it';
+                    else
+                        est.why = sprintf('the other recordings in this folder put it %d px down and %d px right', ...
+                            cc.implied(1), cc.implied(2));
+                    end
+                end
+            end
+            if ~isempty(cc.skipped)
+                cc.text = sprintf('%s (left out: %s)', cc.text, cc.skipped);
+            end
+        end
+
         function [res, est] = line_up(main, fig, which, stack)
             %% The region dialog's line-up of a reconstruction or calibration recording with the optical mapping one
             % main: the main app (data, file_info, history_field); fig:
@@ -660,14 +933,19 @@ classdef rabbit_fov_position
             % but this class keeps the rows as stored, so the OM frames are
             % flipped back to compare like with like; the offset is then
             % in the stored row order, as the cut and the reprojection expect.
+            cc = [];
             if ~isempty(main.data.image_stack)
                 om_st = rabbit_fov_position.sample_stack(main.data.image_stack);
                 if isfield(main.file_info, 'type') && strcmpi(main.file_info.type, '.fits')
                     om_st = flip(om_st, 1);
                 end
+                exclude = {};
+                if isfield(main.data, 'calibration_source') && ~isempty(main.data.calibration_source)
+                    exclude = {char(main.data.calibration_source)};
+                end
                 try
-                    est = rabbit_fov_position.measure(om_st, rabbit_fov_position.sample_frames(stack.source), ...
-                        rabbit_fov_position.header_offset(om_path, stack.source));
+                    [est, cc] = rabbit_fov_position.assess(om_st, om_path, stack.source, exclude, ...
+                        size(main.data.image_stack, 3));
                 catch
                     est = [];   % not measurable: asked below as untrusted
                 end
@@ -689,7 +967,14 @@ classdef rabbit_fov_position
                     'note', ['It has the size of the calibration recording loaded before: if both were recorded with ' ...
                     'the same area of interest, it lines up as that one does.']);
             end
-            res = rabbit_fov_position.ask_om_position(fig, which, [H W], [stack.height stack.width], est, alt);
+            % The other recordings in the folder: when they put it elsewhere
+            % the user is asked, with their value filled in when they agree
+            extra = [];
+            if isstruct(cc) && cc.disagree
+                extra = struct('other', 'the other recordings in this folder', 'via', cc.implied, 'agree', false);
+            end
+            res = rabbit_fov_position.ask_om_position(fig, which, [H W], [stack.height stack.width], est, alt, extra);
+            if isstruct(cc), res.check = cc.text; end
             if res.ok
                 rabbit_fov_position.history(main, rabbit_fov_position.history_line(which, res, est));
             end
@@ -857,10 +1142,12 @@ classdef rabbit_fov_position
                             strjoin(words, '; '));
                         if ~isempty(est.why), msg = [msg sprintf(' Why: %s.', est.why)]; end
                     end
-                    if closes && ~extra.agree
+                    if closes && ~extra.agree && ~isempty(extra.via)
                         prefill_off = extra.via;
                         msg = [msg sprintf([' Going through %s, it starts %d px down and %d px right; that is ' ...
                             'filled in when you enter the shift.'], extra.other, extra.via(1), extra.via(2))];
+                    elseif closes && ~extra.agree && ~contains(msg, extra.other)
+                        msg = [msg sprintf(' %s do not agree with it.', [upper(extra.other(1)) extra.other(2:end)])];
                     end
                     options = [reshape(labels, 1, []), {'Enter the shift...'}];
                     if same_size
@@ -972,6 +1259,9 @@ classdef rabbit_fov_position
             m = res.mapping;
             if isempty(m) || ~isstruct(m)
                 t = sprintf('%s lined up with the optical mapping image as it is (same frame).', what);
+                if isfield(res, 'check') && ~isempty(res.check)
+                    t = sprintf('%s Cross-check: %s.', t, res.check);
+                end
                 return;
             end
             pos = sprintf('the optical mapping image starts %d px down and %d px right in it', ...
@@ -987,6 +1277,9 @@ classdef rabbit_fov_position
                     t = sprintf('%s lined up: %s (typed in).', what, pos);
                 otherwise
                     t = sprintf('%s lined up: %s (as the %s recording, same frame size).', what, pos, m.follows);
+            end
+            if isfield(res, 'check') && ~isempty(res.check)
+                t = sprintf('%s Cross-check: %s.', t, res.check);
             end
         end
 
