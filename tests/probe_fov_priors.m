@@ -19,11 +19,19 @@ function probe_fov_priors
 %   N1    unrelated scenes are not trusted, and the reason names the next
 %         best place or a weak match
 %   C1    closure: two routes that agree within 2 px, and two that do not
-%   D1-D3 the question: an unsure estimate is offered and filled in, with
-%         the next best place and the reason; routes that disagree are
-%         asked about; a sure one is used by default
+%   Q1    a prior the images move more than 8 px is not trusted; the
+%         moved place and the prior are both offered
+%   J1-J2 three recordings of one scene: positions that add up are not
+%         asked about; one wrong measurement is, with the value the other
+%         two imply
+%   D1-D3 the question: when unsure, the two best places are offered with
+%         their sources and the reason; routes that disagree are asked
+%         about; a sure one is used by default
 %   R1    the record keeps the hypothesis and the confidence through JSON
 %   G1    line_up on a stand-in app: History names the hypothesis
+%   G2-G3 a calibration recording is placed by rule (same centre; the
+%         reconstruction's placement at its size), and History says it was
+%         not checked against images
 % Needs OM_APP_HEADLESS=1 (no windows). No data files.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_fov_priors" -noFigureWindows
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -101,6 +109,15 @@ check('S1', e.trusted && isequal([e.off e.cols_off], [42 150]) && ...
     strcmp(rabbit_fov_position.hypothesis_text(e), 'same centre, refined by images (-8 rows, 0 columns)'), ...
     rabbit_fov_position.hypothesis_text(e));
 
+%% Q1: the images move the centre by 12 rows: too far to take without asking
+a_st = record(B(1) + 62, B(2) + 150, 200, 1000, 16, other);
+e = rabbit_fov_position.measure(a_st, b_st);
+check('Q1', ~e.trusted && isequal([e.off e.cols_off], [62 150]) && contains(e.why, 'more than 8 px') && ...
+    numel(e.candidates) == 2 && strcmp(e.candidates(1).source, 'images') && ...
+    strcmp(e.candidates(2).source, 'same centre') && isequal(e.candidates(2).off, [50 150]), ...
+    sprintf('%s; %s', e.why, strjoin(arrayfun(@(c) sprintf('%s %s', c.source, mat2str(c.off)), e.candidates, ...
+    'UniformOutput', false), ', ')));
+
 %% H1, H2: the header's position
 a_off = [71 233];
 fa = fullfile(root, 'a.fits'); fb = fullfile(root, 'b.fits'); fc = fullfile(root, 'c.fits');
@@ -150,24 +167,40 @@ a_st = record(B(1) + 50, B(2) + 150, 200, 1000, 16, other);
 sure = rabbit_fov_position.measure(a_st, b_st);
 unsure = sure; unsure.trusted = false; unsure.why = rabbit_fov_position.unsure_text(sure);
 setappdata(groot, 'om_headless_dialogs', []);
-headless_push('uiconfirm', 'Use it');
+headless_push('uiconfirm', 'same centre: (50, 150)');
 r1 = rabbit_fov_position.ask_om_position(fig, 'reconstruction', [200 1000], [300 1300], unsure);
 dlg = getappdata(groot, 'om_headless_dialogs');
-check('D1', r1.ok && isequal([r1.mapping.om_window_in_rec.off r1.mapping.om_window_in_rec.cols_off], [50 150]) && ...
-    contains(dlg(end).message, 'best estimate') && contains(dlg(end).message, '50 px down') && ...
-    contains(dlg(end).message, 'next best') && contains(dlg(end).message, 'same centre'), dlg(end).message);
+check('D1', r1.ok && strcmp(r1.how, 'chosen') && ...
+    isequal([r1.mapping.om_window_in_rec.off r1.mapping.om_window_in_rec.cols_off], [50 150]) && ...
+    contains(dlg(end).message, 'could not decide between these') && ...
+    contains(dlg(end).message, 'same centre: 50 px down, 150 px right') && contains(dlg(end).message, 'Why:'), ...
+    dlg(end).message);
 setappdata(groot, 'om_headless_dialogs', []);
 headless_push('inputdlg', {'50', '150'});
 r2 = rabbit_fov_position.ask_om_position(fig, 'calibration', [200 1000], [300 1300], sure, [], ...
-    struct('other', 'reconstruction', 'via', [58 150], 'agree', false));
+    struct('other', 'the other heart recordings', 'via', [58 150], 'agree', false));
 dlg = getappdata(groot, 'om_headless_dialogs');
 q = dlg(strcmp({dlg.kind}, 'uiconfirm'));
 check('D2', r2.ok && strcmp(r2.how, 'typed') && isscalar(q) && contains(q(1).message, '58 px down') && ~contains(q(1).message, ': .') && ...
     strcmp(q(1).answer, 'Enter the shift...'), q(1).message);
 r3 = rabbit_fov_position.ask_om_position(fig, 'reconstruction', [200 1000], [300 1300], sure, [], ...
-    struct('other', 'calibration', 'via', [51 149], 'agree', true));
+    struct('other', 'the other heart recordings', 'via', [51 149], 'agree', true));
 check('D3', r3.ok && strcmp(r3.how, 'measured') && strcmp(r3.mapping.position_source, 'measured'), ...
     'a sure position that the other route agrees with is used by default');
+
+%% J1, J2: closure over three recordings of one scene
+c_st = record(B(1) + 25, B(2) + 100, 250, 1100, 16, base);   % a third area of interest
+a_st = record(B(1) + 50, B(2) + 150, 200, 1000, 16, other);
+J = rabbit_fov_position.joint({a_st, b_st, c_st});
+check('J1', isempty(J.ask) && isequal(squeeze(J.P(1, 3, :))', [25 50]) && isequal(squeeze(J.P(3, 2, :))', [25 100]), ...
+    sprintf('a in c %s, c in b %s: the three add up', mat2str(squeeze(J.P(1, 3, :))'), mat2str(squeeze(J.P(3, 2, :))')));
+P = J.P; S = J.S;
+P(1, 3, :) = P(1, 3, :) + reshape([10 0], 1, 1, 2); P(3, 1, :) = -P(1, 3, :);   % one measurement goes wrong
+S(1, 3) = 0.5; S(3, 1) = 0.5;                                                     % and matched less well
+ask = rabbit_fov_position.closure_check(P, S);
+check('J2', isscalar(ask) && ask.i == 1 && ask.j == 3 && isequal(ask.measured, [35 50]) && isequal(ask.implied, [25 50]), ...
+    sprintf('%d pair(s) to ask; a in c measured %s, the others imply %s', numel(ask), mat2str([ask.measured]), ...
+    mat2str([ask.implied])));
 
 %% R1: the record
 j = rabbit_stack_io.validate_fov_mapping(jsondecode(jsonencode(r3.mapping)));
@@ -190,6 +223,25 @@ res = rabbit_fov_position.line_up(main, fig, 'reconstruction', struct('source', 
 lines = cellstr(main.history_field.Value);
 check('G1', res.ok && strcmp(res.how, 'measured') && numel(lines) == 2 && ...
     contains(lines{2}, 'same centre, confirmed by images') && contains(lines{2}, 'confidence'), strjoin(lines, ' | '));
+
+%% G2, G3: a calibration recording is placed by rule, not measured
+cal_file = fullfile(root, 'cal.tif');
+for f = 1:4
+    mode = 'overwrite'; if f > 1, mode = 'append'; end
+    imwrite(uint16(rand(260, 1100) * 1000), cal_file, 'WriteMode', mode);   % a target: nothing of the heart scene
+end
+res = rabbit_fov_position.line_up(main, fig, 'calibration', struct('source', cal_file, 'height', 260, 'width', 1100));
+lines = cellstr(main.history_field.Value);
+check('G2', res.ok && strcmp(res.how, 'rule') && isequal([res.mapping.om_window_in_rec.off ...
+    res.mapping.om_window_in_rec.cols_off], [30 50]) && strcmp(res.mapping.position_source, 'assumed') && ...
+    contains(lines{end}, 'placed by same centre; not checked against images (no shared scene)'), lines{end});
+main.data.reconstruction_loaded = true;
+main.data.reconstruction_mip = zeros(300, 1300);
+main.data.reconstruction_fov_mapping = rabbit_stack_io.offset_mapping(50, 150, 'measured');
+res = rabbit_fov_position.line_up(main, fig, 'calibration', struct('source', rec_file, 'height', 300, 'width', 1300));
+lines = cellstr(main.history_field.Value);
+check('G3', res.ok && strcmp(res.mapping.follows, 'reconstruction') && res.mapping.om_window_in_rec.off == 50 && ...
+    contains(lines{end}, 'placed by the reconstruction recording''s placement (same area)'), lines{end});
 
 fprintf('RESULT: %d passed, %d failed\n', pass, fail);
 if fail == 0

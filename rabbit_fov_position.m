@@ -23,7 +23,16 @@ classdef rabbit_fov_position
     % there is none, the best place that far away). A prior is a window,
     % never the answer: the record says which prior the winner came from
     % and how far the images moved it. A position no prior explains needs
-    % the larger margin MIN_MARGIN_FREE.
+    % the larger margin MIN_MARGIN_FREE. A prior the images moved by more
+    % than CLOSURE_TOL px is taken only when the move is at most REFINE_MAX
+    % px and the score gains at least REFINE_GAIN on the prior position
+    % itself. When the app is not sure it offers its two best places, each
+    % with where it came from. Three or more recordings of one scene can be
+    % checked together (joint): their positions must add up, and a pair
+    % that does not is asked about with the value the others imply. A
+    % calibration recording shows a target, not the heart, so it shares no
+    % scene with the others: it is placed by rule (place_calibration) and
+    % kept out of these checks.
     % What is compared. Each recording is summarised by the median of up to
     % N_FRAMES evenly spaced frames, each frame divided by its own mean
     % (a change of brightness does not count). When the frame means fall
@@ -50,6 +59,8 @@ classdef rabbit_fov_position
         MIN_MARGIN_FREE = 0.15 % the margin needed when no prior explains the position
         MIN_SCORE = 0.3        % and the score it needs at least
         CLOSURE_TOL = 2        % px two routes between the same recordings may differ by
+        REFINE_MAX = 8         % px the images may move a prior position and still be trusted
+        REFINE_GAIN = 0.02     % and the score gain over the prior position itself that move needs
         FEATURE = 'intensity'  % what is compared: 'intensity' (the median frame) or 'gradient' (its gradient magnitude)
         DARK_PCT = 15          % the darkest pixels of a frame left out (percent): sensor noise and the sensor's own row pattern
     end
@@ -263,6 +274,7 @@ classdef rabbit_fov_position
                 end
             end
             est.snapped = false;
+            before = [est.off est.cols_off];
             % Where frame b is large enough to hold frame a in a direction
             % but a sticks out by just 1 px, a is put inside: areas of
             % interest usually share an edge, and a box at that edge would
@@ -275,12 +287,16 @@ classdef rabbit_fov_position
                 est.cols_off = min(max(est.cols_off, 0), b_hw(2) - a_hw(2));
                 est.snapped = true;
             end
+            for c = 1:numel(est.candidates)   % an offered place follows the snap
+                if isequal(est.candidates(c).off, before), est.candidates(c).off = [est.off est.cols_off]; end
+            end
         end
 
         function est = solve(a, b, a_hw, b_hw, header)
             %% The search for one pair of summaries (see measure)
             est = struct('off', 0, 'cols_off', 0, 'ncc', NaN, 'overlap', NaN, 'edge', false, ...
-                'hypothesis', '', 'prior', [], 'refinement', [], 'runner_up', [NaN NaN NaN], 'margin', NaN, ...
+                'hypothesis', '', 'prior', [], 'prior_score', NaN, 'refinement', [], 'runner_up', [NaN NaN NaN], ...
+                'margin', NaN, 'candidates', struct('source', {}, 'off', {}, 'score', {}), ...
                 'trusted', false, 'snapped', false, 'why', '', ...
                 'method', 'median frames, masked normalised cross-correlation (Padfield 2012)');
             fa = a.feature; fb = b.feature;
@@ -309,6 +325,7 @@ classdef rabbit_fov_position
             pr = rabbit_fov_position.priors(a_hw, b_hw, header);
             W = rabbit_fov_position.PRIOR_WINDOW;
             found = zeros(0, 3);
+            at_prior = nan(1, numel(pr));   % the score at each prior position itself
             for p = 1:numel(pr)
                 in = abs(rows_c - pr(p).off(1)) <= W & abs(cols_c - pr(p).off(2)) <= W;
                 start = pr(p).off;
@@ -321,6 +338,7 @@ classdef rabbit_fov_position
                 inside = @(r, k) abs(r - pr(p).off(1)) <= W && abs(k - pr(p).off(2)) <= W;
                 best = rabbit_fov_position.refine(score, start, 4, inside);
                 at = [pr(p).off score(pr(p).off(1), pr(p).off(2))];
+                at_prior(p) = at(3);
                 if at(3) > best(3), best = at; end
                 found(end + 1, :) = best; %#ok<AGROW>
             end
@@ -354,6 +372,7 @@ classdef rabbit_fov_position
                     est.hypothesis = pr(p).name;
                     est.prior = pr(p).off;
                     est.refinement = win - pr(p).off;
+                    est.prior_score = at_prior(p);
                     break;
                 end
             end
@@ -393,14 +412,64 @@ classdef rabbit_fov_position
             need = rabbit_fov_position.MIN_MARGIN;
             if isempty(est.prior), need = rabbit_fov_position.MIN_MARGIN_FREE; end
             est.trusted = est.margin >= need && best_v >= rabbit_fov_position.MIN_SCORE;
+            % A prior the images moved is taken only when they moved it by
+            % at most REFINE_MAX px and the match improved clearly on the
+            % prior position itself; a move within CLOSURE_TOL px is
+            % measurement noise and counts as confirming the prior
+            moved = 0;
+            if ~isempty(est.prior), moved = max(abs(est.refinement)); end
+            refine_why = '';
+            if moved > rabbit_fov_position.REFINE_MAX
+                refine_why = sprintf('the images moved the %s position by %d rows and %d columns, more than %d px', ...
+                    est.hypothesis, est.refinement(1), est.refinement(2), rabbit_fov_position.REFINE_MAX);
+            elseif moved > rabbit_fov_position.CLOSURE_TOL && ...
+                    ~(best_v - est.prior_score >= rabbit_fov_position.REFINE_GAIN)
+                refine_why = sprintf(['moving the %s position by %d rows and %d columns improves the match only ' ...
+                    'slightly (score %.2f against %.2f)'], est.hypothesis, est.refinement(1), est.refinement(2), ...
+                    best_v, est.prior_score);
+            end
+            if est.trusted && ~isempty(refine_why)
+                est.trusted = false;
+            end
+            est.candidates = rabbit_fov_position.candidates_of(est, pr);
             if est.trusted
                 est.why = '';
+            elseif ~isempty(refine_why)
+                est.why = refine_why;
             elseif best_v < rabbit_fov_position.MIN_SCORE
                 est.why = sprintf('the best match is weak (score %.2f; %.2f or more is needed)', best_v, ...
                     rabbit_fov_position.MIN_SCORE);
             else
                 est.why = rabbit_fov_position.unsure_text(est);
             end
+        end
+
+        function c = candidates_of(est, pr)
+            %% The two places to offer when the app is not sure, best first, each with where it came from
+            % A prior the images moved: the moved position ('images') and
+            % the prior position itself. Otherwise the winner (under its
+            % prior's name when it is one) and the next best place.
+            c = struct('source', {}, 'off', {}, 'score', {});
+            if ~isempty(est.prior) && any(est.refinement ~= 0)
+                c(1) = struct('source', 'images', 'off', [est.off est.cols_off], 'score', est.ncc);
+                c(2) = struct('source', est.hypothesis, 'off', est.prior, 'score', est.prior_score);
+            else
+                src = 'images';
+                if ~isempty(est.prior), src = est.hypothesis; end
+                c(1) = struct('source', src, 'off', [est.off est.cols_off], 'score', est.ncc);
+                if all(isfinite(est.runner_up))
+                    src = 'images';
+                    for p = 1:numel(pr)
+                        if all(abs(est.runner_up(1:2) - pr(p).off) <= rabbit_fov_position.CLOSURE_TOL)
+                            src = pr(p).name;
+                            break;
+                        end
+                    end
+                    c(2) = struct('source', src, 'off', est.runner_up(1:2), 'score', est.runner_up(3));
+                end
+            end
+            [~, o] = sort([c.score], 'descend');
+            c = c(o);
         end
 
         function t = unsure_text(est)
@@ -464,10 +533,80 @@ classdef rabbit_fov_position
         function c = closure(om_in_this, om_in_other, other_in_this)
             %% Do two routes from the optical mapping frame to this recording agree?
             % om_in_this: measured directly; om_in_other + other_in_this:
-            % through the other loaded recording. c.via: the second route's
-            % position; c.agree: within CLOSURE_TOL px in rows and columns.
+            % through another recording of the same scene. c.via: the second
+            % route's position; c.agree: within CLOSURE_TOL px in rows and
+            % columns.
             c.via = reshape(om_in_other, 1, 2) + reshape(other_in_this, 1, 2);
             c.agree = all(abs(c.via - reshape(om_in_this, 1, 2)) <= rabbit_fov_position.CLOSURE_TOL);
+        end
+
+        function J = joint(stacks, headers)
+            %% Line up every pair of recordings that share the scene, and check that the positions add up
+            % stacks: cell array of frame stacks (heart recordings only: a
+            % calibration target shares no scene with them); headers
+            % (optional): cell array, headers{i, j} the header position of
+            % recording i in recording j ([] = none).
+            % J.est{i, j}: the measurement of i in j (i < j); J.P(i, j, :)
+            % and J.S(i, j): its position and score, both directions;
+            % J.ask: the pairs to ask about (closure_check).
+            n = numel(stacks);
+            if nargin < 2, headers = cell(n); end
+            J.est = cell(n);
+            J.P = nan(n, n, 2);
+            J.S = nan(n);
+            for i = 1:n
+                for j = i + 1:n
+                    e = rabbit_fov_position.measure(stacks{i}, stacks{j}, headers{i, j});
+                    J.est{i, j} = e;
+                    if isfinite(e.ncc)
+                        J.P(i, j, :) = [e.off e.cols_off];
+                        J.P(j, i, :) = -[e.off e.cols_off];
+                        J.S(i, j) = e.ncc;
+                        J.S(j, i) = e.ncc;
+                    end
+                end
+            end
+            J.ask = rabbit_fov_position.closure_check(J.P, J.S);
+        end
+
+        function ask = closure_check(P, S)
+            %% The pairs whose positions do not add up with the other recordings', and the value the others imply
+            % P(i, j, :): position (rows, columns) of recording i in
+            % recording j, both directions (P(j, i, :) = -P(i, j, :); NaN
+            % where not measured); S(i, j): the score of that measurement.
+            % For any three recordings, i in k must equal i in j plus j in
+            % k to CLOSURE_TOL px. Where it does not, the measurement with
+            % the lowest score is taken as the wrong one, and the other two
+            % give its value.
+            % ask: struct array i, j (i < j), measured (i in j), implied
+            % (the median of the values the other recordings give).
+            n = size(P, 1);
+            pos = @(i, j) reshape(P(i, j, :), 1, 2);
+            implied = cell(n);
+            for i = 1:n
+                for j = i + 1:n
+                    for k = j + 1:n
+                        ij = pos(i, j); jk = pos(j, k); ik = pos(i, k);
+                        if any(isnan([ij jk ik])), continue; end
+                        if all(abs(ik - (ij + jk)) <= rabbit_fov_position.CLOSURE_TOL), continue; end
+                        [~, w] = min([S(i, j) S(j, k) S(i, k)]);
+                        switch w
+                            case 1, implied{i, j}(end + 1, :) = ik - jk;
+                            case 2, implied{j, k}(end + 1, :) = ik - ij;
+                            otherwise, implied{i, k}(end + 1, :) = ij + jk;
+                        end
+                    end
+                end
+            end
+            ask = struct('i', {}, 'j', {}, 'measured', {}, 'implied', {});
+            for i = 1:n
+                for j = i + 1:n
+                    if ~isempty(implied{i, j})
+                        ask(end + 1) = struct('i', i, 'j', j, 'measured', pos(i, j), ...
+                            'implied', round(median(implied{i, j}, 1))); %#ok<AGROW>
+                    end
+                end
+            end
         end
 
         function [res, est] = line_up(main, fig, which, stack)
@@ -475,12 +614,13 @@ classdef rabbit_fov_position
             % main: the main app (data, file_info, history_field); fig:
             % the dialog's figure; which: 'reconstruction' or
             % 'calibration'; stack: from rabbit_stack_io.load_stack_preview.
-            % Measures the position (frames of the app's optical mapping
-            % stack against frames of the file), checks it against the
-            % other loaded recording when there is one (the two routes must
-            % agree), asks the user when it is not sure, and writes one
-            % History line. res as ask_om_position. Binning is checked by
-            % the caller.
+            % A reconstruction recording shows the heart, as the optical
+            % mapping one does: its position is measured (frames of the
+            % app's optical mapping stack against frames of the file) and
+            % the user is asked when the app is not sure. A calibration
+            % recording shows a target, not the heart, so it is placed by
+            % rule (place_calibration). One History line either way.
+            % res as ask_om_position. Binning is checked by the caller.
             H = main.data.height;
             W = main.data.width;
             try
@@ -488,71 +628,128 @@ classdef rabbit_fov_position
             catch
                 om_path = '';
             end
+            est = [];
+            if strcmp(which, 'calibration')
+                res = rabbit_fov_position.place_calibration(main, fig, stack, om_path);
+                return;
+            end
             % The app shows FITS recordings upside down (flip(fitsread, 1))
             % but this class keeps the rows as stored, so the OM frames are
             % flipped back to compare like with like; the offset is then
             % in the stored row order, as the cut and the reprojection expect.
-            est = [];
-            other_st = [];
             if ~isempty(main.data.image_stack)
                 om_st = rabbit_fov_position.sample_stack(main.data.image_stack);
                 if isfield(main.file_info, 'type') && strcmpi(main.file_info.type, '.fits')
                     om_st = flip(om_st, 1);
                 end
                 try
-                    other_st = rabbit_fov_position.sample_frames(stack.source);
-                    est = rabbit_fov_position.measure(om_st, other_st, ...
+                    est = rabbit_fov_position.measure(om_st, rabbit_fov_position.sample_frames(stack.source), ...
                         rabbit_fov_position.header_offset(om_path, stack.source));
                 catch
                     est = [];   % not measurable: asked below as untrusted
                 end
             end
+            % A calibration recording of this one's size loaded before may
+            % lend its placement: the same area of interest is the usual case
             d = main.data;
-            if strcmp(which, 'calibration'), other = 'reconstruction'; else, other = 'calibration'; end
-            other_path = '';
-            if isfield(d, [other '_loaded']) && d.([other '_loaded'])
-                if strcmp(other, 'calibration') && isfield(d, 'calibration_source'), other_path = d.calibration_source; end
-                if strcmp(other, 'reconstruction') && isfield(d, 'reconstruction_path'), other_path = d.reconstruction_path; end
-            end
-            other_map = [];
-            if isfield(d, [other '_fov_mapping']), other_map = d.([other '_fov_mapping']); end
-            % A recording of another loaded recording's size may reuse its
-            % alignment: the same area of interest is the usual case
             alt = [];
-            if isfield(d, [other '_loaded']) && d.([other '_loaded']) && isfield(d, [other '_mip']) && ...
-                    isequal(size(d.([other '_mip'])), [stack.height stack.width])
-                m = other_map;
+            if isfield(d, 'calibration_loaded') && d.calibration_loaded && isfield(d, 'calibration_mip') && ...
+                    isequal(size(d.calibration_mip), [stack.height stack.width])
+                m = [];
+                if isfield(d, 'calibration_fov_mapping'), m = d.calibration_fov_mapping; end
                 if ~isempty(m) && isstruct(m)
-                    m.provenance = sprintf('taken from the %s recording (same frame size): %s', other, m.provenance);
+                    m.provenance = sprintf('taken from the calibration recording (same frame size): %s', m.provenance);
                     m.position_source = 'assumed';
-                    m.follows = other;   % kept in step with that recording (Load ROI JSON)
+                    m.follows = 'calibration';   % kept in step with that recording (Load ROI JSON)
                 end
-                alt = struct('label', sprintf('Same area as the %s recording', other), 'mapping', m, ...
-                    'note', sprintf(['It has the size of the %s recording loaded before: if both were recorded with ' ...
-                    'the same area of interest, it lines up as that one does.'], other));
+                alt = struct('label', 'Same area as the calibration recording', 'mapping', m, ...
+                    'note', ['It has the size of the calibration recording loaded before: if both were recorded with ' ...
+                    'the same area of interest, it lines up as that one does.']);
             end
-            % The second route: the optical mapping frame in the other
-            % recording, and the other recording in this one
-            extra = [];
-            if isstruct(est) && isfinite(est.ncc) && ~isempty(other_path) && ~isempty(other_st)
-                try
-                    o = [0 0];
-                    if isstruct(other_map)
-                        o = [other_map.om_window_in_rec.off, rabbit_cut_tiffs.cols_off_of(other_map)];
-                    end
-                    x = rabbit_fov_position.measure(rabbit_fov_position.sample_frames(other_path), other_st, ...
-                        rabbit_fov_position.header_offset(other_path, stack.source));
-                    if x.trusted
-                        c = rabbit_fov_position.closure([est.off est.cols_off], o, [x.off x.cols_off]);
-                        extra = struct('other', other, 'via', c.via, 'agree', c.agree, 'link', x);
-                    end
-                catch
-                    extra = [];
-                end
-            end
-            res = rabbit_fov_position.ask_om_position(fig, which, [H W], [stack.height stack.width], est, alt, extra);
+            res = rabbit_fov_position.ask_om_position(fig, which, [H W], [stack.height stack.width], est, alt);
             if res.ok
                 rabbit_fov_position.history(main, rabbit_fov_position.history_line(which, res, est));
+            end
+        end
+
+        function res = place_calibration(main, fig, stack, om_path)
+            %% A calibration recording placed by rule: it shows a target, not the heart, so no image can check it
+            % Of the reconstruction recording's size: its placement (the
+            % same area of interest). Of another size: the headers'
+            % position when they give one, else the same centre. The user
+            % sees the rule and can type the shift instead. res as
+            % ask_om_position (how 'rule' or 'typed').
+            H = main.data.height;
+            W = main.data.width;
+            hw = [stack.height stack.width];
+            d = main.data;
+            res = struct('ok', false, 'mapping', [], 'how', '', 'note', '');
+            if isfield(d, 'reconstruction_loaded') && d.reconstruction_loaded && isfield(d, 'reconstruction_mip') && ...
+                    isequal(size(d.reconstruction_mip), hw)
+                m = [];
+                if isfield(d, 'reconstruction_fov_mapping'), m = d.reconstruction_fov_mapping; end
+                off = [0 0];
+                if ~isempty(m) && isstruct(m)
+                    off = [m.om_window_in_rec.off, rabbit_cut_tiffs.cols_off_of(m)];
+                    m.provenance = sprintf(['taken from the reconstruction recording (same frame size; not checked ' ...
+                        'against images: no shared scene): %s'], m.provenance);
+                    m.position_source = 'assumed';
+                    m.follows = 'reconstruction';   % kept in step with that recording (Load ROI JSON)
+                end
+                rule = 'the reconstruction recording''s placement (same area)';
+                label = 'Same area as the reconstruction recording';
+            else
+                off = rabbit_fov_position.header_offset(om_path, stack.source);
+                rule = 'the header position';
+                if isempty(off)
+                    off = fix((hw - [H W]) / 2);
+                    rule = 'same centre';
+                end
+                m = [];
+                if ~isequal(hw, [H W]) || any(off ~= 0)
+                    m = rabbit_fov_position.mapping(off(1), off(2), [H W], 'assumed', NaN, sprintf(['placed by %s ' ...
+                        'when the calibration stack was loaded; not checked against images (no shared scene)'], rule));
+                    m.position_hypothesis = rule;
+                end
+                label = 'Use it';
+            end
+            title = 'Line up the calibration recording';
+            msg = sprintf(['The calibration recording shows the target, not the heart, so the app cannot check its ' ...
+                'position on the images. It is placed by %s: the optical mapping image starts %d px down and %d px ' ...
+                'right in it.'], rule, off(1), off(2));
+            while true
+                answer = uiconfirm(fig, msg, title, 'Options', {label, 'Enter the shift...', 'Cancel'}, ...
+                    'DefaultOption', 1, 'CancelOption', 3, 'Icon', 'info');
+                switch answer
+                    case label
+                        res.mapping = m;
+                        res.ok = true;
+                        res.how = 'rule';
+                        rabbit_fov_position.history(main, sprintf(['Calibration recording placed by %s; not checked ' ...
+                            'against images (no shared scene): the optical mapping image starts %d px down and %d px ' ...
+                            'right in it.'], rule, off(1), off(2)));
+                        return;
+                    case 'Enter the shift...'
+                        rc = rabbit_fov_position.ask_typed(fig, title, ...
+                            rabbit_fov_position.shift_prompts('the optical mapping image', 'calibration'), ...
+                            {num2str(off(1)), num2str(off(2))});
+                        if isempty(rc), continue; end
+                        if startsWith(rabbit_stack_io.overlap_text(H, W, hw(1), hw(2), rc(1), rc(2)), 'no part')
+                            uialert(fig, ['With that shift the optical mapping image lies outside the calibration ' ...
+                                'recording, so no region could be cut from it.'], 'Shift not used');
+                            continue;
+                        end
+                        res.mapping = rabbit_fov_position.mapping(rc(1), rc(2), [H W], 'typed', NaN, ...
+                            sprintf(['typed in by the user when the calibration stack was loaded: the optical mapping ' ...
+                            'image starts %d pixels down and %d right of the calibration image''s top-left (row order ' ...
+                            'stored in the files)'], rc(1), rc(2)));
+                        res.ok = true;
+                        res.how = 'typed';
+                        rabbit_fov_position.history(main, rabbit_fov_position.history_line('calibration', res, []));
+                        return;
+                    otherwise
+                        return;   % Cancel
+                end
             end
         end
 
@@ -565,25 +762,28 @@ classdef rabbit_fov_position
             % the two line up as they are, else an offset mapping with
             % position_source 'measured' or 'typed', match_score,
             % position_hypothesis and confidence; res.how: 'measured',
-            % 'typed', 'same', 'alt' or ''.
-            % The questions are in plain words; the numbers go into the
-            % record, and into the fields when the shift is typed in.
+            % 'chosen' (one of the offered places), 'typed', 'same', 'alt'
+            % or ''; res.note: what was offered, for History.
+            % When the app is not sure it offers its two best places, each
+            % with where it came from, and fills the typed shift with the
+            % better one, or with the value the other recordings imply.
             % alt (optional): struct label, mapping, note: another
             % loaded recording of the same frame size whose alignment can be
             % reused; offered first when the app is not sure of its own
             % measurement.
-            % extra (optional): struct other, via, agree: the position
-            % found through the other loaded recording; when it disagrees
-            % with the direct one the user is asked.
+            % extra (optional): struct other (in words, e.g. 'the other
+            % heart recordings'), via, agree: the position the other
+            % recordings imply; when it disagrees the user is asked and it
+            % is filled in.
             if nargin < 6, alt = []; end
             if nargin < 7, extra = []; end
-            res = struct('ok', false, 'mapping', [], 'how', '');
+            res = struct('ok', false, 'mapping', [], 'how', '', 'note', '');
             same_size = isequal(om_hw, other_hw);
             measured = isstruct(est) && isfinite(est.ncc);
             trusted = measured && est.trusted;
             closes = isstruct(extra) && ~isempty(extra);
             if closes && ~extra.agree
-                trusted = false;   % two routes disagree: ask
+                trusted = false;   % the routes disagree: ask
             end
             if trusted && same_size && est.off == 0 && est.cols_off == 0
                 res.ok = true;   % they line up, measured
@@ -591,6 +791,12 @@ classdef rabbit_fov_position
                 return;
             end
             title = sprintf('Line up the %s recording', which);
+            cands = struct('source', {}, 'off', {}, 'score', {});
+            labels = {};
+            prefill_off = [];
+            if measured
+                prefill_off = [est.off est.cols_off];
+            end
             while true
                 if trusted
                     msg = sprintf(['The %s recording and the optical mapping recording show different parts of ' ...
@@ -602,38 +808,42 @@ classdef rabbit_fov_position
                             'regions must stay inside that part (the ROI editor outlines it).'];
                     end
                     if closes
-                        msg = [msg sprintf(' The %s recording loaded before agrees.', extra.other)];
+                        msg = [msg sprintf(' Going through %s gives the same place.', extra.other)];
                     end
                     msg = [msg ' Use it?'];
                     options = {'Use it', 'Enter the shift...', 'Cancel'};
                     default = 1;
                     icon = 'question';
                 else
-                    if measured
-                        reason = {};
-                        if ~isempty(est.why), reason{end + 1} = est.why; end
-                        if closes && ~extra.agree
-                            reason{end + 1} = sprintf(['through the %s recording loaded before, it would start %d px ' ...
-                                'down and %d px right instead'], extra.other, extra.via(1), extra.via(2));
-                        end
-                        msg = sprintf(['The app''s best estimate is that the optical mapping image starts %d px down ' ...
-                            'and %d px right in the %s image (%s), but it is not sure: %s.'], est.off, est.cols_off, ...
-                            which, rabbit_fov_position.hypothesis_text(est), strjoin(reason, '; and '));
-                        if all(isfinite(est.runner_up)) && ~contains(est.why, 'next best')
-                            msg = [msg sprintf(' The next best place is %d px down and %d px right (score %.2f).', ...
-                                est.runner_up(1), est.runner_up(2), est.runner_up(3))];
-                        end
-                        options = {'Use it', 'Enter the shift...'};
-                    else
-                        msg = sprintf('The app could not compare the %s recording with the optical mapping recording.', which);
-                        options = {'Enter the shift...'};
+                    if measured && isfield(est, 'candidates') && ~isempty(est.candidates)
+                        cands = est.candidates;
+                    elseif measured
+                        cands = struct('source', 'images', 'off', [est.off est.cols_off], 'score', est.ncc);
                     end
-                    if same_size
-                        msg = [msg ' The two are the same size: they are taken to line up unless you use the ' ...
-                            'estimate or enter a shift.'];
-                        options = [options {'They line up'}];   %#ok<AGROW>
+                    labels = arrayfun(@(c) sprintf('%s: (%d, %d)', c.source, c.off(1), c.off(2)), cands, ...
+                        'UniformOutput', false);
+                    [labels, keep] = unique(labels, 'stable');
+                    cands = cands(keep);
+                    if ~isempty(cands), prefill_off = cands(1).off; end
+                    if isempty(cands)
+                        msg = sprintf('The app could not compare the %s recording with the optical mapping recording.', which);
                     else
-                        msg = [msg ' Use the estimate, or enter the shift (it starts from the estimate).'];
+                        words = arrayfun(@(c) sprintf('%s: %d px down, %d px right (score %.2f)', c.source, ...
+                            c.off(1), c.off(2), c.score), cands, 'UniformOutput', false);
+                        msg = sprintf('The app could not decide between these. Choose or type the shift. %s.', ...
+                            strjoin(words, '; '));
+                        if ~isempty(est.why), msg = [msg sprintf(' Why: %s.', est.why)]; end
+                    end
+                    if closes && ~extra.agree
+                        prefill_off = extra.via;
+                        msg = [msg sprintf([' Going through %s, it starts %d px down and %d px right; that is ' ...
+                            'filled in when you enter the shift.'], extra.other, extra.via(1), extra.via(2))];
+                    end
+                    options = [reshape(labels, 1, []), {'Enter the shift...'}];
+                    if same_size
+                        msg = [msg ' The two are the same size: they are taken to line up unless you choose or ' ...
+                            'enter a shift.'];
+                        options = [options {'They line up'}]; %#ok<AGROW>
                     end
                     options = [options {'Cancel'}]; %#ok<AGROW>
                     default = find(strcmp(options, 'Enter the shift...'));
@@ -668,15 +878,26 @@ classdef rabbit_fov_position
                     res.how = 'alt';
                     return;
                 end
+                pick = find(strcmp(labels, answer), 1);
+                if ~isempty(pick)
+                    c = cands(pick);
+                    res.note = strjoin(labels, ' and ');
+                    res.mapping = rabbit_fov_position.mapping(c.off(1), c.off(2), om_hw, 'measured', c.score, ...
+                        sprintf(['chosen by the user when the %s stack was loaded, from the places the app could not ' ...
+                        'decide between (%s): row offset %d, column offset %d (%s; score %.3f; offsets in the row ' ...
+                        'order stored in the files)'], which, res.note, c.off(1), c.off(2), c.source, c.score), est);
+                    res.mapping.position_hypothesis = sprintf('%s, chosen by the user', c.source);
+                    res.ok = true;
+                    res.how = 'chosen';
+                    return;
+                end
                 switch answer
                     case 'Use it'
-                        how = 'the app''s best estimate, not sure';
-                        if trusted, how = 'sure'; end
                         res.mapping = rabbit_fov_position.mapping(est.off, est.cols_off, om_hw, 'measured', est.ncc, ...
-                            sprintf(['measured when the %s stack was loaded (%s): the static structure of up to %d ' ...
+                            sprintf(['measured when the %s stack was loaded: the static structure of up to %d ' ...
                             'frames of each recording matches at row offset %d, column offset %d (%s; score %.3f; ' ...
                             'margin %.3f over the next best place%s; offsets in the row order stored in the files)'], ...
-                            which, how, rabbit_fov_position.N_FRAMES, est.off, est.cols_off, ...
+                            which, rabbit_fov_position.N_FRAMES, est.off, est.cols_off, ...
                             rabbit_fov_position.hypothesis_text(est), est.ncc, est.margin, ...
                             rabbit_fov_position.runner_up_text(est)), est);
                         res.ok = true;
@@ -688,7 +909,7 @@ classdef rabbit_fov_position
                         return;
                     case 'Enter the shift...'
                         prefill = {'', ''};
-                        if measured, prefill = {num2str(est.off), num2str(est.cols_off)}; end
+                        if ~isempty(prefill_off), prefill = {num2str(prefill_off(1)), num2str(prefill_off(2))}; end
                         rc = rabbit_fov_position.ask_typed(fig, title, ...
                             rabbit_fov_position.shift_prompts('the optical mapping image', which), prefill);
                         if isempty(rc), continue; end   % back to the question
@@ -734,10 +955,11 @@ classdef rabbit_fov_position
                 m.om_window_in_rec.off, rabbit_cut_tiffs.cols_off_of(m));
             switch res.how
                 case 'measured'
-                    sure = '';
-                    if ~est.trusted, sure = ', accepted although the app was not sure'; end
-                    t = sprintf('%s lined up: %s (%s; confidence %.2f, the margin over the next best place%s).', ...
-                        what, pos, rabbit_fov_position.hypothesis_text(est), est.margin, sure);
+                    t = sprintf('%s lined up: %s (%s; confidence %.2f, the margin over the next best place).', ...
+                        what, pos, rabbit_fov_position.hypothesis_text(est), est.margin);
+                case 'chosen'
+                    t = sprintf('%s lined up: %s (chosen by the user between %s; the app could not decide).', ...
+                        what, pos, res.note);
                 case 'typed'
                     t = sprintf('%s lined up: %s (typed in).', what, pos);
                 otherwise
