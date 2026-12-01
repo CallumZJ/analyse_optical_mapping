@@ -96,12 +96,13 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   History, the Results box and the Visualise CV caption warn that CV there is
   an apparent speed.
 - **Reprojection**: the activation map, the frames and the conduction velocity
-  of the Analysis tabs are put onto the mesh with RHYTHM
-  (`rabbit_rhythm_reproject.m`) and shown in Visualise.
+  of the Analysis tabs are put onto the mesh with the multi-view
+  angle-weighted projection (`rabbit_rhythm_reproject.m`; its lineage is
+  RHYTHM, see "Credits and sources") and shown in Visualise.
 - **Segmentation**: the masks for the reconstruction use the threshold of
   segmentationAssist (`rabbit_segmentation_core.m`, `_masks.m`, `_preview.m`).
 - **Confidence of the projection**: each projected face has a class (1 direct,
-  2 overlap, 3 edge at RHYTHM's 0.55, 4 low confidence, 5 unassigned), saved
+  2 overlap, 3 edge at the default 0.55, 4 low confidence, 5 unassigned), saved
   next to the projection. Visualise's "Low-confidence fills" checkbox shows or
   greys out class 4; it starts unticked when the edge weight is below 0.55.
 - **Conduction velocity direction**: the CV vectors of each view are lifted onto
@@ -254,7 +255,12 @@ Code and methods by others that these additions use, adapt or follow:
   Ambiguity-Resilient Multi-View Stereo via Adaptive Patch Deformation,
   Pattern Recognition 112593. https://github.com/whoiszzj/APDe-MVS. It is run
   as an outside program.
-- **RHYTHM 2.0**, for projecting the optical mapping data onto the mesh.
+- **Multi-view angle-weighted projection**, the projection of the optical
+  mapping data onto the mesh (`rabbit_rhythm_reproject.m`). Collin Snitchler
+  (2026), in this app. Its lineage is RHYTHM 2.0 and Laughner et al. (2012),
+  below; it calls RHYTHM's camera model and geometry helpers.
+- **RHYTHM 2.0**, the lineage of the projection, and its camera model and
+  geometry helpers.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
   Panoramic Optical Mapping, Sci Rep 8:2921 (PMID 29440763), Efimov Lab, MIT
   licence. The software lineage is Laughner J.I. et al. (2012) Am J Physiol

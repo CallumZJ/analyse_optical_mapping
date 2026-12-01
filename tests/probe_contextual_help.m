@@ -320,13 +320,16 @@ classdef probe_contextual_help < matlab.unittest.TestCase
         end
 
         function t17_recon_vs_reprojectfion_distinguishes_both(tc)
-            % [T17] reconstruction-vs-reprojection body mentions both
-            %        'surface' and 'RHYTHM'.
+            % [T17] reconstruction-vs-reprojection body names the method
+            %        ('multi-view angle-weighted projection'), its lineage
+            %        ('RHYTHM', 'Laughner') and 'surface'.
             cat = reconstruction_help_content();
             idx = strcmp({cat.topics.id}, 'reconstruction-vs-reprojection');
             body = strjoin(cat.topics(idx).body, ' ');
-            tc.verifyTrue(contains(body, 'RHYTHM'), ...
-                'recon-vs-reprojection must mention RHYTHM');
+            tc.verifyTrue(contains(body, 'multi-view angle-weighted projection'), ...
+                'recon-vs-reprojection must name the multi-view angle-weighted projection');
+            tc.verifyTrue(contains(body, 'RHYTHM') && contains(body, 'Laughner'), ...
+                'recon-vs-reprojection must give the lineage (RHYTHM, Laughner)');
             tc.verifyTrue(contains(body, 'surface'), ...
                 'recon-vs-reprojection must mention surface');
         end
