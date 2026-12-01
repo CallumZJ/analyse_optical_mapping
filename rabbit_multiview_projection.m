@@ -382,7 +382,23 @@ classdef rabbit_multiview_projection
             v = (c.fy * y + c.cy + 0.5 + c.shift(2) - 0.5) / c.scale(1) + 0.5;
         end
 
+        function [Jx, Jy] = jacobian(c, X, h)
+            %% Gradients of the map pixel x and y of points with respect to the point (central differences, step h)
+            n = size(X, 1);
+            Jx = zeros(n, 3);
+            Jy = zeros(n, 3);
+            for a = 1:3
+                e = zeros(1, 3);
+                e(a) = h;
+                [xp, yp] = rabbit_multiview_projection.project(c, X + e);
+                [xm, ym] = rabbit_multiview_projection.project(c, X - e);
+                Jx(:, a) = (xp - xm) / (2 * h);
+                Jy(:, a) = (yp - ym) / (2 * h);
+            end
+        end
+
         function zbuf = zbuffer(U, V, Z, cells, nr, nc)
+
             %% Nearest camera depth of the mesh at every pixel centre (Inf where none)
             % Every face in front of the camera fills its bounding box's
             % pixel centres that lie inside it (barycentric test), with

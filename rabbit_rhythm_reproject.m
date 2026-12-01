@@ -319,6 +319,8 @@ classdef rabbit_rhythm_reproject < handle
             p.CvSettings = [];
             p.CvActivationCut = [];
             p.ActivationZero = [];
+            p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
+            p.SnrWeight = false; p.MultiviewOperator = [];
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
                 if ischar(varargin{i}) || isstring(varargin{i})
@@ -343,9 +345,9 @@ classdef rabbit_rhythm_reproject < handle
                     size(map, 1), size(map, 2));
             end
             method = lower(char(p.Method));
-            if ~any(strcmp(method, {'auto', 'rhythm', 'reimplementation'}))
+            if ~any(strcmp(method, {'auto', 'rhythm', 'reimplementation', 'multiview'}))
                 error('analyse_om:Reprojection:BadMethod', ...
-                    'Method must be ''auto'', ''rhythm'' or ''reimplementation''.');
+                    'Method must be ''auto'', ''rhythm'', ''reimplementation'' or ''multiview''.');
             end
             if ~isempty(p.Frames) && (size(p.Frames, 1) ~= size(map, 1) || ...
                     size(p.Frames, 2) ~= size(map, 2))
@@ -616,7 +618,8 @@ classdef rabbit_rhythm_reproject < handle
                 if isfield(s, 'horizontal'), scales(:, 2) = s.horizontal; end
             end
             scales(full_frame, :) = 1;
-            use_rhythm = ~strcmp(method, 'reimplementation');
+            use_mv = strcmp(method, 'multiview');
+            use_rhythm = ~strcmp(method, 'reimplementation') && ~use_mv;
             method_note = '';
             if strcmp(method, 'auto')
                 small = false;
@@ -651,7 +654,7 @@ classdef rabbit_rhythm_reproject < handle
             frame_views = [];
             views_map_only = views;
             empty_frames = [];
-            if ~isempty(p.Frames) && use_rhythm
+            if ~isempty(p.Frames) && (use_rhythm || use_mv)
                 grid = rabbit_rhythm_reproject.RHYTHM_GRID;
                 n_t = size(p.Frames, 3);
                 frames_ok = true(size(p.Frames, 1), size(p.Frames, 2));
@@ -682,11 +685,14 @@ classdef rabbit_rhythm_reproject < handle
                     n_map = n_map + nnz(isfinite(views{k}));
                     n_kept = n_kept + nnz(valid{k});
                     views{k}(~valid{k}) = NaN;
+                    % The multi-view projection takes the frames at their
+                    % own resolution, so only the mask is needed
+                    if use_mv, continue; end
                     frame_views{k} = zeros(grid, grid, n_t);
                     Ay{k} = rabbit_rhythm_reproject.area_matrix(size(views{k}, 1), grid);
                     Ax{k} = rabbit_rhythm_reproject.area_matrix(size(views{k}, 2), grid);
                 end
-                for t = 1:n_t
+                for t = 1:n_t * ~use_mv
                     fv = rabbit_rhythm_reproject.split_canvas( ...
                         double(p.Frames(:, :, t)), bounds, rotation);
                     for k = 1:numel(views)
@@ -724,6 +730,33 @@ classdef rabbit_rhythm_reproject < handle
             if want_dir && use_rhythm
                 frame_views = rabbit_rhythm_reproject.cv_direction_frames(views, cv_views);
             end
+            mv_op = [];
+            mv_spread = [];
+            if use_mv
+                % The multi-view angle-weighted projection: one face x
+                % pixel matrix for the map, the CV vectors and every frame
+                % (rabbit_multiview_projection)
+                frame_fn = [];
+                if ~isempty(p.Frames)
+                    frame_fn = @(t) rabbit_rhythm_reproject.cv_split_flip(double(p.Frames(:, :, t)), ...
+                        bounds, rotation, flip_rows, view_flips);
+                end
+                [mv, mv_op] = rabbit_rhythm_reproject.project_views_multiview(views, cam, view_cam, ...
+                    mesh.pts, cells, centroids, norms, p, scales, min_edge_edge, quantity, frame_fn, ...
+                    size(p.Frames, 3) * ~isempty(p.Frames), empty_frames, cv_views);
+                dataProj = mv.dataProj;
+                viewi = mv.viewi;
+                mask = mv.mask;
+                series = mv.series;
+                dir_series = mv.dir_series;
+                mv_spread = mv.spread;
+                result.multiview = mv.record;
+                result.multiview_operator = mv_op;
+                % faces x views (ROI order), rows summing to 1 on assigned faces
+                result.view_weights = mv_op.weights;
+                result.method = 'multiview';
+
+            end
             if use_rhythm
                 try
                     out = rabbit_rhythm_reproject.project_views_rhythm( ...
@@ -752,7 +785,7 @@ classdef rabbit_rhythm_reproject < handle
                         'the native-resolution reimplementation was used.'], ME.message);
                 end
             end
-            if ~use_rhythm
+            if ~use_rhythm && ~use_mv
                 views = views_map_only;
                 [dataProj, viewi, mask, ledge_fb, kernels_fb] = rabbit_rhythm_reproject.project_views( ...
                     views, cam, view_cam, cells, centroids, norms, ...
@@ -780,7 +813,7 @@ classdef rabbit_rhythm_reproject < handle
                 [mask, dataProj, cut_rec] = rabbit_rhythm_reproject.cv_activation_cut_faces( ...
                     p.CvActivationCut, size(map), mask, dataProj, result.method, bounds, rotation, ...
                     flip_rows, flip_lr, flip_ud, cam, view_cam, cells, centroids, norms, neighs, ...
-                    neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, p.Fps, min_edge_edge);
+                    neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, p.Fps, min_edge_edge, mv_op);
                 if ~isempty(cut_rec), result.cv_activation_cut = cut_rec; end
             end
             % A changed edge threshold is said and kept as a deviation
@@ -823,7 +856,7 @@ classdef rabbit_rhythm_reproject < handle
             % 0.55: the faces this projection has as EDGE but a projection
             % at 0.55 does not. That projection is made here, map only.
             low = false(numel(mask), 1);
-            if min_edge_edge < rabbit_rhythm_reproject.MIN_EDGE_EDGE && ~isempty(viewi)
+            if min_edge_edge < rabbit_rhythm_reproject.MIN_EDGE_EDGE && ~isempty(viewi) && ~use_mv
                 nv_c = size(viewi, 2) - 1;
                 edge_now = viewi(:, end) == nv_c + 2 & logical(mask(:));
                 if any(edge_now)
@@ -842,8 +875,13 @@ classdef rabbit_rhythm_reproject < handle
                     low = edge_now & viewi55(:, end) ~= nv_c + 2;
                 end
             end
-            result.face_class = rabbit_rhythm_reproject.face_confidence(viewi, mask, low);
-            result.confidence = rabbit_rhythm_reproject.confidence_record(result.face_class, min_edge_edge);
+            if use_mv
+                result.face_class = mv.face_class;
+            else
+                result.face_class = rabbit_rhythm_reproject.face_confidence(viewi, mask, low);
+            end
+            result.confidence = rabbit_rhythm_reproject.confidence_record(result.face_class, min_edge_edge, ...
+                result.method);
             % Display only: does each view's projection reproduce its
             % 2-D map? The IQR of the faces it sees
             % directly against the IQR of its map
@@ -885,7 +923,7 @@ classdef rabbit_rhythm_reproject < handle
                         sp, result.cv_speed_surface, cv_pixel_mm, om_bin, nnz(steep));
                 end
             end
-            if use_rhythm
+            if use_rhythm || use_mv
                 n_assigned = nnz(mask);
             else
                 n_assigned = nnz(~isnan(dataProj) & dataProj ~= 0);
@@ -898,7 +936,7 @@ classdef rabbit_rhythm_reproject < handle
             per_view = zeros(1, nv);
             kinds = zeros(1, 3);
             if ~isempty(viewi) && size(viewi, 2) == nv + 1
-                if use_rhythm
+                if use_rhythm || use_mv
                     got = mask(:);
                 else
                     got = ~isnan(dataProj) & dataProj ~= 0;
@@ -944,13 +982,25 @@ classdef rabbit_rhythm_reproject < handle
                 % The views each face took its value from (faces x views,
                 % ROI order, 1 = used) and the views' names, for the
                 % per-face CSV
-                face_views = zeros(numel(mask), numel(views), 'uint8');
+                face_views = zeros(numel(mask), numel(views), 'uint8'); %#ok<PREALL>
                 if ~isempty(viewi) && size(viewi, 2) == numel(views) + 1
-                    face_views = uint8(viewi(:, 1:numel(views)) > 0 & logical(mask(:)));
+                    face_views = uint8(viewi(:, 1:numel(views)) > 0 & logical(mask(:))); %#ok<NASGU>
                 end
                 view_names = result.view_names; %#ok<NASGU>
                 conf_path = fullfile(p.OutDir, [stem '_confidence.mat']);
-                save(conf_path, 'face_class', 'class_names', 'face_views', 'view_names');
+                conf_vars = {'face_class', 'class_names', 'face_views', 'view_names'};
+                if use_mv
+                    % The multi-view projection's per-face weights (ROI
+                    % order, summing to 1), angles to each camera
+                    % (degrees), edge weights and between-view spread
+                    view_weights = single(mv_op.weights); %#ok<NASGU>
+                    theta_deg = single(mv_op.theta); %#ok<NASGU>
+                    edge_weight = single(mv_op.ledge); %#ok<NASGU>
+                    spread = single(mv_spread); %#ok<NASGU>
+                    conf_vars = [conf_vars, {'view_weights', 'theta_deg', 'edge_weight', 'spread'}];
+                end
+                save(conf_path, conf_vars{:});
+
                 [~, cn, ce] = fileparts(conf_path);
                 result.confidence.file = [cn ce];
                 if want_dir
@@ -3241,7 +3291,7 @@ classdef rabbit_rhythm_reproject < handle
             vy = nan(nF, nv);
             w = zeros(nF, nv);
             last = viewi(:, end);
-            if strcmp(method, 'rhythm')
+            if any(strcmp(method, {'rhythm', 'multiview'}))
                 for k = 1:nv
                     q = dir_series(:, 3 * k - 2 : 3 * k);
                     ok = all(isfinite(q), 2) & q(:, 1) > 0;
@@ -3253,6 +3303,10 @@ classdef rabbit_rhythm_reproject < handle
                     'its two components, zero in the other views) are projected with the speed, so each face ' ...
                     'gets each view''s area-mean vector over its pixel kernel and the weight the view has in ' ...
                     'the speed (edge weight times data coverage; DIRECT faces one view) from the same averaging'];
+                if strcmp(method, 'multiview')
+                    weights = ['the multi-view projection''s: each view''s area-mean vector over the face''s ' ...
+                        'pixels, weighted by that view''s weight in the speed (cos(theta) times edge weight)'];
+                end
             else
                 for f = find(last(:)' > 0)
                     if last(f) <= nv
@@ -3294,10 +3348,18 @@ classdef rabbit_rhythm_reproject < handle
                 f = find(w(:, k) > 0 & isfinite(vx(:, k)) & isfinite(vy(:, k)) & hypot(vx(:, k), vy(:, k)) > 0);
                 if isempty(f), continue; end
                 cm = rabbit_rhythm_reproject.find_camera(cam, view_cam{k});
-                [par, pos] = rabbit_rhythm_reproject.colmap_to_rhythm(cm, view_cam{k}.qvec, ...
-                    view_cam{k}.tvec, unit_scale);
-                [Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian(centroids(f, :), par, pos, ...
-                    shifts_(k, :), scales_(k, :), h);
+                if strcmp(method, 'multiview')
+                    % The multi-view projection's own camera, as its values
+                    c = rabbit_multiview_projection.camera_from_colmap(cm, view_cam{k}.qvec, ...
+                        view_cam{k}.tvec, unit_scale, shifts_(k, :), scales_(k, :));
+                    [Jx, Jy] = rabbit_multiview_projection.jacobian(c, centroids(f, :), h);
+                else
+                    [par, pos] = rabbit_rhythm_reproject.colmap_to_rhythm(cm, view_cam{k}.qvec, ...
+                        view_cam{k}.tvec, unit_scale);
+                    [Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian(centroids(f, :), par, pos, ...
+                        shifts_(k, :), scales_(k, :), h);
+                end
+
                 d = rabbit_rhythm_reproject.lift_direction(Jx, Jy, norms(f, :), [vx(f, k) vy(f, k)]);
                 ok = all(isfinite(d), 2);
                 n_edge_on = n_edge_on + nnz(~ok);
@@ -3360,7 +3422,7 @@ classdef rabbit_rhythm_reproject < handle
 
         function [mask, dataProj, rec] = cv_activation_cut_faces(cut, canvas_hw, mask, dataProj, method, ...
                 bounds, rotation, flip_rows, flip_lr, flip_ud, cam, view_cam, cells, centroids, norms, ...
-                neighs, neighnum, unit_scale, shifts, pts, scales, fps, min_edge_edge)
+                neighs, neighnum, unit_scale, shifts, pts, scales, fps, min_edge_edge, mv_op)
             %% Faces whose projected activation is above the CV map's cut: no CV
             % cut: struct('map', the activation canvas the CV map was made
             % from, 'cut_ms', its cut). The activation map is projected
@@ -3382,7 +3444,10 @@ classdef rabbit_rhythm_reproject < handle
                 if flip_lr(k), act_views{k} = fliplr(act_views{k}); end
                 if flip_ud(k), act_views{k} = flipud(act_views{k}); end
             end
-            if strcmp(method, 'rhythm')
+            if strcmp(method, 'multiview')
+                act_proj = rabbit_multiview_projection.apply(mv_op, act_views);
+                act_ok = mv_op.assigned & isfinite(act_proj);
+            elseif strcmp(method, 'rhythm')
                 out = rabbit_rhythm_reproject.project_views_rhythm(act_views, cam, view_cam, cells, ...
                     centroids, norms, neighs, neighnum, unit_scale, shifts, pts, scales, [], fps, min_edge_edge);
                 act_proj = out.dataProj;
@@ -3915,6 +3980,89 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         % =============================================================
+        % 6b. Multi-view angle-weighted projection
+        % =============================================================
+
+        function [out, op] = project_views_multiview(views, cam, view_cam, pts, cells, centroids, ...
+                norms, p, scales, min_edge_edge, quantity, frame_fn, n_t, empty_frames, cv_views)
+            %% Project per-view maps (and frames) with rabbit_multiview_projection
+            % views: per-view maps in the cameras' orientation; p: run()'s
+            % options (Shifts, UnitScale, AngleCap, DepthTolerance,
+            % DisagreeMs, SnrWeight, MultiviewOperator); frame_fn(t): the
+            % four views of OM frame t ([] without frames), n_t frames,
+            % empty_frames: frames with no data (NaN columns); cv_views:
+            % the CV vectors per view ({} without). out: dataProj (0 =
+            % unassigned), mask, viewi (RHYTHM's layout), series (nF x T,
+            % NaN = unassigned), dir_series (cv_face_directions' input),
+            % spread (ms, activation only), face_class, record. op: the
+            % operator (its matrix M is reused for every quantity).
+            t0 = tic;
+            nv = numel(views);
+            [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales(nv, p.Shifts, scales);
+            op = p.MultiviewOperator;
+            if isempty(op)
+                cams = struct([]);
+                for i = 1:nv
+                    cm = rabbit_rhythm_reproject.find_camera(cam, view_cam{i});
+                    c = rabbit_multiview_projection.camera_from_colmap(cm, view_cam{i}.qvec, ...
+                        view_cam{i}.tvec, p.UnitScale, shifts_(i, :), scales_(i, :));
+                    if isempty(cams), cams = c; else, cams(i) = c; end
+                end
+                opts = struct('AngleCap', p.AngleCap, 'DepthTolerance', p.DepthTolerance, ...
+                    'DisagreeMs', p.DisagreeMs, 'MinEdgeEdge', min_edge_edge, ...
+                    'MinEdgeDefault', rabbit_rhythm_reproject.MIN_EDGE_EDGE, ...
+                    'MinEdgeDirect', rabbit_rhythm_reproject.MIN_EDGE_DIRECT, ...
+                    'SnrWeight', logical(p.SnrWeight));
+                if logical(p.SnrWeight) && ~isempty(frame_fn) && n_t > 1
+                    opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
+                end
+                op = rabbit_multiview_projection.build(views, cams, pts, cells, centroids, norms, opts);
+            elseif ~isstruct(op) || ~isfield(op, 'M') || size(op.M, 1) ~= size(cells, 1) || ...
+                    ~isequal(op.npix, cellfun(@numel, views(:)'))
+                error('analyse_om:Reprojection:BadOperator', ['MultiviewOperator was built for another ' ...
+                    'mesh or other views.']);
+            end
+            t1 = tic;
+            vals = rabbit_multiview_projection.apply(op, views);
+            mask = op.assigned & isfinite(vals);
+            dataProj = vals;
+            dataProj(~mask) = 0;
+            spread = [];
+            disagree = Inf;
+            if strcmp(quantity, 'activation')
+                spread = rabbit_multiview_projection.view_spread(op, views);
+                disagree = op.params.DisagreeMs;
+            end
+            cls = rabbit_multiview_projection.classes(op, spread, disagree);
+            cls(~mask) = 5;
+            t_map = toc(t1);
+            series = [];
+            t2 = tic;
+            if ~isempty(frame_fn) && n_t > 0
+                series = nan(size(cells, 1), n_t);
+                for t = 1:n_t
+                    if ~isempty(empty_frames) && empty_frames(t), continue; end
+                    s = op.M * rabbit_multiview_projection.stack(op, frame_fn(t));
+                    s(~mask) = NaN;
+                    series(:, t) = s;
+                end
+            end
+            t_video = toc(t2);
+            dir_series = [];
+            if ~isempty(cv_views)
+                dir_series = rabbit_multiview_projection.dir_series(op, cv_views);
+            end
+            viewi = op.viewi;
+            viewi(~mask, :) = 0;
+            op.timing.map_s = t_map;
+            op.timing.video_s = t_video;
+            op.timing.total_s = toc(t0);
+            out = struct('dataProj', dataProj, 'mask', mask, 'viewi', viewi, 'series', series, ...
+                'dir_series', dir_series, 'spread', spread, 'face_class', cls);
+            out.record = rabbit_multiview_projection.record(op, cls, spread, quantity);
+        end
+
+        % =============================================================
         % 6a. FALLBACK: MATLAB transcription of dataProjection02
         % =============================================================
 
@@ -4373,8 +4521,12 @@ classdef rabbit_rhythm_reproject < handle
             cls(got & last == nv + 2 & logical(low(:))) = 4;
         end
 
-        function rec = confidence_record(cls, min_edge_edge)
+        function rec = confidence_record(cls, min_edge_edge, method)
             %% The manifest's record of the confidence classes
+            if nargin >= 3 && strcmp(method, 'multiview')
+                rec = rabbit_rhythm_reproject.confidence_record_multiview(cls, min_edge_edge);
+                return;
+            end
             defs = { ...
                 'seen directly by one view (RHYTHM DIRECT: angle >= 95 deg, edge weight >= 0.9)', ...
                 'seen by several views and averaged (RHYTHM OVERLAP)', ...
@@ -4393,6 +4545,30 @@ classdef rabbit_rhythm_reproject < handle
                 'note', ['These classes are separate from the projected values: in dataProj and the ' ...
                     '.cdf, 0 still means unassigned (RHYTHM''s convention). The OM video uses the ' ...
                     'activation map''s faces and classes.']);
+        end
+
+        function rec = confidence_record_multiview(cls, min_edge_edge)
+            %% The confidence classes as the multi-view projection defines them
+            defs = { ...
+                sprintf(['seen directly: one view has at least %g %% of the face''s weight (within %g deg of ' ...
+                'the face normal, edge weight >= %.2f)'], 100 * rabbit_multiview_projection.DIRECT_SHARE, ...
+                rabbit_multiview_projection.ANGLE_CAP_DEG, rabbit_rhythm_reproject.MIN_EDGE_DIRECT), ...
+                'seen by several views and blended (weights cos(theta) x edge weight)', ...
+                sprintf('near a view''s silhouette: no contributing view has an edge weight of %.2f or more', ...
+                rabbit_rhythm_reproject.MIN_EDGE_DIRECT), ...
+                sprintf(['low confidence: edge weight below %.2f (assigned only because the edge threshold ' ...
+                'was lowered), seen only past the angle cap, or views disagreeing by more than the ' ...
+                'disagreement limit'], rabbit_rhythm_reproject.MIN_EDGE_EDGE), ...
+                'unassigned (no view sees it with data)'};
+            classes = struct('value', num2cell(1:5), 'name', rabbit_rhythm_reproject.CLASS_NAMES, ...
+                'definition', defs);
+            counts = arrayfun(@(k) nnz(cls == k), 1:5);
+            rec = struct('classes', classes, 'counts', counts, 'min_edge_edge', min_edge_edge, ...
+                'file', '', ...
+                'note', ['These classes are separate from the projected values: in dataProj and the ' ...
+                    '.cdf, 0 still means unassigned. The OM video uses the activation map''s faces and ' ...
+                    'classes. The confidence file also holds each face''s view weights, angles to the ' ...
+                    'cameras, edge weights and between-view spread.']);
         end
 
         function ply_path = write_projected_ply(path, mesh, dataProj, mask, prop)
@@ -4525,8 +4701,14 @@ classdef rabbit_rhythm_reproject < handle
                 m.method = result.method;
                 m.method_note = result.method_note;
             end
+            if isfield(result, 'multiview')
+                % The method by name, with its settings and what it did
+                m.method_name = result.multiview.name;
+                m.multiview = result.multiview;
+            end
             if isfield(result, 'rhythm')
                 fn = 'dataProjection02 (vendored, unmodified)';
+
                 if isfield(result.rhythm, 'edge_copy') && result.rhythm.edge_copy
                     fn = sprintf(['dataProjection02 (vendored; run from a copy whose only change is ' ...
                         'minedgeEDGE = %.2f instead of %.2f)'], result.min_edge_edge, ...
