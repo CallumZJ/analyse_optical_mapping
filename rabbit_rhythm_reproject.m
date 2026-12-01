@@ -306,7 +306,7 @@ classdef rabbit_rhythm_reproject < handle
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
             p.MaskRule = 'fraction'; p.LeaveOneOut = [];
-            p.OutlierFilter = true; p.OutlierMs = 30; p.OutlierWindowMs = 'auto';
+            p.OutlierFilter = true; p.OutlierMs = 30; p.OutlierWindowMs = 'auto'; p.OutlierSide = 'late';
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
                 if ischar(varargin{i}) || isstring(varargin{i})
@@ -3483,7 +3483,7 @@ classdef rabbit_rhythm_reproject < handle
                 [win, win_src] = rabbit_rhythm_reproject.outlier_window(p);
                 tissue = cellfun(@isfinite, views, 'UniformOutput', false);
                 [views, out_rec] = rabbit_multiview_projection.outlier_filter(views, p.ViewNames, ...
-                    double(p.OutlierMs), win, win_src);
+                    double(p.OutlierMs), win, win_src, char(p.OutlierSide));
             end
             if isempty(op)
                 cams = struct([]);

@@ -49,8 +49,8 @@ classdef rabbit_multiview_projection
     % consensus of the face's other views is dropped and the weights
     % renormalised; this is decided on the activation map, and the CV maps
     % and the OM video use the same final weights. Before any of this, each
-    % view's isolated late pixels (more than 30 ms from the median of their
-    % 5 x 5 neighbourhood, or outside the beat window) are left out of the
+    % view's isolated late pixels (more than 30 ms later than the median of
+    % their 5 x 5 neighbourhood, or outside the beat window) are left out of the
     % projection (outlier_filter); the 2-D maps are not changed, and the
     % activation, the CV maps and the video share that one mask through the
     % one matrix. Optionally each pixel is
@@ -421,13 +421,20 @@ classdef rabbit_multiview_projection
             end
         end
 
-        function [views, rec] = outlier_filter(views, names, outlier_ms, window_ms, window_source)
+        function [views, rec] = outlier_filter(views, names, outlier_ms, window_ms, window_source, side)
             %% Leave out each view's isolated late pixels before sampling
-            % A pixel is left out (NaN) when it differs by more than
-            % outlier_ms from the median of the pixels with data in its
-            % 5 x 5 neighbourhood (itself included), or lies outside
-            % window_ms ([lo hi] ms, [] for none). The maps are not
-            % changed elsewhere: only the copies projected here.
+            % side 'late' (the default): a pixel is left out (NaN) when it
+            % is more than outlier_ms later than the median of the pixels
+            % with data in its 5 x 5 neighbourhood (itself included); early
+            % pixels are kept. side 'both': more than outlier_ms either
+            % way. Any pixel outside window_ms ([lo hi] ms, [] for none) is
+            % also left out. The maps are not changed elsewhere: only the
+            % copies projected here.
+            if nargin < 6 || isempty(side), side = 'late'; end
+            side = char(side);
+            if ~any(strcmp(side, {'late', 'both'}))
+                error('analyse_om:Reprojection:BadOutlierSide', 'OutlierSide must be ''late'' or ''both''.');
+            end
             % rec: per view (names, ROI order) the pixels with data, the
             % pixels left out by each rule, their share, and the words.
             nv = numel(views);
@@ -439,7 +446,11 @@ classdef rabbit_multiview_projection
                 fin = isfinite(x);
                 n_data(v) = nnz(fin);
                 med = rabbit_multiview_projection.nan_median5(x);
-                late = fin & abs(x - med) > outlier_ms;
+                if strcmp(side, 'late')
+                    late = fin & (x - med) > outlier_ms;
+                else
+                    late = fin & abs(x - med) > outlier_ms;
+                end
                 win = false(size(x));
                 if ~isempty(window_ms)
                     win = fin & ~late & (x < window_ms(1) | x > window_ms(2));
@@ -450,9 +461,10 @@ classdef rabbit_multiview_projection
                 views{v} = x;
             end
             share = (n_late + n_win) ./ max(1, n_data);
-            rec = struct('rule', sprintf(['a pixel more than %g ms from the median of its 5 x 5 neighbourhood ' ...
+            if strcmp(side, 'late'), how = 'later than'; else, how = 'from'; end
+            rec = struct('rule', sprintf(['a pixel more than %g ms %s the median of its 5 x 5 neighbourhood ' ...
                 '(pixels with data), or outside the beat window, is left out of the projection; the 2-D ' ...
-                'maps are not changed'], outlier_ms), 'outlier_ms', outlier_ms, ...
+                'maps are not changed'], outlier_ms, how), 'outlier_ms', outlier_ms, 'side', side, ...
                 'window_ms', window_ms, 'window_source', window_source, ...
                 'views', {cellstr(names(:)')}, 'n_pixels', n_data, 'n_late', n_late, ...
                 'n_outside_window', n_win, 'share', share, ...
@@ -461,7 +473,8 @@ classdef rabbit_multiview_projection
         end
 
         function t = outlier_words(rec)
-            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms from their neighbours)", one per view
+            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms later than their neighbours)", one per view
+            % ("from their neighbours" when the record's side is 'both')
             t = {};
             if ~isstruct(rec) || ~all(isfield(rec, {'views', 'n_late', 'n_pixels', 'outlier_ms'})), return; end
             nm = cellstr(rec.views);
@@ -474,7 +487,9 @@ classdef rabbit_multiview_projection
                 if ~isempty(vn), vn = [upper(vn(1)) vn(2:end)]; end
                 pc = 100 * n / max(1, double(rec.n_pixels(v)));
                 if pc >= 1, pct = sprintf('%.0f %%', pc); else, pct = sprintf('%.1f %%', pc); end
-                why = sprintf('late outliers (> %g ms from their neighbours)', double(rec.outlier_ms));
+                how = 'later than';
+                if isfield(rec, 'side') && strcmp(char(rec.side), 'both'), how = 'from'; end
+                why = sprintf('late outliers (> %g ms %s their neighbours)', double(rec.outlier_ms), how);
                 if nw(v) > 0 && rec.n_late(v) > 0
                     w = double(rec.window_ms);
                     why = sprintf('%s or outside the beat window (%g to %g ms)', why, w(1), w(2));
@@ -729,6 +744,14 @@ classdef rabbit_multiview_projection
                 'sampling', 'supersampled sub-triangle centroids, at most half a pixel apart, nearest pixel', ...
                 'visibility', 'front-facing, z-buffer depth test at native resolution, inside the tissue mask', ...
                 'weights', 'cos(theta) x edge weight, normalised over the contributing views');
+            % The late-pixel filter's settings, from its record (none when off)
+            if isfield(op, 'outliers') && isstruct(op.outliers) && isfield(op.outliers, 'side')
+                rec.parameters.outlier_filter = true;
+                rec.parameters.outlier_ms = op.outliers.outlier_ms;
+                rec.parameters.outlier_side = op.outliers.side;
+            elseif isfield(op, 'outliers') && isstruct(op.outliers)
+                rec.parameters.outlier_filter = false;
+            end
             rec.n_faces = size(op.M, 1);
             rec.n_assigned = nnz(op.assigned);
             rec.n_per_view = sum(op.weights > 0, 1);

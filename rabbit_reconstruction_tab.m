@@ -759,7 +759,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = weifr_outlier_lines(pm)
-            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms from their neighbours)", one per view; {} without the record
+            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms later than their neighbours)", one per view; {} without the record
             % From reprojection_manifest.json weifr.outliers (written by
             % rabbit_multiview_projection.outlier_filter). For the Results
             % box and History.
