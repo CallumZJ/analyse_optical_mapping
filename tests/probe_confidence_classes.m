@@ -10,9 +10,16 @@ function probe_confidence_classes
 %   K1  0.55: class files for the map and the CV, no class-4 face, the
 %       manifest defines the classes and says 0 still means unassigned in
 %       the values; the checkbox is disabled and says why
-%   K2a 0.30 with leave-one-out off (run directly with the tab's inputs):
-%       the class-4 faces are the faces gained against 0.55, and classes
-%       1-3 are those of 0.55
+%   K2a 0.30 against 0.55 with leave-one-out off (run directly with the
+%       tab's inputs, which must first reproduce the tab's 0.55 classes):
+%       (i) with DisagreeMs Inf, the faces that become class 4 are exactly
+%       the faces gained; (ii) with the default DisagreeMs, every other face
+%       that becomes class 4 has views further apart than DisagreeMs; (iii)
+%       with DisagreeMs Inf, every face whose class changes within 1-3 goes
+%       from 1 to 2 by gaining exactly one view with edge weight in
+%       [0.30, 0.55), its largest share then below the DIRECT share, and the
+%       class rules on the 0.30 weights give every face's class. Faces that
+%       break one are listed
 %   K2b 0.30 with the defaults (through the tab): no face assigned at 0.55
 %       is lost, every face whose class moves between 1-3 and 4 has a
 %       different leave-one-out drop in the two runs, and the activation
@@ -114,25 +121,105 @@ if ~isempty(mj55.shifts)
     mj55.shifts(lr, 1) = -mj55.shifts(lr, 1);
     mj55.shifts(ud, 2) = -mj55.shifts(ud, 2);
 end
-direct = @(edge, loo) rabbit_rhythm_reproject.run(map, fullfile(run_dir, 'inputs', 'roi.json'), ...
+% Each direct run writes its files to a folder of its own, for the
+% per-face spread in its confidence file
+k2_root = tempname;
+mkdir(k2_root);
+k2_cleanup = onCleanup(@() rmdir(k2_root, 's'));
+direct = @(edge, loo, dis, tag) rabbit_rhythm_reproject.run(map, fullfile(run_dir, 'inputs', 'roi.json'), ...
     'ColmapDir', mj55.colmap_dir, 'MeshFile', mj55.mesh_file, 'ViewCameras', cellstr(mj55.view_cameras), ...
     'UnitScale', tab.run_unit_scale(run_dir), 'Shifts', mj55.shifts, 'FovMapping', mj55.fov_mapping, ...
     'ViewFlips', flips55, 'FlipRows', logical(mj55.flip_rows(:)'), ...
-    'Frames', frames, 'Fps', 500, 'MinEdgeEdge', edge, 'LeaveOneOut', loo);
-d55 = direct(0.55, true);
+    'Frames', frames, 'Fps', 500, 'MinEdgeEdge', edge, 'LeaveOneOut', loo, 'DisagreeMs', dis, ...
+    'OutDir', fullfile(k2_root, tag));
+d55 = direct(0.55, true, [], 'defaults055');
 inputs_ok = isequal(double(d55.face_class(:)), c55);
-a55 = direct(0.55, false);
-a30 = direct(0.30, false);
-ca55 = double(a55.face_class(:));
-ca30 = double(a30.face_class(:));
-gained_a = (a30.dataProj(:) ~= 0) & ~(a55.dataProj(:) ~= 0);
-k2a = inputs_ok && nnz(ca30 == 4) > 0 && nnz(ca30 == 4) == nnz(gained_a) && ...
-    isequal(find(ca30 == 4), find(gained_a)) && isequal(ca30(ca30 <= 3), ca55(ca30 <= 3));
-results = add(results, ['K2a 0.30, leave-one-out off: class 4 = the faces gained against 0.55, ' ...
-    'classes 1-3 unchanged'], k2a, ...
-    sprintf(['inputs reproduce the tab''s 0.55 classes %d | class 4: %d, gained: %d, classes 1-3 unchanged %d ' ...
-    '(%d faces of class 1-3 at 0.30 with another class at 0.55)'], inputs_ok, nnz(ca30 == 4), nnz(gained_a), ...
-    isequal(ca30(ca30 <= 3), ca55(ca30 <= 3)), nnz(ca30 <= 3 & ca30 ~= ca55)));
+% Leave-one-out off; every other setting (the filter included) is the
+% same in each pair of runs
+i55 = direct(0.55, false, Inf, 'inf055');
+i30 = direct(0.30, false, Inf, 'inf030');
+n55 = direct(0.55, false, [], 'dis055');
+n30 = direct(0.30, false, [], 'dis030');
+gained_i = (i30.dataProj(:) ~= 0) & ~(i55.dataProj(:) ~= 0);
+gained_n = (n30.dataProj(:) ~= 0) & ~(n55.dataProj(:) ~= 0);
+ci55 = double(i55.face_class(:)); ci30 = double(i30.face_class(:));
+cn55 = double(n55.face_class(:)); cn30 = double(n30.face_class(:));
+
+%% K2a (i): DisagreeMs Inf: the faces that become class 4 at 0.30 are exactly the gained faces
+new4_i = ci30 == 4 & ci55 ~= 4;
+k2a1 = inputs_ok && any(gained_i) && isequal(find(new4_i), find(gained_i));
+bad1 = find(xor(new4_i, gained_i));
+results = add(results, 'K2a(i) 0.30, leave-one-out off, DisagreeMs Inf: new class-4 faces = the faces gained', k2a1, ...
+    sprintf('inputs reproduce the tab''s 0.55 classes %d | new class 4: %d, gained: %d, differing faces: %d%s', ...
+    inputs_ok, nnz(new4_i), nnz(gained_i), numel(bad1), face_list(bad1, ci55, ci30, i55, i30)));
+
+%% K2a (ii): default DisagreeMs: every other new class-4 face has views apart by more than DisagreeMs
+w_n30 = load(fullfile(k2_root, 'dis030', 'activation_confidence.mat'), 'spread');
+spread_n30 = double(w_n30.spread(:));
+dis_ms = n30.weifr.parameters.disagree_ms;
+extra4 = cn30 == 4 & cn55 ~= 4 & ~gained_n;
+bad2 = find(extra4 & ~(spread_n30 > dis_ms));
+k2a2 = isempty(bad2) && isequal(find(cn30 == 4 & cn55 ~= 4 & gained_n), find(gained_n));
+results = add(results, sprintf(['K2a(ii) 0.30, leave-one-out off, DisagreeMs %g: every new class-4 face not ' ...
+    'gained has a view spread above %g ms'], dis_ms, dis_ms), k2a2, ...
+    sprintf(['new class 4: %d (gained %d, all gained in class 4 %d), others: %d, of which spread <= %g ms: %d; ' ...
+    'their spread: min %.2f median %.2f ms%s'], nnz(cn30 == 4 & cn55 ~= 4), nnz(gained_n), ...
+    isequal(find(cn30 == 4 & cn55 ~= 4 & gained_n), find(gained_n)), nnz(extra4), dis_ms, numel(bad2), ...
+    min([spread_n30(extra4); NaN]), median(spread_n30(extra4)), face_list(bad2, cn55, cn30, n55, n30)));
+
+%% K2a (iii): DisagreeMs Inf: every change within classes 1-3 is a view
+% below 0.55 joining a face one view had
+% Face by face: the change is exactly 1 -> 2; the face gained exactly one
+% counting view and lost none; that view's edge weight is in [0.30, 0.55);
+% the largest share at 0.30 is below DIRECT_SHARE. And the class rules
+% applied to the 0.30 weights give the projection's class of every face.
+op30 = i30.weifr_operator;
+prm30 = op30.params;
+counting55 = i55.view_weights > 0;
+counting30 = i30.view_weights > 0;
+moved13 = ci55 <= 3 & ci30 <= 3 & ci55 ~= ci30;
+added = counting30 & ~counting55;
+removed = counting55 & ~counting30;
+added_edge = max(op30.ledge .* added, [], 2);
+share30 = max(i30.view_weights, [], 2);
+ok3 = ci55 == 1 & ci30 == 2 & sum(added, 2) == 1 & ~any(removed, 2) & ...
+    added_edge >= 0.30 & added_edge < 0.55 & share30 < prm30.DirectShare;
+bad3 = find(moved13 & ~ok3);
+T = zeros(3);
+for q1 = 1:3
+    for q2 = 1:3
+        T(q1, q2) = nnz(moved13 & ci55 == q1 & ci30 == q2);
+    end
+end
+% The class rules on the 0.30 weights (leave-one-out off, no disagreement
+% limit): DIRECT when one view has DIRECT_SHARE of the weight, else OVERLAP;
+% EDGE when no counting view reaches MinEdgeDirect; low confidence when no
+% counting view reaches the default edge weight or the face is seen only
+% past the angle cap; unassigned without a value
+max_edge30 = max(op30.ledge .* counting30, [], 2);
+pred = zeros(size(ci30));
+pred(share30 >= prm30.DirectShare) = 1;
+pred(share30 < prm30.DirectShare) = 2;
+pred(max_edge30 < prm30.MinEdgeDirect) = 3;
+pred(max_edge30 < prm30.MinEdgeDefault | op30.capped_only(:)) = 4;
+pred(~logical(i30.mask(:))) = 5;
+rules_ok = isequal(pred, ci30);
+% For the record: the default DisagreeMs runs against the same conditions
+moved_n = cn55 <= 3 & cn30 <= 3 & cn55 ~= cn30;
+added_n = (n30.view_weights > 0) & ~(n55.view_weights > 0);
+removed_n = (n55.view_weights > 0) & ~(n30.view_weights > 0);
+edge_n = max(n30.weifr_operator.ledge .* added_n, [], 2);
+ok_n = cn55 == 1 & cn30 == 2 & sum(added_n, 2) == 1 & ~any(removed_n, 2) & edge_n >= 0.30 & edge_n < 0.55 & ...
+    max(n30.view_weights, [], 2) < prm30.DirectShare;
+results = add(results, ['K2a(iii) 0.30, leave-one-out off, DisagreeMs Inf: every change within 1-3 is 1 -> 2 by ' ...
+    'one added view with edge weight in [0.30, 0.55), largest share below the DIRECT share; class rules reproduce ' ...
+    'every class'], any(moved13) && isempty(bad3) && rules_ok, ...
+    sprintf(['changing within 1-3: %d (from 1/2/3 at 0.55 to 1/2/3 at 0.30: %s), breaking a condition: %d; added ' ...
+    'views'' edge weights %.3f-%.3f; largest share at 0.30 median %.3f, max %.3f | class rules on the 0.30 weights ' ...
+    'reproduce %d of %d faces | default DisagreeMs runs, for the record: changing within 1-3 %d, meeting the same ' ...
+    'conditions %d%s'], nnz(moved13), mat2str(T), numel(bad3), min([added_edge(moved13); NaN]), ...
+    max([added_edge(moved13); NaN]), median(share30(moved13)), max([share30(moved13); NaN]), nnz(pred == ci30), ...
+    numel(ci30), nnz(moved_n), nnz(moved_n & ok_n), face_list(bad3, ci55, ci30, i55, i30)));
 
 %% K2b: with the defaults (leave-one-out on), through the tab
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
@@ -284,4 +371,14 @@ end
 
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);
+end
+
+function t = face_list(f, c55, c30, r55, r30)
+% Up to five faces with their classes, counting views, weights and edge weights at both thresholds
+t = '';
+for q = reshape(f(1:min(5, numel(f))), 1, [])
+    t = sprintf('%s; face %d: class %d -> %d, weights %s -> %s, edge weights %s -> %s', t, q, c55(q), c30(q), ...
+        mat2str(double(r55.view_weights(q, :)), 3), mat2str(double(r30.view_weights(q, :)), 3), ...
+        mat2str(double(r55.weifr_operator.ledge(q, :)), 3), mat2str(double(r30.weifr_operator.ledge(q, :)), 3));
+end
 end
