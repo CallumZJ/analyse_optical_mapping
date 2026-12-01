@@ -7,22 +7,27 @@ function probe_edge_threshold
 % weight 0.55, dataProjection02 minedgeEDGE) keeps most of it out. Step 4
 % now has "Edge faces: minimum edge weight" (default 0.55). Driven through
 % the app's Reproject run button, headless, on a copy of a completed run.
-%   E1  0.55: the projected .cdf (but for its date line) and .ply are byte
-%       for byte those of the code before the setting, and the video holds the same values
-%       (OM_EDGE_BASELINE)
+%   E1  0.55: a WEIFR projection (method 'weifr'); its .cdf (but for its
+%       date line) and .ply are byte for byte, and its video values the same
+%       as, those of the WEIFR baseline (OM_EDGE_BASELINE_WEIFR); without
+%       that variable the comparison is skipped and says so, the rest is
+%       checked. The projection is kept as the reference for E5
 %   E2  0.30: more faces are assigned and none of the 0.55 faces is lost
 %   E3  0.30: the run manifest and reprojection_manifest.json record the
 %       deviation (old 0.55, new 0.30, why) and the step warns
 %   E4  the viewer's captions name the threshold and the edge faces
 %   E5  Redo projection at 0.55 again: no deviation is left, and the
-%       results are those of E1
+%       .cdf (but for its date line), the .ply and the video are byte for
+%       byte those of E1
 %   E6  a value outside 0.1-0.9 is refused
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder and:
 %   OM_REDO_DS, OM_REDO_STEM, OM_REDO_RUN  as probe_reproject_redo (a copy
 %                 of a COMPLETED run; it is copied once more and that is used)
-%   OM_EDGE_BASELINE  folder of a projection made by the code before the
-%                 setting with this probe's map and frames (OM_EDGE_MODE=
-%                 baseline writes it, run with that code on the path)
+%   OM_EDGE_BASELINE_WEIFR  folder of a WEIFR projection of this probe's
+%                 map and frames at 0.55 (OM_EDGE_MODE=baseline writes it,
+%                 tests/helpers/make_weifr_edge_baseline.m). The earlier
+%                 OM_EDGE_BASELINE (made by the code before WEIFR) is no
+%                 longer read
 %   OM_EDGE_REPO  optional: the app folder to run (default: this probe's)
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_edge_threshold" -noFigureWindows
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
@@ -33,7 +38,7 @@ addpath(repo);
 addpath(fullfile(repo, 'tests', 'helpers'));
 addpath(fullfile(repo, 'tests', 'helpers', 'headless'));
 baseline_mode = strcmp(getenv('OM_EDGE_MODE'), 'baseline');
-base_dir = getenv('OM_EDGE_BASELINE');
+base_dir = getenv('OM_EDGE_BASELINE_WEIFR');
 stem = getenv('OM_REDO_STEM');
 run_id = getenv('OM_REDO_RUN');
 [root, cleanup] = om_redo_copy('probe_edge_threshold', 'OM_REDO_DS', stem, run_id); %#ok<ASGLU>
@@ -72,6 +77,8 @@ select_run(app, run_id);
 out_dir = fullfile(run_dir, 'outputs', 'reprojection');
 
 if baseline_mode
+    assert(~isempty(base_dir), 'Set OM_EDGE_BASELINE_WEIFR to the folder to write the baseline to.');
+    app.recon.ReconstructionEdgeWeightField.Value = 0.55;
     redo(app, 'Map and video');
     assert(isfile(fullfile(out_dir, 'om_video_projected.mat')), 'The baseline projection failed.');
     if ~isfolder(base_dir), mkdir(base_dir); end
@@ -82,12 +89,28 @@ end
 %% E1
 app.recon.ReconstructionEdgeWeightField.Value = 0.55;
 redo(app, 'Map and video');
-same = cmp_outputs(out_dir, base_dir);
 mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 proj55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
-results = add(results, 'E1 0.55: .cdf and .ply byte for byte as before, same video values', ...
-    same.cdf && same.ply && same.video, ...
-    sprintf('cdf %d ply %d video %d', same.cdf, same.ply, same.video));
+% The 0.55 projection is the reference for E5 (WEIFR's, not an earlier method's)
+e1_dir = tempname;
+mkdir(e1_dir);
+e1_cleanup = onCleanup(@() rmdir(e1_dir, 's'));
+copyfile(fullfile(out_dir, '*'), e1_dir);
+has_video = isfile(fullfile(out_dir, 'om_video_projected.mat'));
+% The byte-for-byte comparison with the WEIFR baseline only when it is set;
+% the rest of E1 always
+same = struct('cdf', true, 'ply', true, 'video', true);
+base_txt = 'baseline SKIPPED (OM_EDGE_BASELINE_WEIFR not set)';
+if ~isempty(base_dir) && isfolder(base_dir)
+    same = cmp_outputs(out_dir, base_dir);
+    base_txt = sprintf('baseline cdf %d ply %d video %d', same.cdf, same.ply, same.video);
+else
+    fprintf(['SKIP E1 baseline comparison: set OM_EDGE_BASELINE_WEIFR to the WEIFR baseline folder ' ...
+        '(tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
+end
+results = add(results, 'E1 0.55: WEIFR with its video, .cdf and .ply byte for byte as the WEIFR baseline, same video values', ...
+    strcmp(mj55.method, 'weifr') && has_video && nnz(proj55) > 0 && same.cdf && same.ply && same.video, ...
+    sprintf('method %s, video %d, %d faces with a value | %s', mj55.method, has_video, nnz(proj55), base_txt));
 
 %% E2
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
@@ -127,7 +150,7 @@ m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
 dev = m.deviations;
 if iscell(dev), dev = [dev{:}]; end
 left = ~isempty(dev) && any(strcmp({dev.parameter}, 'minedgeEDGE'));
-same = cmp_outputs(out_dir, base_dir);
+same = cmp_outputs(out_dir, e1_dir);
 line_b = tab.viewer_edge_line(pv);
 results = add(results, 'E5 back at 0.55: no deviation left, results as E1', ...
     ~left && same.cdf && same.ply && same.video && ~contains(line_b, 'edge threshold'), ...
