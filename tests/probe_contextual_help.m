@@ -322,7 +322,8 @@ classdef probe_contextual_help < matlab.unittest.TestCase
         function t17_recon_vs_reprojectfion_distinguishes_both(tc)
             % [T17] reconstruction-vs-reprojection body names the method
             %        ('WEIFR', spelt out), ends its account with the
-            %        sentence on RHYTHM, and mentions 'surface'.
+            %        sentence on RHYTHM, mentions 'surface' and says that
+            %        isolated late pixels are left out before blending.
             cat = reconstruction_help_content();
             idx = strcmp({cat.topics.id}, 'reconstruction-vs-reprojection');
             body = strjoin(cat.topics(idx).body, ' ');
@@ -333,6 +334,9 @@ classdef probe_contextual_help < matlab.unittest.TestCase
                 'recon-vs-reprojection must say what WEIFR takes from RHYTHM (Gloschat et al. 2018)');
             tc.verifyTrue(contains(body, 'surface'), ...
                 'recon-vs-reprojection must mention surface');
+            tc.verifyTrue(contains(body, ['Isolated late pixels in each view''s map are left out before ' ...
+                'blending (the 2-D maps are not changed).']), ...
+                'recon-vs-reprojection must say that WEIFR leaves out isolated late pixels');
         end
 
         function t18_copy_on_write_mentions_no_overwrite(tc)
