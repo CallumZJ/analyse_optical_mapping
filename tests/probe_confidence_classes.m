@@ -10,8 +10,13 @@ function probe_confidence_classes
 %   K1  0.55: class files for the map and the CV, no class-4 face, the
 %       manifest defines the classes and says 0 still means unassigned in
 %       the values; the checkbox is disabled and says why
-%   K2  0.30: the class-4 faces are the faces gained against 0.55, and
-%       classes 1-3 are those of 0.55
+%   K2a 0.30 with leave-one-out off (run directly with the tab's inputs):
+%       the class-4 faces are the faces gained against 0.55, and classes
+%       1-3 are those of 0.55
+%   K2b 0.30 with the defaults (through the tab): no face assigned at 0.55
+%       is lost, every face whose class moves between 1-3 and 4 has a
+%       different leave-one-out drop in the two runs, and the activation
+%       and CV maps have class-4 faces
 %   K3  0.30: the checkbox starts unticked (low-confidence fills off by
 %       default below 0.55); ticked, in all three panels only the vertices
 %       of class-4 faces change, each panel has some; the captions say how
@@ -88,18 +93,75 @@ results = add(results, 'K1 0.55: class files, no class 4, classes defined, check
     cb_field(cb, 'Enable'), cb_field(cb, 'TooltipString')));
 close(fig, 'force');
 v55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
+w55 = load(fullfile(out_dir, 'activation_confidence.mat'));   % for K2's record
 
-%% K2
+%% K2a: the edge-threshold rule alone (leave-one-out off)
+% The tab cannot turn leave-one-out off, so the projection is run directly
+% with the tab's own inputs (the map and the OM frames, "Map and video"; the
+% cameras, shifts, flips and FOV read from the 0.55 projection's manifest). As a
+% check of those inputs, the direct run with the defaults must give the
+% tab's 0.55 classes.
+mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
+if ~isfield(mj55, 'fov_mapping'), mj55.fov_mapping = []; end
+if ~isfield(mj55, 'shifts'), mj55.shifts = []; end
+% The manifest's shifts are those applied, turned round on flipped axes
+% (run negates dx of a left-right and dy of an up-down flipped view); the
+% input before that is wanted here
+flips55 = reshape(cellstr(mj55.view_flips), 1, []);
+if ~isempty(mj55.shifts)
+    lr = contains(flips55, 'lr');
+    ud = contains(flips55, 'ud');
+    mj55.shifts(lr, 1) = -mj55.shifts(lr, 1);
+    mj55.shifts(ud, 2) = -mj55.shifts(ud, 2);
+end
+direct = @(edge, loo) rabbit_rhythm_reproject.run(map, fullfile(run_dir, 'inputs', 'roi.json'), ...
+    'ColmapDir', mj55.colmap_dir, 'MeshFile', mj55.mesh_file, 'ViewCameras', cellstr(mj55.view_cameras), ...
+    'UnitScale', tab.run_unit_scale(run_dir), 'Shifts', mj55.shifts, 'FovMapping', mj55.fov_mapping, ...
+    'ViewFlips', flips55, 'FlipRows', logical(mj55.flip_rows(:)'), ...
+    'Frames', frames, 'Fps', 500, 'MinEdgeEdge', edge, 'LeaveOneOut', loo);
+d55 = direct(0.55, true);
+inputs_ok = isequal(double(d55.face_class(:)), c55);
+a55 = direct(0.55, false);
+a30 = direct(0.30, false);
+ca55 = double(a55.face_class(:));
+ca30 = double(a30.face_class(:));
+gained_a = (a30.dataProj(:) ~= 0) & ~(a55.dataProj(:) ~= 0);
+k2a = inputs_ok && nnz(ca30 == 4) > 0 && nnz(ca30 == 4) == nnz(gained_a) && ...
+    isequal(find(ca30 == 4), find(gained_a)) && isequal(ca30(ca30 <= 3), ca55(ca30 <= 3));
+results = add(results, ['K2a 0.30, leave-one-out off: class 4 = the faces gained against 0.55, ' ...
+    'classes 1-3 unchanged'], k2a, ...
+    sprintf(['inputs reproduce the tab''s 0.55 classes %d | class 4: %d, gained: %d, classes 1-3 unchanged %d ' ...
+    '(%d faces of class 1-3 at 0.30 with another class at 0.55)'], inputs_ok, nnz(ca30 == 4), nnz(gained_a), ...
+    isequal(ca30(ca30 <= 3), ca55(ca30 <= 3)), nnz(ca30 <= 3 & ca30 ~= ca55)));
+
+%% K2b: with the defaults (leave-one-out on), through the tab
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
 redo(app);
 c30 = read_class(fullfile(out_dir, 'activation_confidence.mat'));
 cv30 = read_class(fullfile(out_dir, 'cv_confidence.mat'));
 v30 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
+w30 = load(fullfile(out_dir, 'activation_confidence.mat'));
 gained = (v30 ~= 0) & ~(v55 ~= 0);
-k2 = nnz(c30 == 4) > 0 && nnz(c30 == 4) == nnz(gained) && isequal(find(c30 == 4), find(gained)) && ...
-    isequal(c30(c30 <= 3), c55(c30 <= 3)) && nnz(cv30 == 4) > 0;
-results = add(results, 'K2 0.30: class 4 = the faces gained against 0.55, classes 1-3 unchanged', k2, ...
-    sprintf('class 4: %d, gained: %d, cv class 4: %d', nnz(c30 == 4), nnz(gained), nnz(cv30 == 4)));
+lost = (v55 ~= 0) & ~(v30 ~= 0);
+% Faces whose class moves between 1-3 and 4 (either way): each must have a
+% leave-one-out drop that differs between the two runs
+d_55 = double(w55.dropped_view(:));
+d_30 = double(w30.dropped_view(:));
+swap = (c55 <= 3 & c30 == 4) | (c55 == 4 & c30 <= 3);
+swap_drop = swap & d_55 ~= d_30;
+k2b = ~any(lost) && all(swap_drop(swap)) && nnz(c30 == 4) > 0 && nnz(cv30 == 4) > 0;
+swap_txt = '';
+for f = find(swap)'
+    swap_txt = sprintf(['%s; face %d: class %d -> %d, dropped view %d -> %d, weights %s -> %s, ' ...
+        'edge weights %s -> %s'], swap_txt, f, c55(f), c30(f), d_55(f), d_30(f), ...
+        mat2str(double(w55.view_weights(f, :)), 3), mat2str(double(w30.view_weights(f, :)), 3), ...
+        mat2str(double(w55.edge_weight(f, :)), 3), mat2str(double(w30.edge_weight(f, :)), 3));
+end
+results = add(results, ['K2b 0.30, defaults: no 0.55 face lost; every face moving between classes 1-3 and 4 ' ...
+    'has a different leave-one-out drop'], k2b, ...
+    sprintf(['lost %d | class 4: %d, gained: %d, cv class 4: %d | faces moving between 1-3 and 4: %d, with a ' ...
+    'different drop: %d | faces of class 1-3 at 0.30 with another class at 0.55: %d%s'], nnz(lost), ...
+    nnz(c30 == 4), nnz(gained), nnz(cv30 == 4), nnz(swap), nnz(swap_drop), nnz(c30 <= 3 & c30 ~= c55), swap_txt));
 
 %% K3
 [cb, fig] = checkbox(tab, run_id);
