@@ -2005,6 +2005,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.unconfirmed_run_id = '';
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Reconstruction run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_render_status(run_id);
             obj.reconstruction_update_run_list();
             obj.reconstruction_update_journey();
@@ -2154,6 +2155,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.unconfirmed_run_id = '';
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Reconstruction run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_render_status(run_id);
             obj.reconstruction_update_run_list();
             obj.reconstruction_update_journey();
@@ -2637,6 +2639,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.reconstruction_tab.record_run(run_id, 'COMPLETED');
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Redo projection of run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_update_journey();
             obj.reconstruction_update_enablement();
             % Derive the run folder from the public dataset
@@ -7535,6 +7538,14 @@ classdef rabbit_reconstruction_ui < handle
                 lines{end + 1} = ['  Note: ' extra{k}]; %#ok<AGROW>
             end
         end
+        function reconstruction_history_outliers(obj, run_id)
+            % One History line per view whose late pixels WEIFR left out of the projection
+            lines = obj.reconstruction_tab.weifr_outlier_history(run_id);
+            for k = 1:numel(lines)
+                obj.host.history_field.Value{end + 1, 1} = sprintf('Run %s: %s.', run_id, lines{k});
+            end
+        end
+
         function reconstruction_offer_attempt_cleanup(obj, run_id)
             % A retry of a sparse step or the undistortion keeps the
             % earlier attempt beside it (<stage>.attempt_<time>), on the

@@ -19,6 +19,12 @@ function probe_multiview_projection
 %   V2    the OM video uses the map's final weights (the dropped view at
 %         zero) and does not choose views per frame
 %   M1    MaskRule 'centroid': a face counts where its centroid is on data
+%   F1    10 % of each view's pixels 280 ms late: left out (named per view in
+%         the record and its words), every face within 1 ms of the truth
+%   F2    the video, the activation and the CV share one mask through one
+%         operator: a left-out pixel changes no frame and no CV value
+%   F3    the view flips that minimise the cross-view disagreement are the
+%         right ones; a wrong up-down flip fails
 %   O1-O3 occlusion: a small sphere in front of the large one hides a patch
 %         from a view; the hidden faces get nothing from that view, the rest
 %         of what it sees does, and the values are not contaminated
@@ -210,6 +216,80 @@ record('V2 LeaveOneOut is decided on the map: every frame uses its final weights
     sprintf('max |series - M x frame| %.2g; %d faces with view 1, max |frame 2 - (truth + 30 w1)| %.4f ms', ...
     dev_v, nnz(sh), max(abs(rl.series(sh, 2) - exp2(sh)))));
 
+%% Late outliers: 10 % of each view's pixels 280 ms late
+rng(5, 'twister');
+salt = qc.views;
+hit = cell(1, 4);
+for k = 1:4
+    fin = find(isfinite(salt{k}));
+    hit{k} = fin(randperm(numel(fin), round(0.1 * numel(fin))));
+    salt{k}(hit{k}) = salt{k}(hit{k}) + 280;
+end
+salt_canvas = assemble_canvas(salt, qc.bounds);
+% frame 2: the late pixels at 10 s instead; frame 3: the clean map
+far = salt;
+for k = 1:4, far{k}(hit{k}) = 1e4; end
+s_frames = cat(3, salt_canvas, assemble_canvas(far, qc.bounds), assemble_canvas(qc.views, qc.bounds));
+rf = rabbit_rhythm_reproject.run(salt_canvas, qc.json_path, 'ColmapDir', qc.colmap_dir, ...
+    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'Frames', s_frames, 'Fps', 10, ...
+    'OutDir', fullfile(root, 'out_f'));
+r_nf = rabbit_rhythm_reproject.run(salt_canvas, qc.json_path, 'ColmapDir', qc.colmap_dir, ...
+    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'OutlierFilter', false);
+errf = abs(rf.dataProj(rf.mask) - truth_p(rf.mask));
+errn = abs(r_nf.dataProj(r_nf.mask) - truth_p(r_nf.mask));
+ol = rf.weifr.outliers;
+mf = jsondecode(fileread(fullfile(root, 'out_f', 'reprojection_manifest.json')));
+n_hit = cellfun(@numel, hit);
+record('F1 late outliers are left out: every face within 1 ms, the pixels named per view', ...
+    nnz(rf.mask) > 0.9 * nnz(rq.mask) && max(errf) < 1 && median(errn) > 5 && ...
+    all(ol.n_late >= 0.97 * n_hit & ol.n_late <= 1.03 * n_hit) && all(abs(ol.share - 0.1) < 0.01) && ...
+    numel(ol.text) == 4 && contains(ol.text{1}, 'WEIFR left out 10 % of View2''s activation pixels as late outliers (> 30 ms from their neighbours)') && ...
+    isequal(mf.weifr.outliers.n_late(:)', ol.n_late) && ...
+    isequal(rabbit_reconstruction_tab.weifr_outlier_lines(mf), ol.text), ...
+    sprintf('max |err| %.3f ms (filter off: median %.1f ms); left out %s of %s; "%s"', max(errf), median(errn), ...
+    mat2str(ol.n_late), mat2str(n_hit), ol.text{1}));
+opf = rf.weifr_operator;
+cols_out = false(size(opf.M, 2), 1);
+for k = 1:4
+    fk = rabbit_multiview_projection.outlier_filter(salt(k), {'v'}, 30, [], 'none');
+    lo = isfinite(salt{k}) & ~isfinite(fk{1});
+    cols_out(opf.offsets(k) + find(lo)) = true;
+end
+speed_s = 0.5 + 0.001 * (salt_canvas - 50);
+spd = salt;
+for k = 1:4, spd{k} = 0.5 + 0.001 * (qc.views{k} - 50); spd{k}(hit{k}) = 99; end
+speed_f = assemble_canvas(spd, qc.bounds);
+cv1 = rabbit_rhythm_reproject.run(speed_s, qc.json_path, 'ColmapDir', qc.colmap_dir, 'MeshFile', qc.mesh_path, ...
+    'UnitScale', 1, 'Method', 'weifr', 'Quantity', 'cv_speed', 'MultiviewOperator', opf);
+cv2 = rabbit_rhythm_reproject.run(speed_f, qc.json_path, 'ColmapDir', qc.colmap_dir, 'MeshFile', qc.mesh_path, ...
+    'UnitScale', 1, 'Method', 'weifr', 'Quantity', 'cv_speed', 'MultiviewOperator', opf);
+dv = max(abs(rf.series(rf.mask, 2) - rf.series(rf.mask, 1)));
+dc = max(abs(cv2.dataProj(cv2.mask) - cv1.dataProj(cv2.mask)));
+record('F2 one mask through one operator: left-out pixels change no frame and no CV value', ...
+    nnz(cols_out) > 0 && nnz(opf.M(:, cols_out)) == 0 && dv < 1e-9 && dc < 1e-12 && isequal(cv1.mask, cv2.mask) && ...
+    max(abs(rf.series(rf.mask, 1) - rf.dataProj(rf.mask))) < 1e-9 && isequal(cv1.weifr.outliers.n_late, ol.n_late), ...
+    sprintf('%d left-out columns, all zero; frame with them at 10 s differs by %.2g; CV with them at 99 m/s by %.2g', ...
+    nnz(cols_out), dv, dc));
+
+%% View flips: the right flip agrees best across views
+% View 2's tile mirrored up-down, as an outer view the sparse model images
+% flipped; its correct ViewFlips is 'ud'
+fl_views = sc.views;
+fl_views{2} = flipud(fl_views{2});
+fl_canvas = assemble_canvas(fl_views, sc.bounds);
+dis = zeros(1, 4);
+flips4 = {'none', 'lr', 'ud', 'lrud'};
+for f = 1:4
+    vf = {'none', flips4{f}, 'none', 'none'};
+    rr = rabbit_rhythm_reproject.run(fl_canvas, sc.json_path, 'ColmapDir', sc.colmap_dir, ...
+        'MeshFile', sc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'ViewFlips', vf, 'OutlierFilter', false);
+    dis(f) = cross_view_disagreement(rr, 2);
+end
+[~, best] = min(dis);
+record('F3 the flip with the least cross-view disagreement is the right one (a wrong up-down flip fails)', ...
+    strcmp(flips4{best}, 'ud') && dis(1) > 10 * dis(3), ...
+    sprintf('view 2 |d| median: none %.2f, lr %.2f, ud %.2f, lrud %.2f ms', dis));
+
 %% MaskRule 'centroid'
 rm = rabbit_rhythm_reproject.run(sc.canvas, sc.json_path, 'ColmapDir', sc.colmap_dir, ...
     'MeshFile', sc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'MaskRule', 'centroid');
@@ -310,6 +390,21 @@ fprintf('PROBE_OK probe_multiview_projection %d/0\n', pass);
         end
         fprintf('%s %s %s\n', name, result, detail);
     end
+end
+
+function d = cross_view_disagreement(r, k)
+% Median |difference| between view k's own face values and each other
+% view's, over the faces both see within the angle cap
+op = r.weifr_operator;
+A = rabbit_multiview_projection.per_view(op, r.views);
+all_d = [];
+for w = setdiff(1:4, k)
+    sel = op.candidate(:, k) & op.candidate(:, w) & op.theta(:, k) <= 85 & op.theta(:, w) <= 85 & ...
+        isfinite(A(:, k)) & isfinite(A(:, w));
+    all_d = [all_d; abs(A(sel, k) - A(sel, w))]; %#ok<AGROW>
+end
+d = median(all_d);
+if isempty(all_d), d = Inf; end
 end
 
 function ok = th_ok(theta, cap)

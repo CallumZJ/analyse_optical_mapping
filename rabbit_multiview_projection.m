@@ -48,7 +48,12 @@ classdef rabbit_multiview_projection
     % default): a view further than DisagreeMs (15 ms) from the weighted
     % consensus of the face's other views is dropped and the weights
     % renormalised; this is decided on the activation map, and the CV maps
-    % and the OM video use the same final weights. Optionally each pixel is
+    % and the OM video use the same final weights. Before any of this, each
+    % view's isolated late pixels (more than 30 ms from the median of their
+    % 5 x 5 neighbourhood, or outside the beat window) are left out of the
+    % projection (outlier_filter); the 2-D maps are not changed, and the
+    % activation, the CV maps and the video share that one mask through the
+    % one matrix. Optionally each pixel is
     % weighted by its SNR (upstroke amplitude over baseline noise of the OM
     % frames).
     % All of this is one sparse face x pixel matrix M (pixels of the four
@@ -126,8 +131,15 @@ classdef rabbit_multiview_projection
                 vis = front & inside & ~deep;
                 vis_depth(:, v) = vis;
                 % Edge weight: cone-filtered silhouette with data
+                % valid: the pixels whose values are sampled; tissue: the
+                % view's tissue outline (the same unless pixels inside it
+                % were left out, e.g. as late outliers)
                 valid = isfinite(views{v});
-                sil = double(isfinite(zbuf) & valid);
+                tissue = valid;
+                if numel(o.TissueMasks) >= v && ~isempty(o.TissueMasks{v})
+                    tissue = logical(o.TissueMasks{v}) | valid;
+                end
+                sil = double(isfinite(zbuf) & tissue);
                 width = max(2, round(o.EdgeFilterFraction * max(nr, nc)));
                 cone = rabbit_mesh_cleanup.conefilt(sil, width, 1);
                 le = zeros(nF, 1);
@@ -144,13 +156,13 @@ classdef rabbit_multiview_projection
                     pw = pw .* q;
                 end
                 in_frame = full(sum(Sv, 2));
-                on_mask = Sv * double(valid(:));
+                on_mask = Sv * double(tissue(:));
                 frac = zeros(nF, 1);
                 frac(in_frame > 0) = on_mask(in_frame > 0) ./ in_frame(in_frame > 0);
                 mask_frac(:, v) = frac;
                 % The face's projected centroid on a data pixel
                 ci = false(nF, 1);
-                ci(inside) = valid(sub2ind([nr nc], min(nr, max(1, round(vc(inside)))), ...
+                ci(inside) = tissue(sub2ind([nr nc], min(nr, max(1, round(vc(inside)))), ...
                     min(nc, max(1, round(uc(inside))))));
                 centre_on(:, v) = ci;
                 if strcmp(o.MaskRule, 'centroid')
@@ -409,6 +421,87 @@ classdef rabbit_multiview_projection
             end
         end
 
+        function [views, rec] = outlier_filter(views, names, outlier_ms, window_ms, window_source)
+            %% Leave out each view's isolated late pixels before sampling
+            % A pixel is left out (NaN) when it differs by more than
+            % outlier_ms from the median of the pixels with data in its
+            % 5 x 5 neighbourhood (itself included), or lies outside
+            % window_ms ([lo hi] ms, [] for none). The maps are not
+            % changed elsewhere: only the copies projected here.
+            % rec: per view (names, ROI order) the pixels with data, the
+            % pixels left out by each rule, their share, and the words.
+            nv = numel(views);
+            n_data = zeros(1, nv);
+            n_late = zeros(1, nv);
+            n_win = zeros(1, nv);
+            for v = 1:nv
+                x = double(views{v});
+                fin = isfinite(x);
+                n_data(v) = nnz(fin);
+                med = rabbit_multiview_projection.nan_median5(x);
+                late = fin & abs(x - med) > outlier_ms;
+                win = false(size(x));
+                if ~isempty(window_ms)
+                    win = fin & ~late & (x < window_ms(1) | x > window_ms(2));
+                end
+                n_late(v) = nnz(late);
+                n_win(v) = nnz(win);
+                x(late | win) = NaN;
+                views{v} = x;
+            end
+            share = (n_late + n_win) ./ max(1, n_data);
+            rec = struct('rule', sprintf(['a pixel more than %g ms from the median of its 5 x 5 neighbourhood ' ...
+                '(pixels with data), or outside the beat window, is left out of the projection; the 2-D ' ...
+                'maps are not changed'], outlier_ms), 'outlier_ms', outlier_ms, ...
+                'window_ms', window_ms, 'window_source', window_source, ...
+                'views', {cellstr(names(:)')}, 'n_pixels', n_data, 'n_late', n_late, ...
+                'n_outside_window', n_win, 'share', share, ...
+                'note', 'one mask per view: the activation, the CV maps and the OM video leave out the same pixels');
+            rec.text = rabbit_multiview_projection.outlier_words(rec);
+        end
+
+        function t = outlier_words(rec)
+            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms from their neighbours)", one per view
+            t = {};
+            if ~isstruct(rec) || ~all(isfield(rec, {'views', 'n_late', 'n_pixels', 'outlier_ms'})), return; end
+            nm = cellstr(rec.views);
+            nw = zeros(size(rec.n_late));
+            if isfield(rec, 'n_outside_window'), nw = double(rec.n_outside_window); end
+            for v = 1:numel(nm)
+                n = double(rec.n_late(v)) + nw(v);
+                if n <= 0, continue; end
+                vn = nm{v};
+                if ~isempty(vn), vn = [upper(vn(1)) vn(2:end)]; end
+                pc = 100 * n / max(1, double(rec.n_pixels(v)));
+                if pc >= 1, pct = sprintf('%.0f %%', pc); else, pct = sprintf('%.1f %%', pc); end
+                why = sprintf('late outliers (> %g ms from their neighbours)', double(rec.outlier_ms));
+                if nw(v) > 0 && rec.n_late(v) > 0
+                    w = double(rec.window_ms);
+                    why = sprintf('%s or outside the beat window (%g to %g ms)', why, w(1), w(2));
+                elseif nw(v) > 0
+                    w = double(rec.window_ms);
+                    why = sprintf('outside the beat window (%g to %g ms)', w(1), w(2));
+                end
+                t{end + 1} = sprintf('WEIFR left out %s of %s''s activation pixels as %s', pct, vn, why); %#ok<AGROW>
+            end
+        end
+
+        function m = nan_median5(x)
+            %% The median of the finite pixels in each pixel's 5 x 5 neighbourhood (NaN where none)
+            [nr, nc] = size(x);
+            pad = nan(nr + 4, nc + 4);
+            pad(3:end - 2, 3:end - 2) = x;
+            stack = zeros(nr, nc, 25);
+            k = 0;
+            for dr = 0:4
+                for dc = 0:4
+                    k = k + 1;
+                    stack(:, :, k) = pad(1 + dr:nr + dr, 1 + dc:nc + dc);
+                end
+            end
+            m = median(stack, 3, 'omitnan');
+        end
+
         function c = camera_from_colmap(cm, qvec, tvec, unit_scale, shift, scale)
             %% One view's camera: COLMAP intrinsics, pose (unit_scale applied), shift and scale
             p = cm.params;
@@ -605,7 +698,7 @@ classdef rabbit_multiview_projection
                 'MinMaskFraction', rabbit_multiview_projection.MIN_MASK_FRACTION, ...
                 'MinEdgeEdge', 0.55, 'MinEdgeDefault', 0.55, 'MinEdgeDirect', 0.9, ...
                 'PixelWeights', {{}}, 'SnrWeight', false, 'MaskRule', 'fraction', ...
-                'LeaveOneOut', rabbit_multiview_projection.LEAVE_ONE_OUT);
+                'LeaveOneOut', rabbit_multiview_projection.LEAVE_ONE_OUT, 'TissueMasks', {{}});
             if nargin < 1 || ~isstruct(opts), return; end
             for f = fieldnames(opts)'
                 if isfield(o, f{1}) && ~isempty(opts.(f{1})), o.(f{1}) = opts.(f{1}); end
@@ -659,6 +752,10 @@ classdef rabbit_multiview_projection
             rec.n_dropped_per_view = arrayfun(@(k) nnz(op.dropped_view == k), 1:nv);
             rec.n_drops = sum(op.n_dropped);
             rec.n_one_low_view_left = nnz(op.one_low_left);
+            % The pixels left out of each view before sampling (outlier_filter)
+            if isfield(op, 'outliers') && isstruct(op.outliers)
+                rec.outliers = op.outliers;
+            end
             rec.matrix = struct('rows', size(op.M, 1), 'columns', size(op.M, 2), 'nonzeros', nnz(op.M), ...
                 'pixels_per_view', op.npix);
             rec.n_views = nv;

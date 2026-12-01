@@ -306,6 +306,7 @@ classdef rabbit_rhythm_reproject < handle
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
             p.MaskRule = 'fraction'; p.LeaveOneOut = [];
+            p.OutlierFilter = true; p.OutlierMs = 30; p.OutlierWindowMs = 'auto';
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
                 if ischar(varargin{i}) || isstring(varargin{i})
@@ -676,6 +677,7 @@ classdef rabbit_rhythm_reproject < handle
                     frame_fn = @(t) rabbit_rhythm_reproject.cv_split_flip(double(p.Frames(:, :, t)), ...
                         bounds, rotation, flip_rows, view_flips);
                 end
+                p.ViewNames = view_names;
                 [mv, mv_op] = rabbit_rhythm_reproject.project_views_multiview(views, cam, view_cam, ...
                     mesh.pts, cells, centroids, norms, p, scales, min_edge_edge, quantity, frame_fn, ...
                     size(p.Frames, 3) * ~isempty(p.Frames), empty_frames, cv_views);
@@ -3259,6 +3261,36 @@ classdef rabbit_rhythm_reproject < handle
             end
         end
 
+        function [w, src] = outlier_window(p)
+            %% The beat window of the outlier filter: OutlierWindowMs, or from the record
+            % 'auto' (default): 0 to the pacing cycle when one was given
+            % (PacingCycleMs; the activation times run from the start of
+            % the averaged window or the earliest activation), else none.
+            % [lo hi]: that window. 'none' or []: no window.
+            w = [];
+            src = 'none';
+            x = p.OutlierWindowMs;
+            if ischar(x) || isstring(x)
+                if strcmpi(x, 'auto')
+                    try
+                        c = rabbit_rhythm_reproject.check_pacing_cycle(p.PacingCycleMs);
+                    catch
+                        c = [];
+                    end
+                    if ~isempty(c) && isfinite(c) && c > 0
+                        w = [0 double(c)];
+                        src = 'the pacing cycle given with the projection (0 to the cycle)';
+                    end
+                end
+            elseif isnumeric(x) && numel(x) == 2 && all(isfinite(x)) && x(1) < x(2)
+                w = double(x(:)');
+                src = 'OutlierWindowMs';
+            elseif ~isempty(x)
+                error('analyse_om:Reprojection:BadOutlierWindow', ...
+                    'OutlierWindowMs must be ''auto'', ''none'' or [lo hi] in ms.');
+            end
+        end
+
         function v = check_pacing_cycle(v)
             %% A pacing cycle in ms: [] or blank for none, else a positive finite number
             % Text is read as a number; 0, a negative number or text that
@@ -3442,6 +3474,17 @@ classdef rabbit_rhythm_reproject < handle
             nv = numel(views);
             [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales(nv, p.Shifts, scales);
             op = p.MultiviewOperator;
+            % Each view's isolated late pixels are left out of the projection
+            % (decided on the activation map; a quantity projected with its
+            % operator leaves out the same pixels through it)
+            tissue = {};
+            out_rec = [];
+            if isempty(op) && strcmp(quantity, 'activation') && logical(p.OutlierFilter)
+                [win, win_src] = rabbit_rhythm_reproject.outlier_window(p);
+                tissue = cellfun(@isfinite, views, 'UniformOutput', false);
+                [views, out_rec] = rabbit_multiview_projection.outlier_filter(views, p.ViewNames, ...
+                    double(p.OutlierMs), win, win_src);
+            end
             if isempty(op)
                 cams = struct([]);
                 for i = 1:nv
@@ -3456,10 +3499,17 @@ classdef rabbit_rhythm_reproject < handle
                     'MinEdgeDirect', rabbit_rhythm_reproject.MIN_EDGE_DIRECT, ...
                     'SnrWeight', logical(p.SnrWeight), 'MaskRule', p.MaskRule, ...
                     'LeaveOneOut', p.LeaveOneOut);
+                opts.TissueMasks = tissue;
                 if logical(p.SnrWeight) && ~isempty(frame_fn) && n_t > 1
                     opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
                 end
                 op = rabbit_multiview_projection.build(views, cams, pts, cells, centroids, norms, opts);
+                if isempty(out_rec)
+                    out_rec = struct('rule', 'none: OutlierFilter off', 'views', {cellstr(p.ViewNames(:)')}, ...
+                        'n_pixels', cellfun(@(x) nnz(isfinite(x)), views(:)'), 'n_late', zeros(1, nv), ...
+                        'n_outside_window', zeros(1, nv), 'share', zeros(1, nv), 'text', {{}});
+                end
+                op.outliers = out_rec;
             elseif ~isstruct(op) || ~isfield(op, 'M') || size(op.M, 1) ~= size(cells, 1) || ...
                     ~isequal(op.npix, cellfun(@numel, views(:)'))
                 error('analyse_om:Reprojection:BadOperator', ['MultiviewOperator was built for another ' ...

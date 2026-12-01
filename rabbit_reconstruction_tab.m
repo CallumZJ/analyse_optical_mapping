@@ -758,6 +758,19 @@ classdef rabbit_reconstruction_tab < handle
             t = sprintf('surface speed left out on %s steep faces (correction > %g%s)', cnt, cap, char(215));
         end
 
+        function t = weifr_outlier_lines(pm)
+            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms from their neighbours)", one per view; {} without the record
+            % From reprojection_manifest.json weifr.outliers (written by
+            % rabbit_multiview_projection.outlier_filter). For the Results
+            % box and History.
+            t = {};
+            if ~isstruct(pm) || ~isfield(pm, 'weifr') || ~isstruct(pm.weifr) || ...
+                    ~isfield(pm.weifr, 'outliers') || ~isstruct(pm.weifr.outliers)
+                return;
+            end
+            t = rabbit_multiview_projection.outlier_words(pm.weifr.outliers);
+        end
+
         function t = cv_cut_words(cvm)
             %% "1,234 faces left without CV by the activation cut (above 120 ms)" from the CV projection's record; '' without a cut
             % From cv_reprojection_manifest.json:
@@ -2204,6 +2217,20 @@ classdef rabbit_reconstruction_tab < handle
             recs.size = d.bytes;
             ok = true;
             err = '';
+        end
+
+        function t = weifr_outlier_history(obj, run_id)
+            %% The History lines of a run's projection: the pixels WEIFR left out per view ({} if none or unreadable)
+            t = {};
+            try
+                run_dir = obj.run_dir_for(run_id);
+                if isempty(run_dir), return; end
+                m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
+                pm = obj.report_record(run_dir, m, 'reprojection', 'reprojection_manifest.json');
+                t = rabbit_reconstruction_tab.weifr_outlier_lines(pm);
+            catch
+                t = {};
+            end
         end
 
         function [ok, err] = record_run(obj, run_id, status)
@@ -4372,6 +4399,10 @@ classdef rabbit_reconstruction_tab < handle
             mo = obj.h3_outside_words(pm);
             if ~isempty(mo)
                 rows(end + 1) = row('reprojection', 'WARN', 'Projection', mo, '');
+            end
+            % ---- Projection: the pixels WEIFR left out as late outliers ----
+            for t = rabbit_reconstruction_tab.weifr_outlier_lines(pm)
+                rows(end + 1) = row('reprojection', '', 'Projection', t{1}, ''); %#ok<AGROW>
             end
             % ---- Projection: a view whose geometry is suspect ----
             % One message when two or more of its per-view checks fire
