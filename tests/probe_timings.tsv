@@ -100,3 +100,4 @@ probe_manifest_singleton_collections	3
 probe_manifest_v1_malformed	3
 probe_reprojection_reference	3
 probe_restore_and_visualise_gui	3
+probe_segmentation_window	35
