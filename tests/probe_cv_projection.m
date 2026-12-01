@@ -7,12 +7,18 @@ function probe_cv_projection
 % step now projects its speed as it does the activation map; without one,
 % nothing changes. Driven through the app's Reproject run button, headless,
 % on a copy of a completed run.
-%   C1  no CV map: the activation outputs are byte for byte those of the
-%       code before (OM_EDGE_BASELINE), no CV file is written, the run
-%       manifest says why, and the viewer's CV panel says what to do
+%   C1  no CV map: a WEIFR projection (method 'weifr') whose activation
+%       outputs are byte for byte those of the WEIFR baseline
+%       (OM_EDGE_BASELINE_WEIFR, as probe_edge_threshold E1), no CV file is
+%       written, the run manifest says why, and the viewer's CV panel says
+%       what to do; without that variable the baseline comparison is
+%       skipped and says so, the rest is checked. The
+%       projection is kept as the reference for C2 and C6
 %   C2  with a CV map: cv_projected.cdf/.ply and cv_reprojection_manifest.
-%       json are written, the activation outputs are still byte for byte
-%       as before, and both manifests record the CV source and parameters
+%       json are written, the activation outputs are byte for byte those of
+%       C1 (the CV map changes nothing in them), both manifests record the
+%       CV source and parameters, and the CV projection took the
+%       activation's WEIFR views and leave-one-out drops
 %   C3  Visualise: the CV panel is in the bottom row with a colour bar in
 %       m/s, its coverage and range
 %   C4  a CV map of another size: a warning, the step still completes, no
@@ -24,9 +30,9 @@ function probe_cv_projection
 %       the CV manifest and the run's CV record say how many; without a
 %       cut (C2, the default) no activation_cut is recorded; the Results
 %       CV row and the Visualise CV caption say how many faces it left
-%       without CV
+%       without CV; the activation outputs are byte for byte those of C1
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM,
-% OM_REDO_RUN and OM_EDGE_BASELINE as probe_edge_threshold.
+% OM_REDO_RUN and OM_EDGE_BASELINE_WEIFR as probe_edge_threshold.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_cv_projection" -noFigureWindows
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 assert(~isempty(getenv('MATLAB_PREFDIR')), 'Set MATLAB_PREFDIR to a throw-away folder.');
@@ -34,7 +40,7 @@ repo = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo);
 addpath(fullfile(repo, 'tests', 'helpers'));
 addpath(fullfile(repo, 'tests', 'helpers', 'headless'));
-base_dir = getenv('OM_EDGE_BASELINE');
+weifr_base = getenv('OM_EDGE_BASELINE_WEIFR');
 stem = getenv('OM_REDO_STEM');
 run_id = getenv('OM_REDO_RUN');
 [root, cleanup] = om_redo_copy('probe_cv_projection', 'OM_REDO_DS', stem, run_id); %#ok<ASGLU>
@@ -75,16 +81,35 @@ select_run(app, run_id);
 %% C1
 app.processed_data.CV_map = [];
 redo(app);
-same = cmp_outputs(out_dir, base_dir);
+% The activation projection without a CV map is the reference for C2 and C6
+mj1 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
+base_dir = tempname;
+mkdir(base_dir);
+base_cleanup = onCleanup(@() rmdir(base_dir, 's'));
+copyfile(fullfile(out_dir, '*'), base_dir);
+weifr1 = strcmp(mj1.method, 'weifr') && isfile(fullfile(out_dir, 'om_video_projected.mat'));
 m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
 cv_rec = m.result.reprojection.cv;
 extra = tab.viewer_extra_panels(run_id, tab_panels(tab, run_id));
 pcv = extra(strcmp({extra.role_id}, 'cv'));
-results = add(results, 'C1 no CV map: activation as before, no CV file, the panel says what to do', ...
-    same.cdf && same.ply && same.video && ~isfile(fullfile(out_dir, 'cv_projected.ply')) && ...
+% The byte-for-byte comparison with the WEIFR baseline only when it is set;
+% the rest of C1 always
+base_set = ~isempty(weifr_base) && isfolder(weifr_base);
+same = struct('cdf', true, 'ply', true, 'video', true);
+base_txt = 'baseline SKIPPED (OM_EDGE_BASELINE_WEIFR not set)';
+if base_set
+    same = cmp_outputs(out_dir, weifr_base);
+    base_txt = sprintf('baseline cdf %d ply %d video %d', same.cdf, same.ply, same.video);
+else
+    fprintf(['SKIP C1 baseline comparison: set OM_EDGE_BASELINE_WEIFR to the WEIFR baseline folder ' ...
+        '(tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
+end
+results = add(results, ['C1 no CV map: WEIFR, activation byte for byte as the WEIFR baseline, no CV file, ' ...
+    'the panel says what to do'], ...
+    weifr1 && same.cdf && same.ply && same.video && ~isfile(fullfile(out_dir, 'cv_projected.ply')) && ...
     contains(cv_rec.status, 'no conduction velocity map') && strcmp(pcv.render_status, 'NOT_YET_PRODUCED') && ...
     contains(pcv.render_detail, 'Conduction Velocity tab'), ...
-    sprintf('cdf %d ply %d video %d | %s | %s: %s', same.cdf, same.ply, same.video, cv_rec.status, ...
+    sprintf('method %s video %d | %s | %s | %s: %s', mj1.method, weifr1, base_txt, cv_rec.status, ...
     pcv.render_status, pcv.render_detail));
 
 %% C2
@@ -106,13 +131,25 @@ if iscell(arts), arts = [arts{:}]; end
 art_paths = strjoin(cellstr(string({arts.path})), ' ');
 n_assigned_c2 = cv_rec.n_assigned;
 no_cut_c2 = ~isfield(cvm, 'activation_cut') && ~isfield(cv_rec, 'activation_cut');   % no cut by default (C6)
-results = add(results, 'C2 with a CV map: CV files, activation still as before, both manifests record it', ...
-    no_cut_c2 && same.cdf && same.ply && same.video && isfile(fullfile(out_dir, 'cv_projected.cdf')) && ...
+% The CV speed went through the activation's operator: the same views per
+% face and the same leave-one-out drops as the activation map
+mj2 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
+op_same = isfield(cvm, 'weifr') && isfield(mj2, 'weifr') && ...
+    isequal(cvm.weifr.n_dropped_per_view(:), mj2.weifr.n_dropped_per_view(:)) && ...
+    cvm.weifr.n_drops == mj2.weifr.n_drops && isequal(cvm.weifr.n_per_view(:), mj2.weifr.n_per_view(:));
+drops_txt = 'no weifr record';
+if isfield(cvm, 'weifr') && isfield(mj2, 'weifr')
+    drops_txt = sprintf('drops activation %d CV %d, per view %s / %s', mj2.weifr.n_drops, cvm.weifr.n_drops, ...
+        mat2str(mj2.weifr.n_dropped_per_view(:)'), mat2str(cvm.weifr.n_dropped_per_view(:)'));
+end
+results = add(results, 'C2 with a CV map: CV files, activation as in C1, both manifests record it, CV takes the activation''s drops', ...
+    no_cut_c2 && op_same && same.cdf && same.ply && same.video && isfile(fullfile(out_dir, 'cv_projected.cdf')) && ...
     isfile(fullfile(out_dir, 'cv_projected.ply')) && cv_rec.n_assigned > 0 && ...
     startsWith(cv_rec.status, 'projected') && strcmp(src.parameters.method, app.CV_method.Items{1}) && ...
     strcmp(cvm.quantity, 'conduction velocity speed') && contains(cvm.units, 'm/s') && ...
     contains(art_paths, 'cv_projected.ply'), ...
-    sprintf('cdf %d ply %d video %d | %s | %s', same.cdf, same.ply, same.video, cv_rec.status, cvm.quantity));
+    sprintf('cdf %d ply %d video %d | %s | %s | %s', same.cdf, same.ply, same.video, cv_rec.status, cvm.quantity, ...
+    drops_txt));
 
 %% C3
 [v_ok, v_err, fig] = tab.visualise_artifacts(run_id);
@@ -188,7 +225,7 @@ if v6
 else
     said6 = false;
 end
-results = add(results, 'C6 a CV map with an activation cut: faces above it get no CV, recorded; activation as before', ...
+results = add(results, 'C6 a CV map with an activation cut: faces above it get no CV, recorded; activation as in C1', ...
     cut6.cut_ms == 35 && cut6.n_faces_left_out > 0 && isfield(cv_rec, 'activation_cut') && ...
     cv_rec.n_assigned == n_assigned_c2 - cut6.n_faces_left_out && same.cdf && same.ply && same.video && said6, ...
     sprintf('cut %g ms: %d faces left out; assigned %d (without the cut %d) | activation same %d %d %d | said %d "%s"', ...
