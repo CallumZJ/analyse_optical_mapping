@@ -1,17 +1,18 @@
 classdef rabbit_rhythm_reproject < handle
-    %% RHYTHM reprojection of optical mapping data onto a 3D heart mesh
+    %% Reprojection of optical mapping data onto a 3D heart mesh
     % Collin Snitchler
     % 04.09.2026
-    % Projects per-view optical mapping data (a single activation map, and
-    % optionally the OM frame stack as a time series) onto a mesh
-    % reconstructed with COLMAP, using the RHYTHM 2.0 projection code.
+    % Projects per-view optical mapping data (an activation map, or the
+    % conduction velocity speed) onto a mesh reconstructed with COLMAP,
+    % with WEIFR (rabbit_multiview_projection), whose approach follows
+    % RHYTHM 2.0.
     %
     % Inputs are standard COLMAP outputs (cameras.bin/txt, images.bin/txt)
     % and a PLY mesh, plus the activation canvas made by
     % analyse_optical_mapping (app.processed_data.activation_map, ms,
     % NaN = no data) and the saved ROI JSON (rabbit_stack_io) that pins
     % the canvas geometry. This class does all coordinate and format
-    % conversion; nothing else in the GUI calls the RHYTHM code directly.
+    % conversion; nothing else in the GUI calls the vendored RHYTHM files.
     %
     % Attribution (MIT notice and required citations):
     %   RHYTHM: An Open Source Imaging Toolkit for Cardiac Panoramic
@@ -19,56 +20,29 @@ classdef rabbit_rhythm_reproject < handle
     %   doi:10.1038/s41598-018-21333-w. PMID 29440763.
     %   Software lineage: Laughner JI et al. Am J Physiol Heart Circ
     %   Physiol 2012;303(7):H753-65. PMID 22821993.
-    %   Vendored upstream: github.com/optocardiography/RHYTHM-2.0 at
+    %   Vendored helpers from github.com/optocardiography/RHYTHM-2.0 at
     %   dc4818acfc9bcd393785d77920a7e77de80c6400 (MIT, Efimov Lab GWU),
     %   see third_party/RHYTHM/NOTICE.md.
     %
-    % Projection method (default, Method 'auto' or 'rhythm'):
-    %   The vendored ORIENT_files/dataProjection02.m is called itself,
-    %   unmodified, exactly as RHYTHM's ORIENT2 calls it. Its inputs are
-    %   built to be RHYTHM-native:
-    %     - Each view is resampled to the 100x100 grid that
-    %       dataProjection02 assumes (sub2ind([100 100],...)); RHYTHM 2.0
-    %       mapped 100x100 CMOS data (configc 'brainvision_ultimaL').
-    %       The resampling is an exact area average (each 100x100 pixel
-    %       is the area-weighted mean of the source pixels it covers), so
-    %       a 400x400 view becomes 4x4 binning. Source pixels with no data
-    %       (NaN) are left out of the average; a 100x100 pixel is in the
-    %       view mask (bgMask) when at least half its area has data.
-    %     - The binning is folded exactly into the RHYTHM camera
-    %       parameters: the COLMAP camera is converted to the
-    %       'brainvision_ultimaL' parametrisation (10 px/mm sensor) with
-    %       focal length, aspect ratio, principal point and Heikkila
-    %       distortion terms rescaled, and the remaining pixel offset goes
-    %       into RHYTHM's own per-view shift. pred() then lands directly
-    %       on the 100x100 grid.
-    %     - Xshift/Yshift, from which dataProjection02 draws each view's
-    %       silhouette, are projected points on the mesh faces spaced at
-    %       most half a 100x100 pixel apart (the mesh vertices and face
-    %       centroids when the mesh is that dense, as RHYTHM's meshes
-    %       were; ORIENT2 passes the vertices).
-    %     - cmosData{view} carries a data-coverage frame first, then the
-    %       activation map, then any OM frames. Projected values are
-    %       divided by the projected coverage, which gives the area mean
-    %       of the valid source pixels under each face (NaN pixels are
-    %       ignored rather than zeroing the face).
-    %     - dataProjection02 is run in a temporary folder (it writes a
-    %       .cdf header to the current folder), and the msgbox/waitbar it
-    %       opens are closed afterwards, also on error.
-    %   Kept as fallback (Method 'reimplementation', or chosen by 'auto'
-    %   when a view is smaller than 100 px, so would need upsampling
-    %   rather than binning, or when dataProjection02 itself fails, e.g.
-    %   a collinear projected triangle in convex_intersect, or two views
-    %   tying exactly in both edge weight and normal angle, which its
-    %   view choice (line 156) cannot resolve): a MATLAB
-    %   transcription of the same algorithm (project_views) at native
-    %   view resolution, calling the vendored pred, imdist, configc,
-    %   checkpoly, convex_intersect, line_intersect, conefilt and
-    %   smoothregionbdr. It differs from dataProjection02 in that it does
-    %   not bin to 100x100 (so the 16 px cone edge filter acts on a finer
-    %   grid) and it builds the view mask from face centroids rather than
-    %   mesh vertices. The fallback projects the activation map only, not
-    %   the frame stack.
+    % Projection (Method 'auto' or 'weifr', the default):
+    %   rabbit_multiview_projection (see its header): the COLMAP cameras
+    %   place each view's pixels on the mesh at native resolution, a depth
+    %   test keeps hidden faces out, and each face blends the views that
+    %   see it, weighted by cos(theta) times RHYTHM's edge weight, with a
+    %   view that disagrees with the others left out (LeaveOneOut). The
+    %   map, the CV vectors and every OM frame go through the same
+    %   face x pixel matrix. It does not use the vendored RHYTHM files.
+    % Method 'reimplementation' (project_views):
+    %   A MATLAB transcription of RHYTHM's dataProjection02 algorithm at
+    %   the views' own resolution, calling the vendored pred, imdist,
+    %   configc, checkpoly, convex_intersect, line_intersect, conefilt and
+    %   smoothregionbdr. A view sees a face directly when the angle between
+    %   the face normal and the camera's viewing direction is at least
+    %   MIN_ANGLE_DIRECT and its cone-filtered edge weight is at least
+    %   MIN_EDGE_DIRECT; one direct view gives the area-weighted mean of
+    %   the pixels under the face, several views (or edge views at least
+    %   MinEdgeEdge) their edge-weighted mean. It maps the activation map
+    %   (or the CV speed) only, not the frame stack.
     %
     % Canvas un-mapping (view1/view4 mirror handling):
     %   The activation map lives on the 4-view canvas built by
@@ -139,8 +113,6 @@ classdef rabbit_rhythm_reproject < handle
     % Usage:
     %   r = rabbit_rhythm_reproject.run(map, json_path, ...
     %       'ColmapDir', folder, 'MeshFile', mesh.ply, ...)
-    %   r = rabbit_rhythm_reproject.run(map, json_path, ..., ...
-    %       'Frames', stack, 'Fps', fps)     % also project the video
     %   rabbit_rhythm_reproject.run_from_app(app)   % GUI button callback
     %
     % The vendored RHYTHM files are never modified.
@@ -152,15 +124,14 @@ classdef rabbit_rhythm_reproject < handle
     %   COLMAP readers ............ "% 3. COLMAP readers (standard COLMAP model formats only)"
     %   PLY reader ................ "% 4. PLY mesh reader (COLMAP/APDe-MVS PLY, text or binary)"
     %   Mesh topology ............. "% 5. Mesh topology"
-    %   Projection ................ "% 6. The projection: vendored RHYTHM dataProjection02"
-    %   Fallback projection ....... "% 6a. FALLBACK: MATLAB transcription of dataProjection02"
+    %   CV, settings, helpers ..... "% 6. Conduction velocity on the mesh, settings and helpers"
+    %   Reimplementation .......... "% 6a. The reimplementation: project_views"
+    %   WEIFR ..................... "% 6b. WEIFR: rabbit_multiview_projection"
     %   Exports ................... "% 7. Exports"
 
     properties (Access = public, Constant)
         VIEW_ORDER = {'view2', 'view3', 'view1', 'view4'}; % ROI row order
         RHYTHM_CAMERA = 'andor_ixon_6mm'; % configc entry, native resolution
-        RHYTHM_MAP_CAMERA = 'brainvision_ultimaL'; % configc entry, 100x100 RHYTHM grid
-        RHYTHM_GRID = 100;      % dataProjection02 camera size (sub2ind([100 100]))
         PIXEL_PITCH_MM = 0.024; % Nx=128 px over Sx=3.072 mm (configc)
         MIN_ANGLE_DIRECT = 95;  % dataProjection02 minangleDIRECT
         MIN_EDGE_DIRECT = 0.9;  % dataProjection02 minedgeDIRECT
@@ -222,7 +193,9 @@ classdef rabbit_rhythm_reproject < handle
             %                  manifest; its scale is applied)
             %     Frames       HxWxT OM frame stack on the same canvas as
             %                  map (e.g. app.processed_data.image_stack{n});
-            %                  projected as a per-face time series
+            %                  projected as a per-face time series with
+            %                  WEIFR (the activation's final weights); not
+            %                  projected by 'reimplementation'
             %     Fps          frame rate of Frames (default 1)
             %     FlipRows     true, or 1x4 logical per view: turn each per-view
             %                  map (and frame) upside down after the canvas is
@@ -234,8 +207,18 @@ classdef rabbit_rhythm_reproject < handle
             %                  'ud' or 'lrud'; flips each per-view map and
             %                  frame like the tab flipped the SfM images
             %                  (see View flips in the class header)
-            %     Method       'auto' (default), 'rhythm' or
-            %                  'reimplementation' (see the class header)
+            %     Method       'auto' (default) or 'weifr' ('multiview' is
+            %                  its first name): WEIFR; 'reimplementation':
+            %                  project_views, map only. 'rhythm' (RHYTHM's
+            %                  dataProjection02) is no longer available and
+            %                  is refused
+            %     AngleCap, DepthTolerance, DisagreeMs, SnrWeight, MaskRule,
+            %     LeaveOneOut  WEIFR's settings ([] = its defaults, see
+            %                  rabbit_multiview_projection)
+            %     MultiviewOperator  WEIFR's operator of an earlier run
+            %                  (result.weifr_operator), reused as it is: the
+            %                  CV speed takes the activation's views and
+            %                  leave-one-out drops this way
             %     Quantity     'activation' (default) or 'cv_speed': the
             %                  map is the conduction velocity speed (m/s,
             %                  the Conduction Velocity tab's CV_map(:,:,3));
@@ -290,9 +273,8 @@ classdef rabbit_rhythm_reproject < handle
             %                  when given; nothing computed depends on it
             %     MinEdgeEdge  minimum edge weight of an EDGE face
             %                  (dataProjection02 minedgeEDGE; default 0.55,
-            %                  0.1-0.9). Not 0.55: dataProjection02 runs
-            %                  from a copy whose only change is that value,
-            %                  and the result records it as a deviation
+            %                  0.1-0.9). Not 0.55: the result records it as
+            %                  a deviation
             %     OutDir       export folder (default: no file exports)
             %     ExportCdf    write activation_projected.cdf (default
             %                  true when OutDir given)
@@ -346,11 +328,17 @@ classdef rabbit_rhythm_reproject < handle
                     size(map, 1), size(map, 2));
             end
             method = lower(char(p.Method));
-            % 'multiview' is the first name of 'weifr' and still accepted
-            if isequal(method, 'multiview'), method = 'weifr'; end
-            if ~any(strcmp(method, {'auto', 'rhythm', 'reimplementation', 'weifr'}))
+            % 'multiview' is the first name of 'weifr' and still accepted;
+            % 'auto' (the default) is WEIFR
+            if any(strcmp(method, {'multiview', 'auto'})), method = 'weifr'; end
+            if strcmp(method, 'rhythm')
                 error('analyse_om:Reprojection:BadMethod', ...
-                    'Method must be ''auto'', ''rhythm'', ''reimplementation'' or ''weifr''.');
+                    ['Method ''rhythm'' (RHYTHM''s dataProjection02) is no longer available; ' ...
+                    'use ''weifr''. Projections made with it still open.']);
+            end
+            if ~any(strcmp(method, {'weifr', 'reimplementation'}))
+                error('analyse_om:Reprojection:BadMethod', ...
+                    'Method must be ''auto'', ''weifr'' or ''reimplementation''.');
             end
             if ~isempty(p.Frames) && (size(p.Frames, 1) ~= size(map, 1) || ...
                     size(p.Frames, 2) ~= size(map, 2))
@@ -622,43 +610,19 @@ classdef rabbit_rhythm_reproject < handle
             end
             scales(full_frame, :) = 1;
             use_mv = strcmp(method, 'weifr');
-            use_rhythm = ~strcmp(method, 'reimplementation') && ~use_mv;
             method_note = '';
-            if strcmp(method, 'auto')
-                small = false;
-                for k = 1:numel(views)
-                    small = small || min(size(views{k})) < rabbit_rhythm_reproject.RHYTHM_GRID;
-                end
-                if small
-                    use_rhythm = false;
-                    method_note = sprintf(['A view is smaller than %d px, so it would ' ...
-                        'be upsampled rather than binned for dataProjection02; ' ...
-                        'the native-resolution reimplementation was used.'], ...
-                        rabbit_rhythm_reproject.RHYTHM_GRID);
-                end
-            end
-            % Per-view frame stacks, split from the canvas one frame at a
-            % time so the full canvas stack is never copied. Each frame is
-            % binned to the 100x100 RHYTHM grid straight away (the same
-            % area average as the map), so a long recording costs 100x100
-            % per view and frame rather than the full view size.
-            % A pixel counts only if it is finite in the map and in every
-            % frame: one mask per view, so the coverage that divides the
-            % binned values is the same for the map and for every frame,
-            % and a NaN pixel in some frames cannot pull those frames
-            % towards 0. The mask costs one pass over the frames and one
-            % logical image, not a second copy of the stack. The map
-            % alone (and the reimplementation fallback) keeps its own
-            % finite pixels. A frame with no finite pixel where the map
-            % has data (e.g. a dropped frame) is left out of the mask, so
-            % it cannot blank the map, and its series column is NaN. When
-            % the mask still removes more than 5 % of the map's pixels,
-            % method_note and a warning say so.
-            frame_views = [];
+            % OM frames (WEIFR only): a pixel counts only if it is finite in
+            % the map and in every frame, one mask per view, so a NaN pixel
+            % in some frames cannot pull those frames towards 0. The mask
+            % costs one pass over the frames and one logical image, not a
+            % second copy of the stack. A frame with no finite pixel where
+            % the map has data (e.g. a dropped frame) is left out of the
+            % mask, so it cannot blank the map, and its series column is
+            % NaN. When the mask still removes more than 5 % of the map's
+            % pixels, method_note and a warning say so.
             views_map_only = views;
             empty_frames = [];
-            if ~isempty(p.Frames) && (use_rhythm || use_mv)
-                grid = rabbit_rhythm_reproject.RHYTHM_GRID;
+            if ~isempty(p.Frames) && use_mv
                 n_t = size(p.Frames, 3);
                 frames_ok = true(size(p.Frames, 1), size(p.Frames, 2));
                 map_ok = isfinite(map);
@@ -673,10 +637,6 @@ classdef rabbit_rhythm_reproject < handle
                 end
                 ok_views = rabbit_rhythm_reproject.split_canvas( ...
                     double(frames_ok), bounds, rotation);
-                frame_views = cell(numel(views), 1);
-                Ay = cell(numel(views), 1);
-                Ax = cell(numel(views), 1);
-                valid = cell(numel(views), 1);
                 n_map = 0;
                 n_kept = 0;
                 for k = 1:numel(views)
@@ -684,28 +644,10 @@ classdef rabbit_rhythm_reproject < handle
                     if flip_rows(k), ok_k = flipud(ok_k); end
                     if flip_lr(k), ok_k = fliplr(ok_k); end
                     if flip_ud(k), ok_k = flipud(ok_k); end
-                    valid{k} = isfinite(views{k}) & ok_k > 0.5;
+                    valid_k = isfinite(views{k}) & ok_k > 0.5;
                     n_map = n_map + nnz(isfinite(views{k}));
-                    n_kept = n_kept + nnz(valid{k});
-                    views{k}(~valid{k}) = NaN;
-                    % The multi-view projection takes the frames at their
-                    % own resolution, so only the mask is needed
-                    if use_mv, continue; end
-                    frame_views{k} = zeros(grid, grid, n_t);
-                    Ay{k} = rabbit_rhythm_reproject.area_matrix(size(views{k}, 1), grid);
-                    Ax{k} = rabbit_rhythm_reproject.area_matrix(size(views{k}, 2), grid);
-                end
-                for t = 1:n_t * ~use_mv
-                    fv = rabbit_rhythm_reproject.split_canvas( ...
-                        double(p.Frames(:, :, t)), bounds, rotation);
-                    for k = 1:numel(views)
-                        f = fv{k};
-                        if flip_rows(k), f = flipud(f); end
-                        if flip_lr(k), f = fliplr(f); end
-                        if flip_ud(k), f = flipud(f); end
-                        f(~valid{k} | ~isfinite(f)) = 0;
-                        frame_views{k}(:, :, t) = Ay{k} * f * Ax{k}';
-                    end
+                    n_kept = n_kept + nnz(valid_k);
+                    views{k}(~valid_k) = NaN;
                 end
                 if any(empty_frames)
                     method_note = sprintf(['%d of %d OM frames have no data on the map ' ...
@@ -723,22 +665,14 @@ classdef rabbit_rhythm_reproject < handle
                 end
             end
             series = [];
-            % For the CV direction, dataProjection02 also projects three
-            % frames per view (cv_direction_frames): that view's component
-            % coverage and its two components, zero in the other views. The
-            % speed (the map) is projected exactly as without them.
             dir_series = [];
             ledge_fb = [];
             kernels_fb = {};
-            if want_dir && use_rhythm
-                frame_views = rabbit_rhythm_reproject.cv_direction_frames(views, cv_views);
-            end
             mv_op = [];
             mv_spread = [];
             if use_mv
-                % The multi-view angle-weighted projection: one face x
-                % pixel matrix for the map, the CV vectors and every frame
-                % (rabbit_multiview_projection)
+                % WEIFR: one face x pixel matrix for the map, the CV vectors
+                % and every frame (rabbit_multiview_projection)
                 frame_fn = [];
                 if ~isempty(p.Frames)
                     frame_fn = @(t) rabbit_rhythm_reproject.cv_split_flip(double(p.Frames(:, :, t)), ...
@@ -762,55 +696,23 @@ classdef rabbit_rhythm_reproject < handle
                 % faces x views (ROI order), rows summing to 1 on assigned faces
                 result.view_weights = mv_op.weights;
                 result.method = 'weifr';
-
-            end
-            if use_rhythm
-                try
-                    out = rabbit_rhythm_reproject.project_views_rhythm( ...
-                        views, cam, view_cam, cells, centroids, norms, ...
-                        neighs, neighnum, p.UnitScale, p.Shifts, mesh.pts, ...
-                        scales, frame_views, p.Fps, min_edge_edge);
-                    dataProj = out.dataProj;
-                    viewi = out.viewi;
-                    mask = out.mask;
-                    series = out.series;
-                    if want_dir
-                        % Those frames are not an OM video
-                        dir_series = series;
-                        series = [];
-                    end
-                    if ~isempty(series) && any(empty_frames)
-                        series(:, empty_frames) = NaN;
-                    end
-                    result.textProj = out.textProj;
-                    result.rhythm = rmfield(out, {'dataProj', 'viewi', 'mask', 'series'});
-                    result.method = 'rhythm';
-                catch ME
-                    if strcmp(method, 'rhythm'), rethrow(ME); end
-                    use_rhythm = false;
-                    method_note = sprintf(['dataProjection02 could not complete (%s); ' ...
-                        'the native-resolution reimplementation was used.'], ME.message);
-                end
-            end
-            if ~use_rhythm && ~use_mv
-                views = views_map_only;
+            else
+                % Method 'reimplementation': project_views, the MATLAB
+                % transcription of RHYTHM's dataProjection02 at the views'
+                % own resolution, map only
                 [dataProj, viewi, mask, ledge_fb, kernels_fb] = rabbit_rhythm_reproject.project_views( ...
                     views, cam, view_cam, cells, centroids, norms, ...
                     neighs, neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, min_edge_edge);
                 % A face is assigned when it has a view and a value: faces
-                % with a view but no valid source data are 0 too. This is
-                % dataProjection02's own convention (its output holds 0 for
-                % an unassigned face), so a genuine activation time of
-                % exactly 0 ms is dropped as unassigned on this path. The
-                % dataProjection02 path keeps it (it uses the coverage).
+                % with a view but no valid source data are 0 too (0 marks an
+                % unassigned face in the outputs), so a genuine activation
+                % time of exactly 0 ms is dropped as unassigned.
                 mask = mask & isfinite(dataProj) & dataProj ~= 0;
                 result.method = 'reimplementation';
                 if ~isempty(p.Frames)
-                    method_note = strtrim([method_note ' The frame stack was not ' ...
-                        'projected (the reimplementation maps the activation map only).']);
-                end
-                if ~isempty(method_note)
-                    warning('analyse_om:Reprojection:Fallback', '%s', method_note);
+                    method_note = ['The frame stack was not projected (the reimplementation maps the ' ...
+                        'activation map only).'];
+                    warning('analyse_om:Reprojection:NoVideo', '%s', method_note);
                 end
             end
             % With a cut asked for, faces whose projected activation is
@@ -820,7 +722,7 @@ classdef rabbit_rhythm_reproject < handle
                 [mask, dataProj, cut_rec] = rabbit_rhythm_reproject.cv_activation_cut_faces( ...
                     p.CvActivationCut, size(map), mask, dataProj, result.method, bounds, rotation, ...
                     flip_rows, flip_lr, flip_ud, cam, view_cam, cells, centroids, norms, neighs, ...
-                    neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, p.Fps, min_edge_edge, mv_op);
+                    neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, min_edge_edge, mv_op);
                 if ~isempty(cut_rec), result.cv_activation_cut = cut_rec; end
             end
             % A changed edge threshold is said and kept as a deviation
@@ -867,18 +769,10 @@ classdef rabbit_rhythm_reproject < handle
                 nv_c = size(viewi, 2) - 1;
                 edge_now = viewi(:, end) == nv_c + 2 & logical(mask(:));
                 if any(edge_now)
-                    if strcmp(result.method, 'rhythm')
-                        out55 = rabbit_rhythm_reproject.project_views_rhythm( ...
-                            views, cam, view_cam, cells, centroids, norms, ...
-                            neighs, neighnum, p.UnitScale, p.Shifts, mesh.pts, ...
-                            scales, [], p.Fps, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
-                        viewi55 = out55.viewi;
-                    else
-                        [~, viewi55] = rabbit_rhythm_reproject.project_views( ...
-                            views, cam, view_cam, cells, centroids, norms, ...
-                            neighs, neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, ...
-                            rabbit_rhythm_reproject.MIN_EDGE_EDGE);
-                    end
+                    [~, viewi55] = rabbit_rhythm_reproject.project_views( ...
+                        views, cam, view_cam, cells, centroids, norms, ...
+                        neighs, neighnum, p.UnitScale, p.Shifts, mesh.pts, scales, ...
+                        rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                     low = edge_now & viewi55(:, end) ~= nv_c + 2;
                 end
             end
@@ -930,7 +824,7 @@ classdef rabbit_rhythm_reproject < handle
                         sp, result.cv_speed_surface, cv_pixel_mm, om_bin, nnz(steep));
                 end
             end
-            if use_rhythm || use_mv
+            if use_mv
                 n_assigned = nnz(mask);
             else
                 n_assigned = nnz(~isnan(dataProj) & dataProj ~= 0);
@@ -943,7 +837,7 @@ classdef rabbit_rhythm_reproject < handle
             per_view = zeros(1, nv);
             kinds = zeros(1, 3);
             if ~isempty(viewi) && size(viewi, 2) == nv + 1
-                if use_rhythm || use_mv
+                if use_mv
                     got = mask(:);
                 else
                     got = ~isnan(dataProj) & dataProj ~= 0;
@@ -2859,247 +2753,8 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         % =============================================================
-        % 6. The projection: vendored RHYTHM dataProjection02
+        % 6. Conduction velocity on the mesh, settings and helpers
         % =============================================================
-
-        function out = project_views_rhythm(views, cam, view_cam, cells, ...
-                centroids, norms, neighs, neighnum, unit_scale, shifts, pts, ...
-                scales, frame_views, fps, min_edge_edge) %#ok<INUSD> (used inside evalc)
-            %% Project per-view OM data with RHYTHM's dataProjection02
-            % Calls the vendored, unmodified dataProjection02 with
-            % RHYTHM-native inputs (four 100x100 views, see the class
-            % header). Inputs as project_views, plus:
-            %   frame_views  [] or 4x1 cell of per-view frame stacks
-            %                (rows x cols x T, same views as the maps)
-            %   fps          frame rate written into RHYTHM's .cdf header
-            %   min_edge_edge  minedgeEDGE (default 0.55): another value runs
-            %                a copy of dataProjection02 in the temporary
-            %                folder whose only change is that line
-            % Output struct:
-            %   dataProj  nFaces x 1 activation (0 = unassigned)
-            %   mask      nFaces x 1 assigned faces (some valid data)
-            %   viewi     nFaces x 5 RHYTHM view assignment
-            %   series    nFaces x T frame values ([] without frames;
-            %             NaN = unassigned)
-            %   textProj  nFaces x 1 RHYTHM texture (background image)
-            %   masks, geommasks  100x100x4 RHYTHM view masks
-            %   bins      per-view binning record (source size, factors)
-            %   coverage  per view: surface points inside the 100x100 grid
-            %             (0 = the view sees none of the mesh)
-            %   n_points  number of surface points passed as Xshift/Yshift
-            %   log       console text printed by dataProjection02
-            grid = rabbit_rhythm_reproject.RHYTHM_GRID;
-            nviews = numel(views);
-            if nviews ~= 4
-                error('analyse_om:Reprojection:NotFourViews', ...
-                    'dataProjection02 maps exactly four views (got %d).', nviews);
-            end
-            [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales( ...
-                nviews, shifts, scales);
-            cam_name = rabbit_rhythm_reproject.RHYTHM_MAP_CAMERA;
-            has_frames = ~isempty(frame_views);
-            if isempty(fps), fps = 1; end %#ok<NASGU> (used inside evalc)
-
-            % ---- cameras: COLMAP -> RHYTHM, binned to the 100x100 grid ----
-            Parmap = zeros(8, nviews);
-            Posmap = zeros(6, nviews);
-            looknmap = zeros(nviews, 3);
-            shift = zeros(nviews, 2);
-            bins = struct('source_size', {}, 'source_px_per_rhythm_px', {});
-            for i = 1:nviews
-                cm = rabbit_rhythm_reproject.find_camera(cam, view_cam{i});
-                [par, pos, lookn] = rabbit_rhythm_reproject.colmap_to_rhythm( ...
-                    cm, view_cam{i}.qvec, view_cam{i}.tvec, unit_scale);
-                [nr, nc] = size(views{i});
-                [Parmap(:, i), shift(i, :)] = rabbit_rhythm_reproject.bin_camera( ...
-                    par, nr, nc, shifts_(i, :), scales_(i, :));
-                Posmap(:, i) = pos;
-                looknmap(i, :) = lookn;
-                bins(i).source_size = [nr nc];
-                bins(i).source_px_per_rhythm_px = [nr nc] / grid;
-            end
-
-            % ---- projected surface points (ORIENT2's Xshift/Yshift) ----
-            % dataProjection02 rounds these points to pixels and hole-fills
-            % the result to get each view's silhouette. ORIENT2 passes the
-            % mesh vertices, which for RHYTHM's dense meshes cover every
-            % pixel; for a coarser mesh the rounded vertices leave gaps and
-            % the silhouette stays a scatter of points. The faces are
-            % therefore sampled on a barycentric grid fine enough that
-            % neighbouring samples are at most half a 100x100 pixel apart
-            % in every view (just the vertices and face centroids when the
-            % mesh is dense).
-            % Only faces are sampled: a PLY may also carry the point
-            % cloud, whose stray points would enlarge the silhouette.
-            used = unique(cells(:));
-            Xv = zeros(size(pts, 1), nviews);
-            Yv = zeros(size(pts, 1), nviews);
-            for i = 1:nviews
-                [Xv(used, i), Yv(used, i)] = pred(pts(used, :), Parmap(:, i), ...
-                    Posmap(:, i), cam_name);
-            end
-            % Only a view whose frame the face's projection touches counts:
-            % samples outside every frame cannot change a silhouette, and
-            % a camera close to the mesh (a poor pose) would otherwise ask
-            % for millions of samples of faces far off its frame. A face
-            % that crosses a frame is split at most 2*grid times.
-            edge_px = zeros(size(cells, 1), 1);
-            for i = 1:nviews
-                Xf = reshape(Xv(cells, i) + shift(i, 1), [], 3);
-                Yf = reshape(Yv(cells, i) + shift(i, 2), [], 3);
-                touches = max(Xf, [], 2) >= 0 & min(Xf, [], 2) <= grid + 1 & ...
-                    max(Yf, [], 2) >= 0 & min(Yf, [], 2) <= grid + 1;
-                e_i = zeros(size(cells, 1), 1);
-                for e = 1:3
-                    b = mod(e, 3) + 1;
-                    e_i = max(e_i, hypot(Xf(:, e) - Xf(:, b), Yf(:, e) - Yf(:, b)));
-                end
-                e_i(~touches) = 0;
-                edge_px = max(edge_px, e_i);
-            end
-            n_sub = min(max(1, ceil(edge_px / 0.5)), 2 * grid);
-            levels = unique(n_sub(n_sub > 1))';
-            parts = cell(numel(levels) + 1, 1);
-            parts{1} = [pts(used, :); centroids];
-            for L = 1:numel(levels)
-                n = levels(L);
-                [bi, bj] = meshgrid(0:n, 0:n);
-                keep = bi + bj <= n;
-                w = [bi(keep), bj(keep)] / n;   % barycentric weights of V1, V2
-                f = find(n_sub == n);
-                V1 = pts(cells(f, 1), :);
-                V2 = pts(cells(f, 2), :);
-                V3 = pts(cells(f, 3), :);
-                nf = numel(f);
-                P = zeros(nf * size(w, 1), 3);
-                for q = 1:size(w, 1)
-                    P((q - 1) * nf + (1:nf), :) = w(q, 1) * V1 + w(q, 2) * V2 + ...
-                        (1 - w(q, 1) - w(q, 2)) * V3;
-                end
-                parts{L + 1} = P;
-            end
-            samples = vertcat(parts{:});
-            Xshift = cell(1, nviews);
-            Yshift = cell(1, nviews);
-            coverage = zeros(1, nviews);
-            for i = 1:nviews
-                [X, Y] = pred(samples, Parmap(:, i), Posmap(:, i), cam_name);
-                Xshift{i} = X + shift(i, 1);
-                Yshift{i} = Y + shift(i, 2);
-                x = round(Xshift{i}); y = round(Yshift{i});
-                coverage(i) = nnz(x >= 1 & x <= grid & y >= 1 & y <= grid);
-            end
-            if all(coverage == 0)
-                error('analyse_om:Reprojection:ViewSeesNothing', ...
-                    ['The mesh does not project inside any view; check the ' ...
-                    'cameras, the shifts and the mesh.']);
-            end
-            % dataProjection02's out-of-frame filter (lines 61-84) fails
-            % when no point of a view is inside its frame. Such a view gets
-            % one placeholder point at pixel (1,1). It cannot change any
-            % face: the points include every face centroid, so no centroid
-            % is inside that view, and dataProjection02 only builds edge
-            % weights and pixel kernels for faces whose centroid is.
-            for i = find(coverage == 0)
-                Xshift{i}(end + 1) = 1;
-                Yshift{i}(end + 1) = 1;
-            end
-
-            % ---- 100x100 views: coverage frame, map, then OM frames ----
-            cmosData = cell(1, nviews);
-            bgMask = cell(1, nviews);
-            bg = cell(1, nviews);
-            for i = 1:nviews
-                valid = isfinite(views{i});
-                [S, W] = rabbit_rhythm_reproject.bin_view(views{i}, valid, grid);
-                if has_frames
-                    F = frame_views{i};
-                    F(~isfinite(F)) = 0;
-                    if size(F, 1) == grid && size(F, 2) == grid && ...
-                            ~isequal(size(views{i}), [grid grid])
-                        % Already binned to the grid by run()
-                        SF = F;
-                    else
-                        SF = rabbit_rhythm_reproject.bin_view(F, valid, grid);
-                    end
-                    cmosData{i} = cat(3, W, S, SF);
-                    tex = mean(SF, 3);
-                else
-                    cmosData{i} = cat(3, W, S);
-                    tex = S;
-                end
-                bgMask{i} = double(W >= 0.5);
-                bg{i} = zeros(grid);
-                bg{i}(W > 0) = tex(W > 0) ./ W(W > 0);
-            end
-            geommasks = zeros(grid, grid, nviews);
-
-            % ---- run dataProjection02 in a temporary folder ----
-            % It writes '<filename(1:2)>_d.cdf' to the current folder and
-            % opens a msgbox and a waitbar; both are undone on exit. Small
-            % msgbox.m and waitbar.m stand-ins written into the temporary
-            % folder shadow MATLAB's own while it is the current folder, so
-            % those two never appear on screen.
-            work = tempname;
-            mkdir(work);
-            rabbit_rhythm_reproject.write_rhythm_stubs(work);
-            if nargin < 15 || isempty(min_edge_edge)
-                min_edge_edge = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
-            end
-            edge_copy = min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE;
-            if edge_copy
-                % Written before the temporary folder becomes current, so
-                % that which() still finds the vendored file
-                rabbit_rhythm_reproject.write_edge_copy(work, min_edge_edge);
-            end
-            clear('dataProjection02');
-            figs0 = findall(0, 'type', 'figure');
-            % The app may be found only because its folder is the current
-            % folder (MATLAB started with -sd there). Leaving that folder
-            % would lose this class and the app's other files, so the
-            % folder is on the path while the temporary one is current
-            own = fileparts(mfilename('fullpath'));
-            own_added = ~any(strcmpi(strsplit(path, pathsep), own));
-            if own_added, addpath(own, '-end'); end
-            here = cd(work);
-            restore = onCleanup(@() rabbit_rhythm_reproject.rhythm_cleanup( ...
-                here, figs0, work, own, own_added));
-            dataProj = []; textProj = []; viewi = []; masks = [];
-            rhythm_log = evalc(['[dataProj, textProj, viewi, geommasks, masks] = ' ...
-                'dataProjection02(Xshift, Yshift, shift, norms, centroids, ' ...
-                'cells, pts, neighs, neighnum, Parmap, Posmap, cam_name, ' ...
-                'bgMask, bg, geommasks, grid, grid, looknmap, cmosData, ' ...
-                'fps, work, ''om_projection'');']);
-
-            % ---- values = projected data / projected coverage ----
-            cover = dataProj(:, 1);
-            assigned = viewi(:, end) > 0 & isfinite(cover) & cover > 1e-9;
-            vals = dataProj(:, 2:end) ./ cover;
-            vals(~assigned, :) = NaN;
-            out.dataProj = vals(:, 1);
-            out.dataProj(~isfinite(out.dataProj)) = 0;
-            out.mask = assigned;
-            out.viewi = viewi;
-            if has_frames
-                out.series = vals(:, 2:end);
-            else
-                out.series = [];
-            end
-            out.textProj = textProj;
-            out.coverage_proj = cover;
-            out.masks = masks;
-            out.geommasks = geommasks;
-            out.bins = bins;
-            out.coverage = coverage;
-            out.n_points = size(samples, 1);
-            out.Parmap = Parmap;
-            out.Posmap = Posmap;
-            out.shift = shift;
-            out.camera = cam_name;
-            out.log = rhythm_log;
-            out.edge_copy = edge_copy;
-            clear('dataProjection02');
-        end
 
         function [speed, why] = app_cv_speed(app, map)
             %% The Conduction Velocity tab's speed map, when it can be projected
@@ -3234,38 +2889,6 @@ classdef rabbit_rhythm_reproject < handle
             end
         end
 
-        function frames = cv_direction_frames(views, cv_views)
-            %% Per-view frames that make dataProjection02 give the CV direction's inputs
-            % Three frames per view k (frames 3k-2..3k of every view): the
-            % fraction of each 100x100 pixel with a CV vector, and the two
-            % components times that fraction (exact area sums, as the map
-            % is binned), in view k only and zero in the others. Averaged
-            % over a face by dataProjection02 like the speed, a face gets
-            % from frame 3k-2 the weight view k has in the speed (its edge
-            % weight times its data coverage, over the face's total) and
-            % from frames 3k-1 and 3k divided by 3k-2 the mean vector of
-            % view k over the face. A pixel counts when the speed and both
-            % components are finite there (in the app's CV maps the
-            % components are finite wherever the speed is).
-            grid = rabbit_rhythm_reproject.RHYTHM_GRID;
-            nv = numel(views);
-            frames = cell(nv, 1);
-            for k = 1:nv
-                frames{k} = zeros(grid, grid, 3 * nv);
-                c = cv_views{k};
-                ok = isfinite(views{k}) & all(isfinite(c), 3);
-                Ay = rabbit_rhythm_reproject.area_matrix(size(ok, 1), grid);
-                Ax = rabbit_rhythm_reproject.area_matrix(size(ok, 2), grid);
-                cx = c(:, :, 1);
-                cy = c(:, :, 2);
-                cx(~ok) = 0;
-                cy(~ok) = 0;
-                frames{k}(:, :, 3 * k - 2) = Ay * double(ok) * Ax';
-                frames{k}(:, :, 3 * k - 1) = Ay * cx * Ax';
-                frames{k}(:, :, 3 * k) = Ay * cy * Ax';
-            end
-        end
-
         function [D, rec, n_used, w_used, F] = cv_face_directions(method, dir_series, ledge, kernels, viewi, mask, ...
                 cv_views, cam, view_cam, centroids, norms, cells, pts, unit_scale, shifts, scales, pixel_mm)
             %% A 3D unit CV direction in the surface for each assigned face
@@ -3277,12 +2900,11 @@ classdef rabbit_rhythm_reproject < handle
             % centroid through the same camera, shift and scale as the
             % values). The views of an OVERLAP or EDGE face are combined as
             % the weighted mean of their unit directions, with the weights
-            % of the speed:
-            %   rhythm            dataProjection02's own (cv_direction_frames
-            %                     gives each view's mean vector and weight
-            %                     from the same averaging as the speed)
-            %   reimplementation  project_views' edge weights and pixel
-            %                     kernels (ledge, kernels)
+            % of the speed: for 'weifr' each view's vector and weight from
+            % dir_series (the same matrix as the speed); for
+            % 'reimplementation' project_views' edge weights and pixel
+            % kernels (ledge, kernels). method also names the projection in
+            % the summary.
             % D: nFaces x 3, NaN where none; rec: the manifest record;
             % n_used: nFaces x 1, the views that gave a direction; w_used:
             % nFaces x nViews, their weights (summing to 1 per face).
@@ -3299,7 +2921,7 @@ classdef rabbit_rhythm_reproject < handle
             vy = nan(nF, nv);
             w = zeros(nF, nv);
             last = viewi(:, end);
-            if any(strcmp(method, {'rhythm', 'weifr'}))
+            if strcmp(method, 'weifr')
                 for k = 1:nv
                     q = dir_series(:, 3 * k - 2 : 3 * k);
                     ok = all(isfinite(q), 2) & q(:, 1) > 0;
@@ -3307,14 +2929,8 @@ classdef rabbit_rhythm_reproject < handle
                     vy(ok, k) = q(ok, 3) ./ q(ok, 1);
                     w(ok, k) = q(ok, 1);
                 end
-                weights = ['dataProjection02''s own: three extra frames per view (that view''s CV coverage and ' ...
-                    'its two components, zero in the other views) are projected with the speed, so each face ' ...
-                    'gets each view''s area-mean vector over its pixel kernel and the weight the view has in ' ...
-                    'the speed (edge weight times data coverage; DIRECT faces one view) from the same averaging'];
-                if strcmp(method, 'weifr')
-                    weights = ['the multi-view projection''s: each view''s area-mean vector over the face''s ' ...
-                        'pixels, weighted by that view''s weight in the speed (cos(theta) times edge weight)'];
-                end
+                weights = ['the multi-view projection''s: each view''s area-mean vector over the face''s ' ...
+                    'pixels, weighted by that view''s weight in the speed (cos(theta) times edge weight)'];
             else
                 for f = find(last(:)' > 0)
                     if last(f) <= nv
@@ -3430,14 +3046,15 @@ classdef rabbit_rhythm_reproject < handle
 
         function [mask, dataProj, rec] = cv_activation_cut_faces(cut, canvas_hw, mask, dataProj, method, ...
                 bounds, rotation, flip_rows, flip_lr, flip_ud, cam, view_cam, cells, centroids, norms, ...
-                neighs, neighnum, unit_scale, shifts, pts, scales, fps, min_edge_edge, mv_op)
+                neighs, neighnum, unit_scale, shifts, pts, scales, min_edge_edge, mv_op)
             %% Faces whose projected activation is above the CV map's cut: no CV
             % cut: struct('map', the activation canvas the CV map was made
             % from, 'cut_ms', its cut). The activation map is projected
             % map only, as the speed was (same split, flips, cameras,
-            % shifts, scales, edge weight and method); an assigned face
-            % whose activation is above cut_ms is made unassigned in the
-            % speed (mask false, value 0, dataProjection02's convention).
+            % shifts, scales and edge weight; for 'weifr' through the
+            % speed's own operator mv_op); an assigned face whose
+            % activation is above cut_ms is made unassigned in the speed
+            % (mask false, value 0, the outputs' convention).
             % rec: what was done, [] when no cut applies (none asked for,
             % not finite, or a map of another size), so nothing changes.
             rec = [];
@@ -3455,11 +3072,6 @@ classdef rabbit_rhythm_reproject < handle
             if strcmp(method, 'weifr')
                 act_proj = rabbit_multiview_projection.apply(mv_op, act_views);
                 act_ok = mv_op.assigned & isfinite(act_proj);
-            elseif strcmp(method, 'rhythm')
-                out = rabbit_rhythm_reproject.project_views_rhythm(act_views, cam, view_cam, cells, ...
-                    centroids, norms, neighs, neighnum, unit_scale, shifts, pts, scales, [], fps, min_edge_edge);
-                act_proj = out.dataProj;
-                act_ok = logical(out.mask);
             else
                 [act_proj, ~, act_ok] = rabbit_rhythm_reproject.project_views(act_views, cam, view_cam, ...
                     cells, centroids, norms, neighs, neighnum, unit_scale, shifts, pts, scales, min_edge_edge);
@@ -3773,187 +3385,6 @@ classdef rabbit_rhythm_reproject < handle
             v = double(v);
         end
 
-        function write_edge_copy(work, v)
-            %% dataProjection02 with minedgeEDGE = v, in the temporary folder
-            % The vendored file is read, never changed; its line 49 must be
-            % exactly RHYTHM's, or the projection stops rather than run a
-            % file that differs in more than that value.
-            src = which('dataProjection02');
-            if isempty(src)
-                error('analyse_om:Reprojection:VendorMissing', 'The vendored dataProjection02.m is not on the path.');
-            end
-            txt = fileread(src);
-            old = sprintf('minedgeEDGE=%.2f;', rabbit_rhythm_reproject.MIN_EDGE_EDGE);
-            at = strfind(txt, old);
-            if numel(at) ~= 1
-                error('analyse_om:Reprojection:EdgeLine', ['%s does not hold "%s" exactly once, so the edge ' ...
-                    'threshold cannot be set without changing more of it.'], src, old);
-            end
-            txt = [txt(1:at - 1) sprintf('minedgeEDGE=%.17g;', v) txt(at + numel(old):end)];
-            fid = fopen(fullfile(work, 'dataProjection02.m'), 'w', 'n', 'UTF-8');
-            if fid < 0
-                error('analyse_om:Reprojection:CannotWrite', 'Cannot write the copy of dataProjection02 in %s.', work);
-            end
-            fprintf(fid, '%s', txt);
-            fclose(fid);
-        end
-
-        function [par_b, shift_b] = bin_camera(par, nr, nc, shift, scale)
-            %% Fold the 100x100 resampling into a RHYTHM camera
-            % par    8x1 RHYTHM parameters for RHYTHM_CAMERA (native px)
-            % nr,nc  source view size; shift [dx dy]; scale [sv sh]
-            % A native camera pixel X maps to the OM map pixel
-            % (X - 0.5 + dx)/sh + 0.5 (pixel centres line up at any scale)
-            % and then to the 100x100 pixel
-            % (X - 0.5 + dx)*100/(nc*sh) + 0.5, i.e. X*ax + offset.
-            % The linear factor goes into the 'brainvision_ultimaL'
-            % parameters (focal length from the vertical factor, aspect
-            % ratio from the ratio of the two, principal point scaled, and
-            % the Heikkila distortion terms rescaled so the distortion is
-            % unchanged in normalised sensor units); the offset becomes
-            % RHYTHM's per-view shift.
-            grid = rabbit_rhythm_reproject.RHYTHM_GRID;
-            src = configc(rabbit_rhythm_reproject.RHYTHM_CAMERA);
-            dst = configc(rabbit_rhythm_reproject.RHYTHM_MAP_CAMERA);
-            ax = grid / (nc * scale(2));
-            ay = grid / (nr * scale(1));
-            f_px = par(2) * src(2) / src(4);         % focal length, native px
-            f_b = ay * f_px * dst(4) / dst(2);       % focal length, mm on the 100x100 sensor
-            s = f_b / par(2);                        % normalised-coordinate ratio
-            par_b = zeros(8, 1);
-            par_b(1) = par(1) * (ax / ay) * (src(1) / src(3)) / (dst(1) / dst(3)) ...
-                * (dst(2) / dst(4)) / (src(2) / src(4));
-            par_b(2) = f_b;
-            par_b(3) = ax * par(3);
-            par_b(4) = ay * par(4);
-            par_b(5) = par(5) / s^2;
-            par_b(6) = par(6) / s^4;
-            par_b(7) = par(7) / s;
-            par_b(8) = par(8) / s;
-            shift_b = [ax * (shift(1) - 0.5) + 0.5, ...
-                ay * (shift(2) - 0.5) + 0.5];
-        end
-
-        function [S, W] = bin_view(v, valid, grid)
-            %% Exact area resampling of a view to grid x grid
-            % v      rows x cols (x T) data; valid rows x cols logical
-            % S      grid x grid (x T): area mean with invalid pixels as 0
-            % W      grid x grid: fraction of each output pixel with data
-            % S ./ W is the area mean of the valid source pixels.
-            [nr, nc, nt] = size(v);
-            Ay = rabbit_rhythm_reproject.area_matrix(nr, grid);
-            Ax = rabbit_rhythm_reproject.area_matrix(nc, grid);
-            W = Ay * double(valid) * Ax';
-            S = zeros(grid, grid, nt);
-            for t = 1:nt
-                d = v(:, :, t);
-                d(~valid) = 0;
-                S(:, :, t) = Ay * d * Ax';
-            end
-        end
-
-        function A = area_matrix(n, grid)
-            %% Overlap of grid output pixels with n source pixels
-            % A(i, r) = fraction of output pixel i covered by source pixel
-            % r (rows sum to 1). Source pixel r spans [r-1, r]; output
-            % pixel i spans [(i-1), i] * n / grid.
-            A = zeros(grid, n);
-            step = n / grid;
-            for i = 1:grid
-                lo = (i - 1) * step;
-                hi = i * step;
-                r = floor(lo) + 1 : ceil(hi);
-                ov = min(hi, r) - max(lo, r - 1);
-                A(i, r) = max(ov, 0) / step;
-            end
-        end
-
-        function rhythm_cleanup(here, figs0, work, own, own_added)
-            %% Undo dataProjection02's side effects
-            % Restores the current folder, closes only the figures it
-            % opened (its msgbox, tagged 'Msgbox_...', and its waitbar,
-            % tagged 'TMWWaitbar') and removes its temporary folder.
-            % Any other figure opened meanwhile is left alone.
-            cd(here);
-            % Forget the msgbox/waitbar stand-ins of the temporary folder
-            clear('msgbox', 'waitbar');
-            figs = findall(0, 'type', 'figure');
-            extra = figs(~ismember(figs, figs0));
-            if ~isempty(extra)
-                tags = get(extra, {'Tag'});
-                ours = startsWith(tags, 'Msgbox_') | strcmp(tags, 'TMWWaitbar');
-                delete(extra(ours));
-            end
-            if isfolder(work), rmdir(work, 's'); end
-            % The path as it was (the folder is current again)
-            if nargin >= 5 && own_added, rmpath(own); end
-        end
-
-        function write_rhythm_stubs(work)
-            %% Hidden msgbox/waitbar stand-ins for dataProjection02
-            % dataProjection02 calls h = msgbox('Projecting....'),
-            % delete(h), h = waitbar(0, '...'), waitbar(x) and close(h).
-            % MATLAB's own msgbox and waitbar always show their window.
-            % These two files go only into the temporary folder that is
-            % the current folder while dataProjection02 runs, so they
-            % shadow MATLAB's own there and nowhere else. They keep the
-            % real Tags ('Msgbox_' + title and 'TMWWaitbar'), so
-            % rhythm_cleanup finds them as it finds the real ones, and are
-            % never shown.
-            msgbox_src = { ...
-                'function h = msgbox(varargin)'
-                '% Hidden stand-in for MATLAB''s msgbox while RHYTHM''s dataProjection02'
-                '% runs (written by rabbit_rhythm_reproject.write_rhythm_stubs).'
-                'txt = '''';'
-                'name = '''';'
-                'if nargin >= 1, txt = varargin{1}; end'
-                'if nargin >= 2, name = char(varargin{2}); end'
-                'h = figure(''Visible'', ''off'', ''Tag'', [''Msgbox_'' name], ''Name'', name, ...'
-                '    ''NumberTitle'', ''off'', ''IntegerHandle'', ''off'', ...'
-                '    ''HandleVisibility'', ''callback'', ''UserData'', txt);'
-                'end'};
-            waitbar_src = { ...
-                'function h = waitbar(x, varargin)'
-                '% Hidden stand-in for MATLAB''s waitbar while RHYTHM''s dataProjection02'
-                '% runs (written by rabbit_rhythm_reproject.write_rhythm_stubs).'
-                '% waitbar(x, message) makes a new one, waitbar(x, h) and'
-                '% waitbar(x, h, message) update h, and waitbar(x) updates the newest.'
-                'h = [];'
-                'if nargin >= 2 && ~isempty(varargin{1}) && ~ischar(varargin{1}) && ...'
-                '        ~isstring(varargin{1}) && all(ishghandle(varargin{1}))'
-                '    h = varargin{1};'
-                'elseif nargin == 1'
-                '    open = findall(0, ''Type'', ''figure'', ''Tag'', ''TMWWaitbar'');'
-                '    if ~isempty(open), h = open(1); end'
-                'end'
-                'if isempty(h)'
-                '    msg = '''';'
-                '    if nargin >= 2 && (ischar(varargin{1}) || isstring(varargin{1}))'
-                '        msg = char(varargin{1});'
-                '    end'
-                '    h = figure(''Visible'', ''off'', ''Tag'', ''TMWWaitbar'', ''Name'', '''', ...'
-                '        ''NumberTitle'', ''off'', ''IntegerHandle'', ''off'', ...'
-                '        ''HandleVisibility'', ''callback'');'
-                '    setappdata(h, ''message'', msg);'
-                'end'
-                'setappdata(h, ''fraction'', x);'
-                'if nargin >= 3, setappdata(h, ''message'', char(varargin{2})); end'
-                'if nargout == 0, clear h; end'
-                'end'};
-            files = {'msgbox.m', msgbox_src; 'waitbar.m', waitbar_src};
-            for k = 1:size(files, 1)
-                fid = fopen(fullfile(work, files{k, 1}), 'w', 'n', 'UTF-8');
-                if fid < 0
-                    error('analyse_om:Reprojection:StubWrite', 'Could not write %s in %s.', ...
-                        files{k, 1}, work);
-                end
-                fprintf(fid, '%s\n', files{k, 2}{:});
-                fclose(fid);
-            end
-            % Make sure MATLAB sees the new files in that folder
-            rehash;
-        end
-
         function cm = find_camera(cam, vc)
             %% COLMAP camera record of one image record
             cm = [];
@@ -3988,7 +3419,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         % =============================================================
-        % 6b. Multi-view angle-weighted projection
+        % 6b. WEIFR: rabbit_multiview_projection
         % =============================================================
 
         function [out, op] = project_views_multiview(views, cam, view_cam, pts, cells, centroids, ...
@@ -4078,15 +3509,14 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         % =============================================================
-        % 6a. FALLBACK: MATLAB transcription of dataProjection02
+        % 6a. The reimplementation: project_views
         % =============================================================
 
         function [dataProj, viewi, mask, ledge, txtkernel] = project_views(views, cam, view_cam, ...
                 cells, centroids, norms, neighs, neighnum, unit_scale, shifts, pts, scales, min_edge_edge)
-            %PROJECT_VIEWS Fallback: a MATLAB transcription of RHYTHM's
-            %dataProjection02 at native view resolution, calling the
-            %vendored primitives (see the class header for how it
-            %differs from calling dataProjection02 itself). Returns:
+            %PROJECT_VIEWS The projection: a MATLAB transcription of
+            %RHYTHM's dataProjection02 at native view resolution, calling
+            %the vendored primitives (see the class header). Returns:
             %   dataProj nFaces x 1 activation values (ms; 0 = unassigned
             %            or no valid source data - dataProjection02 rule)
             %   viewi    nFaces x (nViews+1): columns k = DIRECT-membership
@@ -4711,7 +4141,9 @@ classdef rabbit_rhythm_reproject < handle
             end
             m.n_views = result.stats.nViews;
             m.unassigned_value = 0; % dataProjection02 NaN->0 rule
-            % Projection method; for RHYTHM, the 100x100 binning per view.
+            % Projection method. Records made with RHYTHM's dataProjection02
+            % also have method 'rhythm' and a 'rhythm' block; readers keep
+            % accepting them.
             if isfield(result, 'method')
                 m.method = result.method;
                 m.method_note = result.method_note;
@@ -4721,22 +4153,6 @@ classdef rabbit_rhythm_reproject < handle
                 % (the per-face dropped views stay in the confidence file)
                 m.method_name = result.weifr.display_name;
                 m.weifr = rmfield(result.weifr, 'dropped_view');
-            end
-            if isfield(result, 'rhythm')
-                fn = 'dataProjection02 (vendored, unmodified)';
-
-                if isfield(result.rhythm, 'edge_copy') && result.rhythm.edge_copy
-                    fn = sprintf(['dataProjection02 (vendored; run from a copy whose only change is ' ...
-                        'minedgeEDGE = %.2f instead of %.2f)'], result.min_edge_edge, ...
-                        rabbit_rhythm_reproject.MIN_EDGE_EDGE);
-                end
-                m.rhythm = struct('function', fn, ...
-                    'grid', [rabbit_rhythm_reproject.RHYTHM_GRID rabbit_rhythm_reproject.RHYTHM_GRID], ...
-                    'camera', result.rhythm.camera, ...
-                    'binning', 'exact area average, NaN pixels excluded', ...
-                    'source_sizes', reshape([result.rhythm.bins.source_size], 2, [])', ...
-                    'surface_points', result.rhythm.n_points, ...
-                    'points_in_view', result.rhythm.coverage);
             end
             if isfield(result, 'min_edge_edge')
                 % RHYTHM's two edge thresholds; EDGE is a setting

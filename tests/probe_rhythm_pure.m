@@ -1,5 +1,5 @@
 function probe_rhythm_pure
-%% Probe: reprojection through RHYTHM's own dataProjection02
+%% Probe: reprojection onto a box mesh with known per-view ramps
 % Collin Snitchler
 % 06.10.2026
 % Builds a closed box mesh, four pinhole cameras looking at it from the
@@ -7,8 +7,8 @@ function probe_rhythm_pure
 % canvas whose value in each view is a known linear ramp, then runs
 % rabbit_rhythm_reproject.run with the default method. Checks that:
 %   - the vendored RHYTHM files are byte-identical before and after;
-%   - the default path calls dataProjection02 itself, leaves no figure,
-%     restores the current folder and writes nothing into it;
+%   - the projection leaves no figure, restores the current folder and
+%     writes nothing into it;
 %   - each side of the box is assigned to the camera facing it, with the
 %     ramp value at the projected face centre;
 %   - a frame stack is projected as a per-face time series;
@@ -49,7 +49,7 @@ mesh_path = sc.mesh_path; views = sc.views; names = sc.names;
 pts = sc.pts; faces = sc.faces; normal = sc.normal;
 expected_view = sc.expected_view; expected = sc.expected; inner = sc.inner;
 
-%% Default method: dataProjection02 itself
+%% Default method
 frames = cat(3, canvas, 2 * canvas, 3 * canvas);
 out_dir = fullfile(root, 'out');
 here = pwd;
@@ -59,23 +59,14 @@ tic;
 r = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir, ...
     'MeshFile', mesh_path, 'UnitScale', 1, 'Frames', frames, 'Fps', 8, ...
     'OutDir', out_dir);
-t_rhythm = toc;
+t_default = toc;
 figs1 = findall(0, 'type', 'figure');
 listing1 = dir(here);
-record('P1 default method is RHYTHM dataProjection02', ...
-    strcmp(r.method, 'rhythm') && isempty(r.method_note) && ...
-    contains(r.rhythm.log, 'Projection and mapping'), ...
-    sprintf('method=%s %.1f s', r.method, t_rhythm));
-record('P2 views are binned to 100x100 with the RHYTHM camera', ...
-    isequal(size(r.rhythm.masks), [100 100 4]) && ...
-    strcmp(r.rhythm.camera, 'brainvision_ultimaL') && ...
-    isequal(r.rhythm.bins(1).source_px_per_rhythm_px, [4 4]), ...
-    sprintf('masks %s', mat2str(size(r.rhythm.masks))));
-record('P3 RHYTHM figures closed, folder restored, nothing written to it', ...
+record('P3 no figure left, folder restored, nothing written to it', ...
     numel(figs1) == numel(figs0) && strcmp(pwd, here) && ...
     numel(listing1) == numel(listing0), ...
-    sprintf('figures %d->%d files %d->%d', numel(figs0), numel(figs1), ...
-    numel(listing0), numel(listing1)));
+    sprintf('figures %d->%d files %d->%d, %.1f s', numel(figs0), numel(figs1), ...
+    numel(listing0), numel(listing1), t_default));
 record('P4 view cameras resolved by view number (row 1 is view2)', ...
     isequal(r.view_names_used(:)', names), strjoin(r.view_names_used, ' '));
 
@@ -207,11 +198,11 @@ r_strip = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir
 record('P17 a mask that removes more than 5 % of the map is noted', ...
     contains(r_strip.method_note, 'activation map''s pixels are left out'), r_strip.method_note);
 
-%% Reimplementation (fallback) against RHYTHM
+%% Reimplementation against the default method
 % The reimplementation draws each view's silhouette from rounded face
 % centroids at the native view resolution, so it needs a mesh denser than
 % the view pixels: on the coarse box it assigns nothing. It is compared on
-% a dense box imaged at 100x100, where binning is the identity.
+% a dense box imaged at 100x100.
 r_re = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir, ...
     'MeshFile', mesh_path, 'UnitScale', 1, 'Method', 'reimplementation');
 record('P11 reimplementation selectable (coarse mesh: sparse silhouette)', ...
@@ -231,14 +222,13 @@ same_view = mean(r_a.viewi(both, end) == r_b.viewi(both, end));
 mad = median(abs(r_a.dataProj(both) - r_b.dataProj(both)));
 err_a = median(abs(r_a.dataProj(sd.inner) - sd.expected(sd.inner)));
 err_b = median(abs(r_b.dataProj(sd.inner) - sd.expected(sd.inner)));
-record('P12 RHYTHM and reimplementation agree on a dense mesh at 100x100', ...
-    strcmp(r_a.method, 'rhythm') && overlap > 0.9 && mad < 0.05 && ...
-    err_a < 0.05 && err_b < 0.05, ...
+record('P12 default method and reimplementation agree on a dense mesh at 100x100', ...
+    overlap > 0.9 && mad < 0.05 && err_a < 0.05 && err_b < 0.05, ...
     sprintf(['faces %d, assigned overlap %.3f, same view %.3f, median |diff| %.4f, ' ...
-    'median error RHYTHM %.4f reimpl %.4f, %.1f s vs %.1f s'], size(sd.faces, 1), ...
+    'median error default %.4f reimpl %.4f, %.1f s vs %.1f s'], size(sd.faces, 1), ...
     overlap, same_view, mad, err_a, err_b, t_a, t_b));
 
-% P20 on the dense 100x100 scene (binning is the identity there): view 1
+% P20 on the dense 100x100 scene: view 1
 % flipped left-right, its OM tile 3 columns right of the camera's tile
 % (Shifts dx = +3 in tile terms); the adapter must turn the shift round.
 wd = size(sd.views{1}, 2); hd = size(sd.views{1}, 1);
@@ -282,8 +272,7 @@ end
 
 function sc = build_scene(root, tag, n_side, w, f)
 % Box mesh (n_side x n_side squares per side, tilted 0.5 deg about a
-% generic axis so no two views tie exactly in normal angle, which
-% dataProjection02's view choice at line 156 cannot resolve), four
+% generic axis so no two views tie exactly in normal angle), four
 % w x w pinhole cameras with focal length f at 300 mm on the +/-x and
 % +/-y axes, the 4-view canvas of per-view ramps 100*k + 0.2*col +
 % 0.1*row, the ROI JSON and the expected face values.

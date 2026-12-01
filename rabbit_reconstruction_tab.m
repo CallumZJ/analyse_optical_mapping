@@ -7733,9 +7733,11 @@ classdef rabbit_reconstruction_tab < handle
                     [artifacts, warnings] = obj.write_pixel_size(run_dir, ply_path, pose_view_cameras, ...
                         cameras, images, artifacts, warnings);
                     % The OM video: projected, or why not
-                    if ~isempty(frames)
+                    if ~isempty(frames) && isfield(r, 'series') && ~isempty(r.series)
                         video_rec = sprintf('projected too: %d OM frames at %g frames/s ("Map and video")', ...
                             size(frames, 3), fps);
+                    elseif ~isempty(frames)
+                        video_rec = 'not projected: the projection maps the activation map only';
                     elseif isfield(opts, 'video_note') && ~isempty(opts.video_note)
                         video_rec = ['not projected: ' char(opts.video_note)];
                     else
@@ -7767,11 +7769,9 @@ classdef rabbit_reconstruction_tab < handle
                             rabbit_rhythm_reproject.MIN_EDGE_EDGE, rabbit_rhythm_reproject.EDGE_RATIONALE, ...
                             kinds(3), r.stats.nAssigned);
                     end
-                    % When RHYTHM's own projection could not run, say so
-                    % in the stage (e.g. the OM video was not projected)
-                    if isfield(r, 'method') && strcmp(r.method, 'reimplementation') && ...
-                            isfield(r, 'method_note') && ~isempty(r.method_note)
-                        warnings{end+1} = r.method_note;
+                    % OM frames given but no video projected: said in the stage
+                    if ~isempty(frames) && ~(isfield(r, 'series') && ~isempty(r.series))
+                        warnings{end+1} = 'The OM video was not projected: the projection maps the activation map only.';
                     end
                     ok = all([checks.result]);
                     err = '';

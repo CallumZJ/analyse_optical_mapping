@@ -93,9 +93,7 @@ views = cellstr(o.oracle.view_cameras);
 out_dir = tempname;
 cleanup = onCleanup(@() cleanup_output(out_dir)); %#ok<NASGU>
 % The pinned oracle arrays were recorded with the native-resolution
-% reimplementation, so that method is selected explicitly; the default
-% (RHYTHM dataProjection02 on 100x100 views) is covered by
-% probe_rhythm_pure.
+% reimplementation, so that method is selected explicitly.
 r = rabbit_rhythm_reproject.run(map, local_roi, ...
     'ColmapDir', fullfile(external_run, 'inputs', 'sparse'), ...
     'MeshFile', local_mesh, 'ViewCameras', views, 'UnitScale', 1000, ...

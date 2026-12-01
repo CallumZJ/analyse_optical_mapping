@@ -592,8 +592,9 @@ Where a run's state lives, and which copy wins (also in the header of
 | COLMAP readers | `% 3. COLMAP readers` |
 | PLY reader | `% 4. PLY mesh reader` |
 | Mesh topology | `% 5. Mesh topology` |
-| The projection (shipped RHYTHM code); CV direction lift | `% 6. The projection` |
-| MATLAB transcription of `dataProjection02` (fallback) | `% 6a. FALLBACK` |
+| Conduction velocity on the mesh (CV direction lift), settings | `% 6. Conduction velocity on the mesh` |
+| The reimplementation (`project_views`, Method 'reimplementation') | `% 6a. The reimplementation` |
+| WEIFR, the default projection (`rabbit_multiview_projection.m`) | `% 6b. WEIFR` |
 | Exports (CDF, PLY, video, confidence, manifest) | `% 7. Exports` |
 
 ### rabbit_cv_map.m (about 930 lines): the Conduction Velocity tab's methods

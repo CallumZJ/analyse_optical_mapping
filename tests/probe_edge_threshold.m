@@ -12,8 +12,7 @@ function probe_edge_threshold
 %       (OM_EDGE_BASELINE)
 %   E2  0.30: more faces are assigned and none of the 0.55 faces is lost
 %   E3  0.30: the run manifest and reprojection_manifest.json record the
-%       deviation (old 0.55, new 0.30, why), the step warns, and the copy of
-%       dataProjection02 is named; the vendored file is unchanged
+%       deviation (old 0.55, new 0.30, why) and the step warns
 %   E4  the viewer's captions name the threshold and the edge faces
 %   E5  Redo projection at 0.55 again: no deviation is left, and the
 %       results are those of E1
@@ -80,9 +79,6 @@ if baseline_mode
     fprintf('\nPROBE_EDGE_THRESHOLD BASELINE written to %s\n', base_dir);
     return;
 end
-vendored = which('dataProjection02');
-vendored_hash = file_hash(vendored);
-
 %% E1
 app.recon.ReconstructionEdgeWeightField.Value = 0.55;
 redo(app, 'Map and video');
@@ -90,8 +86,8 @@ same = cmp_outputs(out_dir, base_dir);
 mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 proj55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
 results = add(results, 'E1 0.55: .cdf and .ply byte for byte as before, same video values', ...
-    same.cdf && same.ply && same.video && strcmp(mj55.rhythm.function, 'dataProjection02 (vendored, unmodified)'), ...
-    sprintf('cdf %d ply %d video %d | %s', same.cdf, same.ply, same.video, mj55.rhythm.function));
+    same.cdf && same.ply && same.video, ...
+    sprintf('cdf %d ply %d video %d', same.cdf, same.ply, same.video));
 
 %% E2
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
@@ -112,12 +108,11 @@ k = find(strcmp({dev.parameter}, 'minedgeEDGE'));
 st = m.stages(strcmp({m.stages.name}, 'reprojection'));
 warn_txt = strjoin(cellstr(string(st.warnings)), ' ');
 md = mj30.deviations;
-results = add(results, 'E3 0.30 recorded as a deviation in both manifests, warned, copy named', ...
+results = add(results, 'E3 0.30 recorded as a deviation in both manifests, warned', ...
     isscalar(k) && dev(k).old == 0.55 && dev(k).new == 0.30 && contains(dev(k).rationale, 'apex') && ...
     m.result.reprojection.min_edge_edge == 0.30 && md(1).new == 0.30 && mj30.edge_thresholds.min_edge_edge == 0.30 && ...
-    contains(warn_txt, 'Edge threshold 0.30 (RHYTHM 0.55)') && contains(mj30.rhythm.function, 'minedgeEDGE = 0.30') && ...
-    strcmp(file_hash(vendored), vendored_hash), ...
-    sprintf('%s | %s', warn_txt, mj30.rhythm.function));
+    contains(warn_txt, 'Edge threshold 0.30 (RHYTHM 0.55)'), ...
+    warn_txt);
 
 %% E4
 pv = struct('source_path', fullfile(out_dir, 'activation_projected.ply'));
