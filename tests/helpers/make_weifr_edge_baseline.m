@@ -1,5 +1,5 @@
 function make_weifr_edge_baseline(out_folder)
-%% Write the WEIFR baseline that probe_edge_threshold (E1) and probe_cv_projection (C1) compare with
+%% Write the WEIFR baseline that probe_edge_threshold (E1b) and probe_cv_projection (C1b) compare with
 % Collin Snitchler
 % 01.12.2026
 % Runs probe_edge_threshold in its baseline mode: the probe's map and OM
@@ -32,7 +32,7 @@ if st ~= 0, head = 'unknown'; end
 [st, dirty] = system(sprintf('git -C "%s" status --porcelain', repo));
 if st ~= 0, dirty = ''; end
 fid = fopen(fullfile(out_folder, 'provenance.txt'), 'w', 'n', 'UTF-8');
-fprintf(fid, 'WEIFR edge baseline for probe_edge_threshold (E1) and probe_cv_projection (C1)\n');
+fprintf(fid, 'WEIFR edge baseline for probe_edge_threshold (E1b) and probe_cv_projection (C1b)\n');
 fprintf(fid, 'commit %s\n', strtrim(head));
 fprintf(fid, 'working tree changes: %s\n', yes_no(~isempty(strtrim(dirty))));
 fprintf(fid, 'made %s\n', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm')));
