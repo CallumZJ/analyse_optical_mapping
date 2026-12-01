@@ -321,15 +321,16 @@ classdef probe_contextual_help < matlab.unittest.TestCase
 
         function t17_recon_vs_reprojectfion_distinguishes_both(tc)
             % [T17] reconstruction-vs-reprojection body names the method
-            %        ('WEIFR', spelt out), its lineage
-            %        ('RHYTHM', 'Laughner') and 'surface'.
+            %        ('WEIFR', spelt out), ends its account with the
+            %        sentence on RHYTHM, and mentions 'surface'.
             cat = reconstruction_help_content();
             idx = strcmp({cat.topics.id}, 'reconstruction-vs-reprojection');
             body = strjoin(cat.topics(idx).body, ' ');
             tc.verifyTrue(contains(body, 'WEIFR (WEIghted reprojection of optical mapping data from Uniklinik FReiburg)'), ...
                 'recon-vs-reprojection must name WEIFR, spelt out');
-            tc.verifyTrue(contains(body, 'RHYTHM') && contains(body, 'Laughner'), ...
-                'recon-vs-reprojection must give the lineage (RHYTHM, Laughner)');
+            tc.verifyTrue(contains(body, ['Many aspects of WEIFR are inspired by RHYTHM''s reprojection ' ...
+                'method (Gloschat et al. 2018).']), ...
+                'recon-vs-reprojection must say what WEIFR takes from RHYTHM (Gloschat et al. 2018)');
             tc.verifyTrue(contains(body, 'surface'), ...
                 'recon-vs-reprojection must mention surface');
         end
