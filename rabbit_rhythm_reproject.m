@@ -321,6 +321,7 @@ classdef rabbit_rhythm_reproject < handle
             p.ActivationZero = [];
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
+            p.MaskRule = 'fraction'; p.LeaveOneOut = false;
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
                 if ischar(varargin{i}) || isstring(varargin{i})
@@ -345,9 +346,11 @@ classdef rabbit_rhythm_reproject < handle
                     size(map, 1), size(map, 2));
             end
             method = lower(char(p.Method));
-            if ~any(strcmp(method, {'auto', 'rhythm', 'reimplementation', 'multiview'}))
+            % 'multiview' is the first name of 'weifr' and still accepted
+            if isequal(method, 'multiview'), method = 'weifr'; end
+            if ~any(strcmp(method, {'auto', 'rhythm', 'reimplementation', 'weifr'}))
                 error('analyse_om:Reprojection:BadMethod', ...
-                    'Method must be ''auto'', ''rhythm'', ''reimplementation'' or ''multiview''.');
+                    'Method must be ''auto'', ''rhythm'', ''reimplementation'' or ''weifr''.');
             end
             if ~isempty(p.Frames) && (size(p.Frames, 1) ~= size(map, 1) || ...
                     size(p.Frames, 2) ~= size(map, 2))
@@ -618,7 +621,7 @@ classdef rabbit_rhythm_reproject < handle
                 if isfield(s, 'horizontal'), scales(:, 2) = s.horizontal; end
             end
             scales(full_frame, :) = 1;
-            use_mv = strcmp(method, 'multiview');
+            use_mv = strcmp(method, 'weifr');
             use_rhythm = ~strcmp(method, 'reimplementation') && ~use_mv;
             method_note = '';
             if strcmp(method, 'auto')
@@ -750,11 +753,15 @@ classdef rabbit_rhythm_reproject < handle
                 series = mv.series;
                 dir_series = mv.dir_series;
                 mv_spread = mv.spread;
+                % The record and the operator; multiview and
+                % multiview_operator are the same under their first name
+                result.weifr = mv.record;
                 result.multiview = mv.record;
+                result.weifr_operator = mv_op;
                 result.multiview_operator = mv_op;
                 % faces x views (ROI order), rows summing to 1 on assigned faces
                 result.view_weights = mv_op.weights;
-                result.method = 'multiview';
+                result.method = 'weifr';
 
             end
             if use_rhythm
@@ -997,7 +1004,8 @@ classdef rabbit_rhythm_reproject < handle
                     theta_deg = single(mv_op.theta); %#ok<NASGU>
                     edge_weight = single(mv_op.ledge); %#ok<NASGU>
                     spread = single(mv_spread); %#ok<NASGU>
-                    conf_vars = [conf_vars, {'view_weights', 'theta_deg', 'edge_weight', 'spread'}];
+                    dropped_view = uint8(mv_op.dropped_view); %#ok<NASGU>
+                    conf_vars = [conf_vars, {'view_weights', 'theta_deg', 'edge_weight', 'spread', 'dropped_view'}];
                 end
                 save(conf_path, conf_vars{:});
 
@@ -3291,7 +3299,7 @@ classdef rabbit_rhythm_reproject < handle
             vy = nan(nF, nv);
             w = zeros(nF, nv);
             last = viewi(:, end);
-            if any(strcmp(method, {'rhythm', 'multiview'}))
+            if any(strcmp(method, {'rhythm', 'weifr'}))
                 for k = 1:nv
                     q = dir_series(:, 3 * k - 2 : 3 * k);
                     ok = all(isfinite(q), 2) & q(:, 1) > 0;
@@ -3303,7 +3311,7 @@ classdef rabbit_rhythm_reproject < handle
                     'its two components, zero in the other views) are projected with the speed, so each face ' ...
                     'gets each view''s area-mean vector over its pixel kernel and the weight the view has in ' ...
                     'the speed (edge weight times data coverage; DIRECT faces one view) from the same averaging'];
-                if strcmp(method, 'multiview')
+                if strcmp(method, 'weifr')
                     weights = ['the multi-view projection''s: each view''s area-mean vector over the face''s ' ...
                         'pixels, weighted by that view''s weight in the speed (cos(theta) times edge weight)'];
                 end
@@ -3348,7 +3356,7 @@ classdef rabbit_rhythm_reproject < handle
                 f = find(w(:, k) > 0 & isfinite(vx(:, k)) & isfinite(vy(:, k)) & hypot(vx(:, k), vy(:, k)) > 0);
                 if isempty(f), continue; end
                 cm = rabbit_rhythm_reproject.find_camera(cam, view_cam{k});
-                if strcmp(method, 'multiview')
+                if strcmp(method, 'weifr')
                     % The multi-view projection's own camera, as its values
                     c = rabbit_multiview_projection.camera_from_colmap(cm, view_cam{k}.qvec, ...
                         view_cam{k}.tvec, unit_scale, shifts_(k, :), scales_(k, :));
@@ -3444,7 +3452,7 @@ classdef rabbit_rhythm_reproject < handle
                 if flip_lr(k), act_views{k} = fliplr(act_views{k}); end
                 if flip_ud(k), act_views{k} = flipud(act_views{k}); end
             end
-            if strcmp(method, 'multiview')
+            if strcmp(method, 'weifr')
                 act_proj = rabbit_multiview_projection.apply(mv_op, act_views);
                 act_ok = mv_op.assigned & isfinite(act_proj);
             elseif strcmp(method, 'rhythm')
@@ -4012,7 +4020,8 @@ classdef rabbit_rhythm_reproject < handle
                     'DisagreeMs', p.DisagreeMs, 'MinEdgeEdge', min_edge_edge, ...
                     'MinEdgeDefault', rabbit_rhythm_reproject.MIN_EDGE_EDGE, ...
                     'MinEdgeDirect', rabbit_rhythm_reproject.MIN_EDGE_DIRECT, ...
-                    'SnrWeight', logical(p.SnrWeight));
+                    'SnrWeight', logical(p.SnrWeight), 'MaskRule', p.MaskRule, ...
+                    'LeaveOneOut', logical(p.LeaveOneOut));
                 if logical(p.SnrWeight) && ~isempty(frame_fn) && n_t > 1
                     opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
                 end
@@ -4023,6 +4032,10 @@ classdef rabbit_rhythm_reproject < handle
                     'mesh or other views.']);
             end
             t1 = tic;
+            if strcmp(quantity, 'activation') && op.params.LeaveOneOut && isempty(p.MultiviewOperator)
+                % Views that disagree with the others are dropped per face
+                op = rabbit_multiview_projection.leave_one_out(op, views);
+            end
             vals = rabbit_multiview_projection.apply(op, views);
             mask = op.assigned & isfinite(vals);
             dataProj = vals;
@@ -4523,7 +4536,7 @@ classdef rabbit_rhythm_reproject < handle
 
         function rec = confidence_record(cls, min_edge_edge, method)
             %% The manifest's record of the confidence classes
-            if nargin >= 3 && strcmp(method, 'multiview')
+            if nargin >= 3 && strcmp(method, 'weifr')
                 rec = rabbit_rhythm_reproject.confidence_record_multiview(cls, min_edge_edge);
                 return;
             end
@@ -4701,10 +4714,11 @@ classdef rabbit_rhythm_reproject < handle
                 m.method = result.method;
                 m.method_note = result.method_note;
             end
-            if isfield(result, 'multiview')
+            if isfield(result, 'weifr')
                 % The method by name, with its settings and what it did
-                m.method_name = result.multiview.name;
-                m.multiview = result.multiview;
+                % (the per-face dropped views stay in the confidence file)
+                m.method_name = result.weifr.display_name;
+                m.weifr = rmfield(result.weifr, 'dropped_view');
             end
             if isfield(result, 'rhythm')
                 fn = 'dataProjection02 (vendored, unmodified)';

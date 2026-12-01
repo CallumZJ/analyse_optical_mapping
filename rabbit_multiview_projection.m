@@ -1,12 +1,13 @@
 classdef rabbit_multiview_projection
-    %% Multi-view angle-weighted projection of OM views onto a mesh
+    %% WEIFR: multi-view angle-weighted projection of OM views onto a mesh
     % Collin Snitchler
     % 01.12.2026
     % Projects per-view optical mapping maps (activation, conduction
     % velocity speed, OM frames) onto a reconstruction mesh with the COLMAP
     % cameras at each view's native resolution. rabbit_rhythm_reproject.run
-    % calls it with Method 'multiview'; it does not use the vendored RHYTHM
-    % files.
+    % calls it with Method 'weifr' ('multiview' is kept as another name); it
+    % does not use the vendored RHYTHM files. WEIFR: WEIghted reprojection
+    % of optical mapping data from Uniklinik FReiburg.
     %
     % Method lineage: the view assignment of RHYTHM (Gloschat C et al. Sci
     % Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J Physiol
@@ -57,7 +58,9 @@ classdef rabbit_multiview_projection
     % views disagreeing by more than DisagreeMs), 5 unassigned.
 
     properties (Constant)
-        METHOD_NAME = 'multi-view angle-weighted projection';
+        METHOD_NAME = 'weifr';           % the method's name in records
+        DISPLAY_NAME = 'WEIFR';          % its name in the app and the manifest
+        DESCRIPTION = 'multi-view angle-weighted projection';
         ANGLE_CAP_DEG = 85;          % views past this angle give no value
         DEPTH_TOLERANCE = 0.005;     % depth test, fraction of the face's camera depth
         DISAGREE_MS = 5;             % views further apart than this: low confidence
@@ -91,6 +94,9 @@ classdef rabbit_multiview_projection
             npix = zeros(1, nv);
             vis_depth = false(nF, nv);
             front_all = false(nF, nv);
+            in_view = false(nF, nv);
+            mask_frac = zeros(nF, nv);
+            centre_on = false(nF, nv);
             for v = 1:nv
                 [nr, nc] = size(views{v});
                 npix(v) = nr * nc;
@@ -105,6 +111,7 @@ classdef rabbit_multiview_projection
                 front = cth > 0 & zc > 0;
                 front_all(:, v) = front;
                 inside = uc >= 0.5 & uc <= nc + 0.5 & vc >= 0.5 & vc <= nr + 0.5;
+                in_view(:, v) = inside;
                 % Depth test against the farthest of the four pixel
                 % centres around the centroid (a face beside an occluder's
                 % outline keeps its own surface's pixel)
@@ -134,7 +141,17 @@ classdef rabbit_multiview_projection
                 on_mask = Sv * double(valid(:));
                 frac = zeros(nF, 1);
                 frac(in_frame > 0) = on_mask(in_frame > 0) ./ in_frame(in_frame > 0);
-                cand(:, v) = vis & frac >= o.MinMaskFraction;
+                mask_frac(:, v) = frac;
+                % The face's projected centroid on a data pixel
+                ci = false(nF, 1);
+                ci(inside) = valid(sub2ind([nr nc], min(nr, max(1, round(vc(inside)))), ...
+                    min(nc, max(1, round(uc(inside))))));
+                centre_on(:, v) = ci;
+                if strcmp(o.MaskRule, 'centroid')
+                    cand(:, v) = vis & ci;
+                else
+                    cand(:, v) = vis & frac >= o.MinMaskFraction;
+                end
                 % Rows: area-weighted mean over the data pixels
                 Sw = Sv * spdiags(pw(:), 0, npix(v), npix(v));
                 den = full(sum(Sw, 2));
@@ -148,34 +165,56 @@ classdef rabbit_multiview_projection
 
             % ---- blend weights ----
             ok_edge = ledge >= o.MinEdgeEdge;
-            cosw = cosd(theta);
             within = cand & ok_edge & theta <= o.AngleCap;
             past = cand & ok_edge & theta > o.AngleCap;
             capped_only = ~any(within, 2) & any(past, 2);
             use = within;
             use(capped_only, :) = past(capped_only, :);
+
+            op = struct();
+            op.S = S;
+            op.npix = npix;
+            op.offsets = [0 cumsum(npix)];
+            op.sizes = cellfun(@size, views, 'UniformOutput', false);
+            op.theta = theta;
+            op.ledge = ledge;
+            op.candidate = cand;
+            op.depth_visible = vis_depth;
+            op.front = front_all;
+            op.in_view = in_view;
+            op.mask_fraction = mask_frac;
+            op.centroid_on_mask = centre_on;
+            op.capped_only = capped_only;
+            op.dropped_view = zeros(nF, 1);
+            op.n_dropped = zeros(nF, 1);
+            op.one_low_left = false(nF, 1);
+            op.params = o;
+            op = rabbit_multiview_projection.blend(op, use);
+            op.timing = struct('build_s', toc(t0), 'geometry_s', t_geom);
+        end
+
+        function op = blend(op, use)
+            %% Weights, the one matrix, and each face's base class from the views it uses
+            o = op.params;
+            nF = size(use, 1);
+            nv = size(use, 2);
             b = zeros(nF, nv);
-            b(use) = cosw(use) .* ledge(use);
+            cosw = cosd(op.theta);
+            b(use) = cosw(use) .* op.ledge(use);
             sb = sum(b, 2);
             assigned = sb > 0;
             b(assigned, :) = b(assigned, :) ./ sb(assigned);
             b(~assigned, :) = 0;
-
-            % ---- the one matrix ----
             parts = cell(1, nv);
             for v = 1:nv
-                parts{v} = spdiags(b(:, v), 0, nF, nF) * S{v};
+                parts{v} = spdiags(b(:, v), 0, nF, nF) * op.S{v};
             end
-            M = [parts{:}];
-
-            % ---- per-face record ----
             [share, dom] = max(b, [], 2);
-            max_edge = max(ledge .* use, [], 2);
+            max_edge = max(op.ledge .* use, [], 2);
             base = zeros(nF, 1);
             base(assigned & share >= o.DirectShare) = 1;
             base(assigned & share < o.DirectShare) = 2;
             base(assigned & max_edge < o.MinEdgeDirect) = 3;
-            low = assigned & (max_edge < o.MinEdgeDefault | capped_only);
             viewi = zeros(nF, nv + 1);
             viewi(:, 1:nv) = double(b > 0);
             last = zeros(nF, 1);
@@ -183,28 +222,64 @@ classdef rabbit_multiview_projection
             last(base == 2) = nv + 1;
             last(base == 3) = nv + 2;
             viewi(:, end) = last;
-
-            op = struct();
-            op.M = M;
-            op.S = S;
-            op.npix = npix;
-            op.offsets = [0 cumsum(npix)];
-            op.sizes = cellfun(@size, views, 'UniformOutput', false);
+            op.M = [parts{:}];
             op.weights = b;
-            op.theta = theta;
-            op.ledge = ledge;
-            op.candidate = cand;
-            op.depth_visible = vis_depth;
-            op.front = front_all;
             op.used = use;
             op.assigned = assigned;
-            op.capped_only = capped_only;
             op.low_edge = assigned & max_edge < o.MinEdgeDefault;
             op.base_class = base;
-            op.low = low;
+            op.low = assigned & (op.low_edge | op.capped_only | op.one_low_left);
             op.viewi = viewi;
-            op.params = o;
-            op.timing = struct('build_s', toc(t0), 'geometry_s', t_geom);
+        end
+
+        function op = leave_one_out(op, views)
+            %% Drop a view that disagrees with the others' weighted consensus by more than DisagreeMs
+            % Per face, each used view's own value (per_view) is compared
+            % with the weighted mean of the other used views; the view
+            % furthest from its consensus (ties: the lower weight) is
+            % dropped when that distance is above DisagreeMs, and the
+            % weights are renormalised. Repeated while more than one view
+            % remains. dropped_view: the first view dropped (0 = none);
+            % n_dropped: how many. A face left with one view whose weight
+            % was below half before the drops is low confidence
+            % (one_low_left); a face whose remaining views still disagree is
+            % low confidence through its spread.
+            lim = op.params.DisagreeMs;
+            A = rabbit_multiview_projection.per_view(op, views);
+            use = op.used;
+            w0 = op.weights;
+            nv = size(use, 2);
+            cosw = cosd(op.theta);
+            for pass = 1:nv - 1 %#ok<FXUP>
+                b = zeros(size(use));
+                b(use) = cosw(use) .* op.ledge(use);
+                ok = use & isfinite(A);
+                n = sum(ok, 2);
+                vals = A;
+                vals(~ok) = 0;
+                dev = -inf(size(use));
+                for k = 1:nv
+                    wo = b .* ok;
+                    wo(:, k) = 0;
+                    so = sum(wo, 2);
+                    cons = sum(wo .* vals, 2) ./ so;
+                    dk = abs(A(:, k) - cons);
+                    dk(~ok(:, k) | ~(so > 0)) = -Inf;
+                    dev(:, k) = dk;
+                end
+                % Ties go to the lower weight: a tiny tilt of the distance
+                [dmax, kmax] = max(dev - 1e-9 * b, [], 2);
+                drop = n >= 2 & dmax > lim;
+                if ~any(drop), break; end
+                f = find(drop);
+                use(sub2ind(size(use), f, kmax(f))) = false;
+                first = f(op.dropped_view(f) == 0);
+                op.dropped_view(first) = kmax(first);
+                op.n_dropped(f) = op.n_dropped(f) + 1;
+            end
+            left_one = op.n_dropped > 0 & sum(use, 2) == 1;
+            op.one_low_left = left_one & sum(w0 .* use, 2) < 0.5;
+            op = rabbit_multiview_projection.blend(op, use);
         end
 
         function x = stack(op, views)
@@ -523,11 +598,17 @@ classdef rabbit_multiview_projection
                 'EdgeFilterFraction', rabbit_multiview_projection.EDGE_FILTER_FRACTION, ...
                 'MinMaskFraction', rabbit_multiview_projection.MIN_MASK_FRACTION, ...
                 'MinEdgeEdge', 0.55, 'MinEdgeDefault', 0.55, 'MinEdgeDirect', 0.9, ...
-                'PixelWeights', {{}}, 'SnrWeight', false);
+                'PixelWeights', {{}}, 'SnrWeight', false, 'MaskRule', 'fraction', ...
+                'LeaveOneOut', false);
             if nargin < 1 || ~isstruct(opts), return; end
             for f = fieldnames(opts)'
                 if isfield(o, f{1}) && ~isempty(opts.(f{1})), o.(f{1}) = opts.(f{1}); end
             end
+            o.MaskRule = lower(char(o.MaskRule));
+            if ~any(strcmp(o.MaskRule, {'fraction', 'centroid'}))
+                error('analyse_om:Reprojection:BadMaskRule', 'MaskRule must be ''fraction'' or ''centroid''.');
+            end
+            o.LeaveOneOut = logical(o.LeaveOneOut);
         end
 
         function rec = record(op, cls, spread, quantity)
@@ -536,6 +617,8 @@ classdef rabbit_multiview_projection
             nv = size(op.weights, 2);
             rec = struct();
             rec.name = rabbit_multiview_projection.METHOD_NAME;
+            rec.display_name = rabbit_multiview_projection.DISPLAY_NAME;
+            rec.description = rabbit_multiview_projection.DESCRIPTION;
             rec.parameters = struct('angle_cap_deg', o.AngleCap, ...
                 'depth_tolerance', o.DepthTolerance, ...
                 'depth_tolerance_basis', 'fraction of the face''s depth from the camera', ...
@@ -543,6 +626,7 @@ classdef rabbit_multiview_projection
                 'edge_filter_fraction', o.EdgeFilterFraction, ...
                 'min_mask_fraction', o.MinMaskFraction, 'min_edge_edge', o.MinEdgeEdge, ...
                 'min_edge_direct', o.MinEdgeDirect, 'snr_weight', logical(o.SnrWeight), ...
+                'mask_rule', o.MaskRule, 'leave_one_out', o.LeaveOneOut, ...
                 'sampling', 'supersampled sub-triangle centroids, at most half a pixel apart, nearest pixel', ...
                 'visibility', 'front-facing, z-buffer depth test at native resolution, inside the tissue mask', ...
                 'weights', 'cos(theta) x edge weight, normalised over the contributing views');
@@ -563,6 +647,12 @@ classdef rabbit_multiview_projection
                 end
             end
             rec.class_counts = arrayfun(@(k) nnz(cls == k), 1:5);
+            % Views left out of a face by LeaveOneOut (0 = none), and how
+            % often per view (dropped_view is not written to the manifest)
+            rec.dropped_view = op.dropped_view;
+            rec.n_dropped_per_view = arrayfun(@(k) nnz(op.dropped_view == k), 1:nv);
+            rec.n_drops = sum(op.n_dropped);
+            rec.n_one_low_view_left = nnz(op.one_low_left);
             rec.matrix = struct('rows', size(op.M, 1), 'columns', size(op.M, 2), 'nonzeros', nnz(op.M), ...
                 'pixels_per_view', op.npix);
             rec.n_views = nv;
