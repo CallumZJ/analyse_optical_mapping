@@ -49,7 +49,7 @@ if isempty(filt)
     fprintf(fid, 'filter variant: none (this code records no outlier filter setting)\n');
 else
     parts = cellfun(@(n) sprintf('%s = %s', n, value_text(prm.(n))), filt, 'UniformOutput', false);
-    fprintf(fid, 'filter variant: %s\n', strjoin(parts, ', '));
+    fprintf(fid, 'filter variant: %s(%s)\n', variant_label(prm), strjoin(parts, ', '));
 end
 for k = 1:numel(names)
     fprintf(fid, 'weifr.%s = %s\n', names{k}, value_text(prm.(names{k})));
@@ -67,6 +67,18 @@ end
 
 function s = yes_no(tf)
 if tf, s = 'yes (the baseline does not match the commit alone)'; else, s = 'none'; end
+end
+
+
+function s = variant_label(prm)
+% "late-only 30 ", "symmetric 30 " or "off " from the recorded settings; '' when unclear
+s = '';
+if isfield(prm, 'outlier_filter') && ~logical(prm.outlier_filter)
+    s = 'off ';
+elseif isfield(prm, 'outlier_side') && isfield(prm, 'outlier_ms')
+    if strcmp(char(prm.outlier_side), 'late'), side = 'late-only'; else, side = 'symmetric'; end
+    s = sprintf('%s %g ', side, double(prm.outlier_ms));
+end
 end
 
 
