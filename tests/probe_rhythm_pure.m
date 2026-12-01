@@ -225,14 +225,44 @@ cov_a = mean(r_a.mask(sd.inner));
 cov_b = mean(r_b.mask(sd.inner));
 % WEIFR (the default) is judged on its own: the inner faces assigned and
 % the ramp recovered. Its assigned set differs from the reimplementation's
-% by design (depth test, angle cap, leave-one-out), so the overlap is
-% reported, not required; where both assign, the values must agree.
+% by design, so the overlap is reported, not required; where both assign,
+% the values must agree. Face by face: a face only the reimplementation
+% fills must face no camera within the angle cap (the angle between its
+% normal and the ray to each camera centre, from the geometry) or be below
+% the edge threshold in every view that it faces within the cap; no face
+% may be filled by WEIFR only.
+cap = rabbit_multiview_projection.ANGLE_CAP_DEG;
+nF_d = size(sd.faces, 1);
+theta_g = zeros(nF_d, 4);
+for k = 1:4
+    ray = sd.centres(k, :) - sd.centroid;
+    theta_g(:, k) = acosd(max(-1, min(1, sum(sd.normal .* ray, 2) ./ vecnorm(ray, 2, 2))));
+end
+faces_none = all(theta_g > cap, 2);
+ledge_a = r_a.weifr_operator.ledge;
+ledge_a(theta_g > cap) = -Inf;                       % views past the cap do not count here
+below_edge = max(ledge_a, [], 2) < r_a.min_edge_edge;
+only_b = r_b.mask & ~r_a.mask;
+only_a = r_a.mask & ~r_b.mask;
+explained = only_b & (faces_none | below_edge);
+unexplained = find(only_b & ~explained);
+err_ob = abs(r_b.dataProj(only_b & ~isnan(sd.expected)) - sd.expected(only_b & ~isnan(sd.expected)));
+if isempty(err_ob), err_ob = NaN; end
+bad_txt = '';
+for f = unexplained(1:min(5, numel(unexplained)))'
+    bad_txt = sprintf('%s; face %d theta %s edge %s', bad_txt, f, mat2str(theta_g(f, :), 3), ...
+        mat2str(r_a.weifr_operator.ledge(f, :), 3));
+end
 record('P12 default method (WEIFR) recovers the ramp on a dense mesh at 100x100, as the reimplementation does', ...
-    strcmp(r_a.method, 'weifr') && cov_a >= 0.95 && mad < 0.05 && err_a < 0.05 && err_b < 0.05, ...
+    strcmp(r_a.method, 'weifr') && cov_a >= 0.95 && mad < 0.05 && err_a < 0.05 && err_b < 0.05 && ...
+    isempty(unexplained) && ~any(only_a), ...
     sprintf(['faces %d (inner %d), assigned default %d reimpl %d, inner assigned default %.3f reimpl %.3f, ' ...
-    'assigned overlap %.3f, same view %.3f, median |diff| %.4f, median error default %.4f reimpl %.4f, ' ...
-    '%.1f s vs %.1f s'], size(sd.faces, 1), nnz(sd.inner), nnz(r_a.mask), nnz(r_b.mask), cov_a, cov_b, ...
-    overlap, same_view, mad, err_a, err_b, t_a, t_b));
+    'assigned overlap %.3f, same view %.3f, median |diff| %.4f, median error default %.4f reimpl %.4f | ' ...
+    'only reimpl %d: facing no camera within %g deg %d, below the edge threshold in every view %d, neither %d ' ...
+    '(reimpl median error on those with a ramp %.2f ms) | only WEIFR %d | %.1f s vs %.1f s%s'], nF_d, ...
+    nnz(sd.inner), nnz(r_a.mask), nnz(r_b.mask), cov_a, cov_b, overlap, same_view, mad, err_a, err_b, ...
+    nnz(only_b), cap, nnz(only_b & faces_none), nnz(only_b & ~faces_none & below_edge), numel(unexplained), ...
+    median(err_ob), nnz(only_a), t_a, t_b, bad_txt));
 
 % P20 on the dense 100x100 scene: view 1
 % flipped left-right, its OM tile 3 columns right of the camera's tile
@@ -339,8 +369,13 @@ for k = 1:4
     % pixel j is centred at COLMAP j - 0.5
     expected(facing) = 100 * k + 0.2 * (X + 0.5) + 0.1 * (Y + 0.5);
 end
-% Inner faces: at least two rows of faces away from a box edge (the cone
-% edge weight is intentionally soft at the silhouette).
+% Inner faces, from the geometry alone: on a side that faces one camera
+% (normal within acos(0.99), about 8 deg, of the direction to it, so well
+% inside WEIFR's angle cap), and at least two rows of faces away from a box
+% edge (the cone edge weight is intentionally soft at the silhouette). The
+% box is convex, so a side facing a camera is not occluded, and every view
+% is data (the ramp) over its whole frame, so the faces are inside the
+% tissue outline.
 in_plane = abs(centroid) .* (1 - abs(round(normal)));
 sc.inner = expected_view > 0 & max(in_plane, [], 2) < half - 2 * (2 * half / n_side);
 sc.views = views;
@@ -348,6 +383,8 @@ sc.names = names;
 sc.pts = pts;
 sc.faces = faces;
 sc.normal = normal;
+sc.centroid = centroid;
+sc.centres = centres;   % camera centres, ROI rows 1-4
 sc.expected_view = expected_view;
 sc.expected = expected;
 end
