@@ -8,7 +8,8 @@ function make_weifr_edge_baseline(out_folder)
 % folder is copied to out_folder. Set OM_EDGE_BASELINE_WEIFR to out_folder
 % for the probes afterwards. A folder that already holds files is refused,
 % so a baseline is never overwritten; provenance.txt records the commit
-% and the date it was made from. Make it from the code whose output is to
+% (the tip hash), the date, the run, and WEIFR's settings with the outlier
+% filter variant (OutlierFilter, OutlierMs, OutlierSide) when present. Make it from the code whose output is to
 % be the reference, after the method's settings are decided.
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder, and
 % OM_REDO_DS, OM_REDO_STEM and OM_REDO_RUN as probe_edge_threshold.
@@ -37,6 +38,22 @@ fprintf(fid, 'working tree changes: %s\n', yes_no(~isempty(strtrim(dirty))));
 fprintf(fid, 'made %s\n', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm')));
 fprintf(fid, 'run %s / %s / %s, edge weight 0.55, Map and video\n', getenv('OM_REDO_DS'), ...
     getenv('OM_REDO_STEM'), getenv('OM_REDO_RUN'));
+% WEIFR's settings as the projection recorded them, and the outlier filter
+% variant (OutlierFilter, OutlierMs, OutlierSide) when the code has one
+mj = jsondecode(fileread(fullfile(out_folder, 'reprojection_manifest.json')));
+prm = struct();
+if isfield(mj, 'weifr') && isfield(mj.weifr, 'parameters'), prm = mj.weifr.parameters; end
+names = fieldnames(prm);
+filt = names(contains(lower(names), 'outlier'));
+if isempty(filt)
+    fprintf(fid, 'filter variant: none (this code records no outlier filter setting)\n');
+else
+    parts = cellfun(@(n) sprintf('%s = %s', n, value_text(prm.(n))), filt, 'UniformOutput', false);
+    fprintf(fid, 'filter variant: %s\n', strjoin(parts, ', '));
+end
+for k = 1:numel(names)
+    fprintf(fid, 'weifr.%s = %s\n', names{k}, value_text(prm.(names{k})));
+end
 fclose(fid);
 fprintf('WEIFR baseline written to %s\n', out_folder);
 end
@@ -50,4 +67,15 @@ end
 
 function s = yes_no(tf)
 if tf, s = 'yes (the baseline does not match the commit alone)'; else, s = 'none'; end
+end
+
+
+function s = value_text(v)
+if ischar(v) || isstring(v)
+    s = char(v);
+elseif islogical(v) || isnumeric(v)
+    s = mat2str(v);
+else
+    s = jsonencode(v);
+end
 end

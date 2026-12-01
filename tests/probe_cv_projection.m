@@ -7,13 +7,14 @@ function probe_cv_projection
 % step now projects its speed as it does the activation map; without one,
 % nothing changes. Driven through the app's Reproject run button, headless,
 % on a copy of a completed run.
-%   C1  no CV map: a WEIFR projection (method 'weifr') whose activation
-%       outputs are byte for byte those of the WEIFR baseline
-%       (OM_EDGE_BASELINE_WEIFR, as probe_edge_threshold E1), no CV file is
-%       written, the run manifest says why, and the viewer's CV panel says
-%       what to do; without that variable the baseline comparison is
-%       skipped and says so, the rest is checked. The
+%   C1  no CV map: a WEIFR projection (method 'weifr') with its video, no
+%       CV file is written, the run manifest says why, and the viewer's CV
+%       panel says what to do. The
 %       projection is kept as the reference for C2 and C6
+%   C1b no CV map: the activation outputs are byte for byte those of the
+%       WEIFR baseline (OM_EDGE_BASELINE_WEIFR, as probe_edge_threshold
+%       E1b); not run, and said so, without that variable; with it, a
+%       folder without the baseline's files fails
 %   C2  with a CV map: cv_projected.cdf/.ply and cv_reprojection_manifest.
 %       json are written, the activation outputs are byte for byte those of
 %       C1 (the CV map changes nothing in them), both manifests record the
@@ -92,25 +93,26 @@ m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
 cv_rec = m.result.reprojection.cv;
 extra = tab.viewer_extra_panels(run_id, tab_panels(tab, run_id));
 pcv = extra(strcmp({extra.role_id}, 'cv'));
-% The byte-for-byte comparison with the WEIFR baseline only when it is set;
-% the rest of C1 always
-base_set = ~isempty(weifr_base) && isfolder(weifr_base);
-same = struct('cdf', true, 'ply', true, 'video', true);
-base_txt = 'baseline SKIPPED (OM_EDGE_BASELINE_WEIFR not set)';
-if base_set
-    same = cmp_outputs(out_dir, weifr_base);
-    base_txt = sprintf('baseline cdf %d ply %d video %d', same.cdf, same.ply, same.video);
-else
-    fprintf(['SKIP C1 baseline comparison: set OM_EDGE_BASELINE_WEIFR to the WEIFR baseline folder ' ...
-        '(tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
-end
-results = add(results, ['C1 no CV map: WEIFR, activation byte for byte as the WEIFR baseline, no CV file, ' ...
-    'the panel says what to do'], ...
-    weifr1 && same.cdf && same.ply && same.video && ~isfile(fullfile(out_dir, 'cv_projected.ply')) && ...
+results = add(results, 'C1 no CV map: a WEIFR projection with its video, no CV file, the panel says what to do', ...
+    weifr1 && ~isfile(fullfile(out_dir, 'cv_projected.ply')) && ...
     contains(cv_rec.status, 'no conduction velocity map') && strcmp(pcv.render_status, 'NOT_YET_PRODUCED') && ...
     contains(pcv.render_detail, 'Conduction Velocity tab'), ...
-    sprintf('method %s video %d | %s | %s | %s: %s', mj1.method, weifr1, base_txt, cv_rec.status, ...
+    sprintf('method %s video %d | %s | %s: %s', mj1.method, weifr1, cv_rec.status, ...
     pcv.render_status, pcv.render_detail));
+% C1b, the activation outputs byte for byte as the WEIFR baseline: not run
+% (and said so) when OM_EDGE_BASELINE_WEIFR is not set; once it is set it
+% always runs, and a folder without the baseline's files fails it
+if isempty(weifr_base)
+    fprintf(['NOT RUN C1b: OM_EDGE_BASELINE_WEIFR is not set (the WEIFR baseline folder; ' ...
+        'tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
+else
+    [have, missing] = baseline_files(weifr_base);
+    same = struct('cdf', false, 'ply', false, 'video', false);
+    if have, same = cmp_outputs(out_dir, weifr_base); end
+    results = add(results, 'C1b no CV map: activation .cdf, .ply and video as the WEIFR baseline', ...
+        have && same.cdf && same.ply && same.video, ...
+        sprintf('%s | missing %s | cdf %d ply %d video %d', weifr_base, missing, same.cdf, same.ply, same.video));
+end
 
 %% C2
 rng(11, 'twister');
@@ -302,3 +304,13 @@ end
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);
 end
+
+function [ok, missing] = baseline_files(d)
+% The baseline folder holds the three files E1b/C1b compare with
+need = {'activation_projected.cdf', 'activation_projected.ply', 'om_video_projected.mat'};
+there = cellfun(@(f) isfile(fullfile(d, f)), need);
+ok = all(there);
+missing = strjoin(need(~there), ', ');
+if isempty(missing), missing = 'none'; end
+end
+

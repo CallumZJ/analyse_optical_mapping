@@ -7,11 +7,12 @@ function probe_edge_threshold
 % weight 0.55, dataProjection02 minedgeEDGE) keeps most of it out. Step 4
 % now has "Edge faces: minimum edge weight" (default 0.55). Driven through
 % the app's Reproject run button, headless, on a copy of a completed run.
-%   E1  0.55: a WEIFR projection (method 'weifr'); its .cdf (but for its
-%       date line) and .ply are byte for byte, and its video values the same
-%       as, those of the WEIFR baseline (OM_EDGE_BASELINE_WEIFR); without
-%       that variable the comparison is skipped and says so, the rest is
-%       checked. The projection is kept as the reference for E5
+%   E1  0.55: a WEIFR projection (method 'weifr') with its video and face
+%       values, kept as the reference for E5
+%   E1b 0.55: its .cdf (but for its date line) and .ply are byte for byte,
+%       and its video values the same as, those of the WEIFR baseline
+%       (OM_EDGE_BASELINE_WEIFR); not run, and said so, without that
+%       variable; with it, a folder without the baseline's files fails
 %   E2  0.30: more faces are assigned and none of the 0.55 faces is lost
 %   E3  0.30: the run manifest and reprojection_manifest.json record the
 %       deviation (old 0.55, new 0.30, why) and the step warns
@@ -97,20 +98,23 @@ mkdir(e1_dir);
 e1_cleanup = onCleanup(@() rmdir(e1_dir, 's'));
 copyfile(fullfile(out_dir, '*'), e1_dir);
 has_video = isfile(fullfile(out_dir, 'om_video_projected.mat'));
-% The byte-for-byte comparison with the WEIFR baseline only when it is set;
-% the rest of E1 always
-same = struct('cdf', true, 'ply', true, 'video', true);
-base_txt = 'baseline SKIPPED (OM_EDGE_BASELINE_WEIFR not set)';
-if ~isempty(base_dir) && isfolder(base_dir)
-    same = cmp_outputs(out_dir, base_dir);
-    base_txt = sprintf('baseline cdf %d ply %d video %d', same.cdf, same.ply, same.video);
+results = add(results, 'E1 0.55: a WEIFR projection with its video', ...
+    strcmp(mj55.method, 'weifr') && has_video && nnz(proj55) > 0, ...
+    sprintf('method %s, video %d, %d faces with a value', mj55.method, has_video, nnz(proj55)));
+% E1b, the byte-for-byte comparison with the WEIFR baseline: not run (and
+% said so) when OM_EDGE_BASELINE_WEIFR is not set; once it is set it always
+% runs, and a folder without the baseline's files fails it
+if isempty(base_dir)
+    fprintf(['NOT RUN E1b: OM_EDGE_BASELINE_WEIFR is not set (the WEIFR baseline folder; ' ...
+        'tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
 else
-    fprintf(['SKIP E1 baseline comparison: set OM_EDGE_BASELINE_WEIFR to the WEIFR baseline folder ' ...
-        '(tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
+    [have, missing] = baseline_files(base_dir);
+    same = struct('cdf', false, 'ply', false, 'video', false);
+    if have, same = cmp_outputs(out_dir, base_dir); end
+    results = add(results, 'E1b 0.55: .cdf and .ply byte for byte as the WEIFR baseline, same video values', ...
+        have && same.cdf && same.ply && same.video, ...
+        sprintf('%s | missing %s | cdf %d ply %d video %d', base_dir, missing, same.cdf, same.ply, same.video));
 end
-results = add(results, 'E1 0.55: WEIFR with its video, .cdf and .ply byte for byte as the WEIFR baseline, same video values', ...
-    strcmp(mj55.method, 'weifr') && has_video && nnz(proj55) > 0 && same.cdf && same.ply && same.video, ...
-    sprintf('method %s, video %d, %d faces with a value | %s', mj55.method, has_video, nnz(proj55), base_txt));
 
 %% E2
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
@@ -240,3 +244,13 @@ end
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);
 end
+
+function [ok, missing] = baseline_files(d)
+% The baseline folder holds the three files E1b/C1b compare with
+need = {'activation_projected.cdf', 'activation_projected.ply', 'om_video_projected.mat'};
+there = cellfun(@(f) isfile(fullfile(d, f)), need);
+ok = all(there);
+missing = strjoin(need(~there), ', ');
+if isempty(missing), missing = 'none'; end
+end
+
