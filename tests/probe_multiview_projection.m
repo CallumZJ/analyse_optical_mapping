@@ -13,8 +13,11 @@ function probe_multiview_projection
 %         weights cos(theta) x edge weight, the angle cap, faces seen only
 %         past the cap; and on the sphere the edge threshold (L5)
 %   D1    views that disagree by more than DisagreeMs are low confidence
-%   D2    LeaveOneOut: of four views one is 30 ms off; it is dropped, the
-%         face takes the other three's value and is not low confidence
+%   D2    LeaveOneOut (default): of four views one is 30 ms off; it is
+%         dropped, the face takes the other three's value and is not low
+%         confidence
+%   V2    the OM video uses the map's final weights (the dropped view at
+%         zero) and does not choose views per frame
 %   M1    MaskRule 'centroid': a face counts where its centroid is on data
 %   O1-O3 occlusion: a small sphere in front of the large one hides a patch
 %         from a view; the hidden faces get nothing from that view, the rest
@@ -67,8 +70,8 @@ record('S3 record: method name and settings, per-face weights, angles and spread
     strcmp(mj.method, 'weifr') && strcmp(mj.method_name, 'WEIFR') && ...
     strcmp(mj.weifr.description, 'multi-view angle-weighted projection') && ...
     mj.weifr.parameters.angle_cap_deg == 85 && mj.weifr.parameters.depth_tolerance == 0.005 && ...
-    mj.weifr.parameters.disagree_ms == 5 && ~mj.weifr.parameters.snr_weight && ...
-    strcmp(mj.weifr.parameters.mask_rule, 'fraction') && ~mj.weifr.parameters.leave_one_out && ...
+    mj.weifr.parameters.disagree_ms == 15 && ~mj.weifr.parameters.snr_weight && ...
+    strcmp(mj.weifr.parameters.mask_rule, 'fraction') && mj.weifr.parameters.leave_one_out && ...
     ~isfield(mj.weifr, 'dropped_view') && all(conf.dropped_view == 0) && ...
     all(abs(wsum - 1) < 1e-5) && isequal(size(conf.theta_deg), [numel(a) 4]) && ...
     numel(conf.spread) == numel(a) && isequal(conf.face_class(:), r.face_class(:)) && ...
@@ -140,9 +143,9 @@ dis_views = pc.views;
 dis_views{2} = dis_views{2} + 10;
 dis_canvas = assemble_canvas(dis_views, pc.bounds);
 rd = rabbit_rhythm_reproject.run(dis_canvas, pc.json_path, 'ColmapDir', pc.colmap_dir, ...
-    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview');
+    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'LeaveOneOut', false, 'DisagreeMs', 5);
 rd20 = rabbit_rhythm_reproject.run(dis_canvas, pc.json_path, 'ColmapDir', pc.colmap_dir, ...
-    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'DisagreeMs', 20);
+    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'LeaveOneOut', false, 'DisagreeMs', 20);
 both = rd.multiview_operator.weights(:, 2) > 0 & sum(rd.multiview_operator.weights > 0, 2) >= 2;
 sp = rd.multiview.spread_ms;
 record('D1 views 10 ms apart: spread recorded, class 4 at 5 ms, not at 20 ms', ...
@@ -163,9 +166,13 @@ q_views = qc.views;
 q_views{4} = q_views{4} + 30;
 q_canvas = assemble_canvas(q_views, qc.bounds);
 rq = rabbit_rhythm_reproject.run(q_canvas, qc.json_path, 'ColmapDir', qc.colmap_dir, ...
-    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'multiview');
+    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'LeaveOneOut', false);
+% Frames: 1 the map, 2 view 1 off by 30 ms instead of view 4, 3 twice the map
+f_views = qc.views;
+f_views{1} = f_views{1} + 30;
+q_frames = cat(3, q_canvas, assemble_canvas(f_views, qc.bounds), 2 * q_canvas);
 rl = rabbit_rhythm_reproject.run(q_canvas, qc.json_path, 'ColmapDir', qc.colmap_dir, ...
-    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'LeaveOneOut', true, ...
+    'MeshFile', qc.mesh_path, 'UnitScale', 1, 'Method', 'weifr', 'Frames', q_frames, 'Fps', 10, ...
     'OutDir', fullfile(root, 'out_l'));
 four = all(rq.view_weights > 0, 2);
 three = rl.view_weights(:, 1:3);
@@ -178,6 +185,30 @@ record('D2 LeaveOneOut drops the 30 ms view: three-view value, view 4 recorded, 
     rl.multiview.n_dropped_per_view(4) >= nnz(four), ...
     sprintf('%d four-view faces, max |err| %.4f ms, drops per view %s', nnz(four), max(errl), ...
     mat2str(rl.multiview.n_dropped_per_view)));
+
+opl = rl.weifr_operator;
+dev_v = 0;
+for t = 1:3
+    fv = cell(1, 4);
+    switch t
+        case 1, fv = q_views;
+        case 2, fv = f_views;
+        case 3, fv = cellfun(@(x) 2 * x, q_views, 'UniformOutput', false);
+    end
+    ref = opl.M * rabbit_multiview_projection.stack(opl, fv);
+    dev_v = max(dev_v, max(abs(rl.series(rl.mask, t) - ref(rl.mask))));
+end
+% Frame 2: with the activation's weights view 1 still counts, so its 30 ms
+% shows where view 1 has weight; a frame that chose its own views would
+% have dropped view 1 there and kept the true value
+w1 = rl.view_weights(:, 1);
+sh = four & w1 > 0.05;
+exp2 = truth_p + 30 * w1;
+record('V2 LeaveOneOut is decided on the map: every frame uses its final weights, view 4 at zero', ...
+    dev_v < 1e-9 && all(rl.view_weights(four, 4) == 0) && nnz(sh) > 10 && ...
+    max(abs(rl.series(sh, 2) - exp2(sh))) < 0.05 && max(abs(rl.series(rl.mask, 3) - 2 * rl.dataProj(rl.mask))) < 1e-9, ...
+    sprintf('max |series - M x frame| %.2g; %d faces with view 1, max |frame 2 - (truth + 30 w1)| %.4f ms', ...
+    dev_v, nnz(sh), max(abs(rl.series(sh, 2) - exp2(sh)))));
 
 %% MaskRule 'centroid'
 rm = rabbit_rhythm_reproject.run(sc.canvas, sc.json_path, 'ColmapDir', sc.colmap_dir, ...

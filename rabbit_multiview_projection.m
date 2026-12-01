@@ -44,7 +44,11 @@ classdef rabbit_multiview_projection
     % is at least the edge threshold (MinEdgeEdge); its weight is
     % cos(theta) times the edge weight, normalised over the contributing
     % views. A face seen only past the angle cap is filled from those views
-    % in the same way and is low confidence. Optionally each pixel is
+    % in the same way and is low confidence. Leave-one-out (on by
+    % default): a view further than DisagreeMs (15 ms) from the weighted
+    % consensus of the face's other views is dropped and the weights
+    % renormalised; this is decided on the activation map, and the CV maps
+    % and the OM video use the same final weights. Optionally each pixel is
     % weighted by its SNR (upstroke amplitude over baseline noise of the OM
     % frames).
     % All of this is one sparse face x pixel matrix M (pixels of the four
@@ -54,8 +58,9 @@ classdef rabbit_multiview_projection
     % Classes (rabbit_rhythm_reproject.CLASS_NAMES): 1 DIRECT (one view
     % has at least DIRECT_SHARE of the weight), 2 OVERLAP, 3 EDGE (no
     % contributing view has an edge weight of at least 0.9), 4 low
-    % confidence (edge weight below 0.55, seen only past the angle cap, or
-    % views disagreeing by more than DisagreeMs), 5 unassigned.
+    % confidence (edge weight below 0.55, seen only past the angle cap,
+    % one view of less than half the weight left after leave-one-out, or
+    % views still disagreeing by more than DisagreeMs), 5 unassigned.
 
     properties (Constant)
         METHOD_NAME = 'weifr';           % the method's name in records
@@ -63,7 +68,8 @@ classdef rabbit_multiview_projection
         DESCRIPTION = 'multi-view angle-weighted projection';
         ANGLE_CAP_DEG = 85;          % views past this angle give no value
         DEPTH_TOLERANCE = 0.005;     % depth test, fraction of the face's camera depth
-        DISAGREE_MS = 5;             % views further apart than this: low confidence
+        DISAGREE_MS = 15;            % views further apart than this: dropped or low confidence
+        LEAVE_ONE_OUT = true;        % drop a view that disagrees with the others
         DIRECT_SHARE = 0.9;          % one view with this share of the weight: DIRECT
         EDGE_FILTER_FRACTION = 0.16; % cone width over the view's larger side
         MIN_MASK_FRACTION = 0.5;     % share of a face's samples on data pixels
@@ -250,7 +256,7 @@ classdef rabbit_multiview_projection
             w0 = op.weights;
             nv = size(use, 2);
             cosw = cosd(op.theta);
-            for pass = 1:nv - 1 %#ok<FXUP>
+            for pass = 1:nv - 1
                 b = zeros(size(use));
                 b(use) = cosw(use) .* op.ledge(use);
                 ok = use & isfinite(A);
@@ -599,7 +605,7 @@ classdef rabbit_multiview_projection
                 'MinMaskFraction', rabbit_multiview_projection.MIN_MASK_FRACTION, ...
                 'MinEdgeEdge', 0.55, 'MinEdgeDefault', 0.55, 'MinEdgeDirect', 0.9, ...
                 'PixelWeights', {{}}, 'SnrWeight', false, 'MaskRule', 'fraction', ...
-                'LeaveOneOut', false);
+                'LeaveOneOut', rabbit_multiview_projection.LEAVE_ONE_OUT);
             if nargin < 1 || ~isstruct(opts), return; end
             for f = fieldnames(opts)'
                 if isfield(o, f{1}) && ~isempty(opts.(f{1})), o.(f{1}) = opts.(f{1}); end

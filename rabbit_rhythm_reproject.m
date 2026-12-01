@@ -321,7 +321,7 @@ classdef rabbit_rhythm_reproject < handle
             p.ActivationZero = [];
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
-            p.MaskRule = 'fraction'; p.LeaveOneOut = false;
+            p.MaskRule = 'fraction'; p.LeaveOneOut = [];
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
                 if ischar(varargin{i}) || isstring(varargin{i})
@@ -4021,7 +4021,7 @@ classdef rabbit_rhythm_reproject < handle
                     'MinEdgeDefault', rabbit_rhythm_reproject.MIN_EDGE_EDGE, ...
                     'MinEdgeDirect', rabbit_rhythm_reproject.MIN_EDGE_DIRECT, ...
                     'SnrWeight', logical(p.SnrWeight), 'MaskRule', p.MaskRule, ...
-                    'LeaveOneOut', logical(p.LeaveOneOut));
+                    'LeaveOneOut', p.LeaveOneOut);
                 if logical(p.SnrWeight) && ~isempty(frame_fn) && n_t > 1
                     opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
                 end
@@ -4053,6 +4053,8 @@ classdef rabbit_rhythm_reproject < handle
             t2 = tic;
             if ~isempty(frame_fn) && n_t > 0
                 series = nan(size(cells, 1), n_t);
+                % Every frame through the activation's final matrix (its
+                % views and leave-one-out drops); no frame decides its own
                 for t = 1:n_t
                     if ~isempty(empty_frames) && empty_frames(t), continue; end
                     s = op.M * rabbit_multiview_projection.stack(op, frame_fn(t));
