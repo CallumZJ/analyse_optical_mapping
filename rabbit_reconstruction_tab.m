@@ -2850,7 +2850,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function [rec, res, warn] = reprojection_cv(obj, opts, roi_json, view_flips, frame_check, ...
-                cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir)
+                cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir, act_op)
             %% The conduction velocity speed on the mesh, next to the activation map
             % opts.cv_map: the Conduction Velocity tab's CV_map (rows x
             % cols x 3: row and column components and speed, m/s), on the
@@ -2862,8 +2862,14 @@ classdef rabbit_reconstruction_tab < handle
             % is lifted onto the surface per face and saved as
             % cv_direction.mat (rabbit_rhythm_reproject
             % cv_face_directions); the speed files do not change with it.
+            % act_op: WEIFR's operator of the activation map
+            % (r.weifr_operator, [] when none): the speed and the direction
+            % are projected through it, so they take the activation's views
+            % and leave-one-out drops; built on its own, the CV projection
+            % would drop none.
             % rec: the record for the manifests; res: the projection ([]
             % when none); warn: a warning for the step ('' when none).
+            if nargin < 15, act_op = []; end
             res = [];
             warn = '';
             rec = struct('status', 'not projected: no conduction velocity map was given', ...
@@ -2916,6 +2922,7 @@ classdef rabbit_reconstruction_tab < handle
                     'CvSettings', obj.vis_field(opts, 'cv_settings_record', []), ...
                     'CvActivationCut', obj.reprojection_cv_cut(rec.parameters, map), ...
                     'RecordingRhythm', obj.reprojection_recording_rhythm(opts), ...
+                    'MultiviewOperator', act_op, ...
                     'OutDir', out_dir);
             catch ME
                 res = [];
@@ -7752,9 +7759,11 @@ classdef rabbit_reconstruction_tab < handle
                     % Conduction Velocity tab's CV_map), with the cameras,
                     % regions and flips of the activation map. It never
                     % fails the step: a problem is a warning
+                    act_op = [];
+                    if isfield(r, 'weifr_operator'), act_op = r.weifr_operator; end
                     [cv_rec, cv_res, cv_warn] = obj.reprojection_cv(opts, roi_json, view_flips, ...
                         frame_check, cameras_bin, mesh_use, meta, shifts, no_mapping, fov, ...
-                        pose_view_cameras, flip_rows, out_dir);
+                        pose_view_cameras, flip_rows, out_dir, act_op);
                     if ~isempty(cv_warn), warnings{end+1} = cv_warn; end
                     obj.write_stage_note(run_dir, stage, ['Conduction velocity ' cv_rec.status]);
                     if ~isempty(cv_res)
