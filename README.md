@@ -346,7 +346,7 @@ on the path they replace MATLAB's own.
 
 The app adds its two shipped folders when it needs them: `third_party/FilterM`
 when no FiltFiltM is found (`om_require_function.m`), and `third_party/RHYTHM`
-at the first projection (`rabbit_rhythm_reproject.ensure_rhythm_path`).
+when code that calls its helpers first runs (`rabbit_rhythm_reproject.ensure_rhythm_path`).
 
 `OM_APP_HEADLESS=1` hides the windows and the questions, for scripts and
 tests. Leave it unset for normal use.

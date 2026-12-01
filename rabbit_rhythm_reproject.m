@@ -364,12 +364,8 @@ classdef rabbit_rhythm_reproject < handle
                 error('analyse_om:Reprojection:NoMesh', ...
                     'MeshFile is required (.ply reconstruction mesh).');
             end
-            % The vendored RHYTHM primitives live next to this adapter
-            % (third_party/RHYTHM under the repo root); make sure they
-            % are on the MATLAB path regardless of how the GUI or a
-            % headless script was launched (idempotent, no user config).
-            rabbit_rhythm_reproject.ensure_rhythm_path();
-
+            % The vendored RHYTHM helpers are put on the path only where
+            % they are called (project_views, rhythm_pred), not here
             % --- canvas geometry from the saved ROI JSON ---
             payload = rabbit_stack_io.load_roi_json(json_path, [], []);
             if ~isfield(payload, 'rabbit_panoramic') || ~payload.rabbit_panoramic
@@ -3539,6 +3535,7 @@ classdef rabbit_rhythm_reproject < handle
             %   ledge    nFaces x nViews edge weights (the OVERLAP/EDGE
             %            weights) and txtkernel nFaces x nViews x 2 pixel
             %            kernels, for the CV direction (cv_face_directions)
+            rabbit_rhythm_reproject.ensure_rhythm_path();   % conefilt, smoothregionbdr, checkpoly, convex_intersect
             if nargin < 13 || isempty(min_edge_edge)
                 min_edge_edge = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             end
@@ -3801,6 +3798,7 @@ classdef rabbit_rhythm_reproject < handle
             %Y) to land in the OM map's pixel grid. The scaling is about
             %pixel edges, (X - 0.5)/s + 0.5, so pixel centres line up at
             %any scale.
+            rabbit_rhythm_reproject.ensure_rhythm_path();   % pred, imdist, configc
             [Xi, Yi] = pred(xyz, par, pos, rabbit_rhythm_reproject.RHYTHM_CAMERA);
             if nargin >= 4 && ~isempty(shift)
                 Xi = Xi + shift(1);
