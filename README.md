@@ -61,7 +61,18 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
 - **Rig calibration** with pyCamSet (`rabbit_calibration.m`,
   `rabbit_calibration_dialog.m`, `rabbit_pycamset_*.py`). It gives the mesh
   in mm and the mm per pixel of each view. `rabbit_fov_position.m` places
-  recordings whose camera area of interest differs.
+  recordings whose camera area of interest differs: it tries the usual
+  places of an area of interest (same centre, a corner, an edge, the
+  header's position), refines them on the images, and asks when no place
+  wins clearly. Its thresholds (margins 0.10 and 0.15, score 0.30, moves of
+  at most 8 px) were tuned on two rabbit datasets only. Closure needs three
+  recordings of the same scene; with only the optical mapping and
+  reconstruction recordings loaded, an unsure pair is asked about,
+  pre-filled with the prior. A line-up is also checked against up to three
+  other recordings in the same folder, with a progress window and Cancel;
+  unrelated recordings there (for example after the camera was moved) only
+  cause a question, never a changed value. A calibration recording shows a target, not the heart, so it is
+  placed by rule.
 - **Pixel size per view** (`rabbit_calibration_scale.m`, `rabbit_cv_map.m`):
   after the cut, a calibration recording loaded with the data can be
   calibrated at once ("Calibrate now..." or "Later"), through the

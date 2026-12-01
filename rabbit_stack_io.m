@@ -1010,6 +1010,22 @@ classdef rabbit_stack_io
                 end
                 m.match_score = double(s);
             end
+            % Which prior the measured position came from, and its margin
+            % over the next best place (rabbit_fov_position.measure)
+            if isfield(in, 'position_hypothesis') && ~isempty(in.position_hypothesis)
+                if ~ischar(in.position_hypothesis) && ~isstring(in.position_hypothesis)
+                    error('analyse_om:Regions:MalformedJSON', 'fov_mapping.position_hypothesis must be a string.');
+                end
+                m.position_hypothesis = char(in.position_hypothesis);
+            end
+            if isfield(in, 'confidence')
+                s = in.confidence;
+                if isempty(s), s = NaN; end
+                if ~isnumeric(s) || ~isscalar(s)
+                    error('analyse_om:Regions:MalformedJSON', 'fov_mapping.confidence must be a number.');
+                end
+                m.confidence = double(s);
+            end
         end
 
         function save_roi_json(path, payload)

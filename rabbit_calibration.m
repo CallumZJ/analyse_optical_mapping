@@ -338,15 +338,13 @@ end
         end
 
         function [place, err] = placement(rec_source, rec_hw, cal_path, roi_json, held)
-            %% Where a calibration recording's frames sit in the reconstruction frame, if it can be measured
+            %% Where a calibration recording's frames sit in the reconstruction frame, placed by rule
             % Same camera, not moved: the two frames differ only by the
-            % camera's area of interest. Measured on the still pixels of up
-            % to 30 frames of each and checked on the odd and the even
-            % frames (rabbit_fov_position.measure). A cube recording and
-            % the heart recording usually do not look alike enough (no
-            % agreement on the reference rabbit data), so the window asks
-            % for the position then
-            % (rabbit_calibration_dialog.add_row). How much a wrong
+            % camera's area of interest. A calibration recording shows the
+            % target and the heart recording the heart, so the images share
+            % no scene to measure on; the position follows a rule instead
+            % (see below), and the window's Set position types another
+            % (rabbit_calibration_dialog). How much a wrong
             % position matters: a row error of d px moves the lens centre
             % by d px, about d / 8000 rad (0.007 degree per pixel) at the
             % stated focal length; a column error can move the target into
@@ -354,13 +352,13 @@ end
             % Outputs:
             %   place.offset: [row column], 0-based, of the recording's
             %       top-left pixel in the reconstruction frame ([] = not known)
-            %   place.source: 'measured', 'same frame' (same size, measured
-            %       or not), 'cut folder', or '' (not known: ask)
-            %   place.trusted, place.score, place.why: the measurement
+            %   place.source: 'same frame' (same size), 'region dialog',
+            %       'header', 'same centre' or 'cut folder'
+            %   place.hypothesis: the rule in words
             %   place.same_size: the recording has the reconstruction size
             %   place.note: one line for the window and the record
             %   err: why it cannot be used at all ('' when it can)
-            %   roi_json (optional): when the measurement is not trusted and
+            %   roi_json (optional): when the recording is of another size and
             %       the ROI file lined this same recording up with the
             %       optical mapping recording in the region dialog, the
             %       position follows from the two line-ups there
@@ -373,7 +371,7 @@ end
             %       in the app only)
             if nargin < 5, held = []; end
             place = struct('offset', [], 'score', NaN, 'note', '', 'source', '', 'trusted', false, ...
-                'why', '', 'same_size', false);
+                'why', '', 'same_size', false, 'hypothesis', '', 'confidence', NaN);
             err = '';
             [~, nm, ex] = fileparts(cal_path);
             nm = [nm ex];
@@ -412,37 +410,26 @@ end
                 end
                 return;
             end
-            % The reference must be the recording the reconstruction images
-            % were cut from, at their frame size
-            if isempty(rec_source)
-                place.why = 'the reconstruction recording was not found to compare with';
-            else
-                try
-                    ref = rabbit_fov_position.sample_frames(rec_source);
-                    if ~isequal([size(ref, 1) size(ref, 2)], rec_hw)
-                        place.why = sprintf(['the reconstruction recording found (%s) has frames of %dx%d, not ' ...
-                            'the %dx%d of the reconstruction images'], rec_source, size(ref, 1), size(ref, 2), ...
-                            rec_hw(1), rec_hw(2));
-                    else
-                        est = rabbit_fov_position.measure(rabbit_fov_position.sample_frames(cal_path), ref);
-                        place.trusted = est.trusted;
-                        place.score = est.ncc;
-                        place.why = est.why;
-                        if est.trusted
-                            place.offset = [est.off est.cols_off];
-                            place.source = 'measured';
-                        end
-                    end
-                catch ME
-                    place.why = sprintf('frames could not be read to compare: %s', ME.message);
-                end
+            % A calibration recording shows the target, not the heart, so
+            % no image can check where it sits: it is placed by rule. Of
+            % the reconstruction frame's size, it is that frame (the same
+            % area of interest); of another size, the region dialog's two
+            % line-ups give it when they hold it, else the headers'
+            % position, else the same centre
+            if place.same_size
+                place.offset = [0 0];
+                place.source = 'same frame';
+                place.hypothesis = 'same area as the reconstruction recording';
+                place.note = 'same area as the reconstruction recording (not checked against images: no shared scene)';
+                return;
             end
-            if isempty(place.source) && (~isempty(roi_json) || ~isempty(held))
-                % The region dialog asked this file's shift against the
-                % optical mapping image; the calibration window needs it in
-                % the reconstruction image. Both line-ups are in the ROI
-                % file, so it is worked out rather than typed again (a visiting lab typed the OM shift here and the
-                % calibration failed)
+            if ~isempty(roi_json) || ~isempty(held)
+                % The region dialog placed this file against the optical
+                % mapping image; the calibration window needs it in the
+                % reconstruction image. Both line-ups are in the ROI file,
+                % so it is worked out rather than typed again (a shift
+                % typed here against the optical mapping image instead
+                % made a calibration fail)
                 off = [];
                 if ~isempty(roi_json), off = rabbit_calibration.offset_from_roi(roi_json, cal_path); end
                 if isempty(off) && ~isempty(held), off = rabbit_calibration.offset_from_roi(held, cal_path); end
@@ -454,17 +441,20 @@ end
                     return;
                 end
             end
-            if strcmp(place.source, 'measured')
-                if isequal(place.offset, [0 0]) && place.same_size
-                    place.source = 'same frame';
-                    place.note = sprintf('lines up with the reconstruction recording (checked by the app, score %.2f)', place.score);
-                else
-                    place.note = sprintf(['lined up by the app: shifted %d px down and %d px right in the ' ...
-                        'reconstruction image (score %.2f)'], place.offset(1), place.offset(2), place.score);
-                end
+            hdr = [];
+            if ~isempty(rec_source), hdr = rabbit_fov_position.header_offset(cal_path, rec_source); end
+            if ~isempty(hdr)
+                place.offset = hdr;
+                place.source = 'header';
+                place.hypothesis = 'header AOI';
+            else
+                place.offset = fix((rec_hw - s) / 2);
+                place.source = 'same centre';
+                place.hypothesis = 'same centre';
             end
+            place.note = sprintf('shifted %d px down, %d px right (%s; not checked against images: no shared scene)', ...
+                place.offset(1), place.offset(2), place.hypothesis);
         end
-
         function off = offset_from_roi(roi_json, cal_path)
             %% A calibration recording's top-left in the reconstruction frame, from the ROI file's two line-ups ([] if not there)
             % Both mappings give the optical mapping frame's top-left in the
