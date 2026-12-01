@@ -258,13 +258,14 @@ Code and methods by others that these additions use, adapt or follow:
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
   Panoramic Optical Mapping, Sci Rep 8:2921 (PMID 29440763), Efimov Lab, MIT
   licence. The software lineage is Laughner J.I. et al. (2012) Am J Physiol
-  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). Nine files are copied
+  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). Eight files are copied
   unchanged in `third_party/RHYTHM`; `NOTICE.md` there lists them with their
   hashes. https://github.com/optocardiography/RHYTHM-2.0
   RHYTHM's own files build on others' work: imdist.m on Janne Heikkilä's
   camera model (Heikkilä J. (2000) Geometric Camera Calibration Using Circular
-  Control Points, IEEE TPAMI 22(10):1066-1077); pred.m and dataProjection02.m
-  on code by Matt W. Kay (about 2002-2004, as their headers say);
+  Control Points, IEEE TPAMI 22(10):1066-1077); pred.m, and dataProjection02.m
+  (not shipped; `project_views` transcribes its algorithm), on code by Matt W.
+  Kay (about 2002-2004, as their headers say);
   convex_intersect.m on the algorithm in J. O'Rourke, Computational Geometry
   in C, Cambridge University Press (its header gives 1996).
 - **pyCamSet**, for the rig calibration. Robin Laven and contributors,

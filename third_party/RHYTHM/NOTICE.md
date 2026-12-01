@@ -3,7 +3,8 @@ RHYTHM (2.0) - vendored dependency
 
 This directory contains a SUBSET of the upstream RHYTHM 2.0 panoramic
 optical mapping toolkit, vendored unmodified for the reprojection stage
-of analyse-optical-mapping (the "collin-dev" rabbit panoramic feature).
+of analyse-optical-mapping (the "collin-dev" rabbit panoramic feature):
+the camera model and the geometry helpers that the projection calls.
 
 Upstream repository
 -------------------
@@ -23,7 +24,6 @@ no modifications)
   Source Code/MATLAB/ORIENT_files/checkpoly.m      (convex polygon check/sort)
   Source Code/MATLAB/ORIENT_files/conefilt.m       (cone edge filter)
   Source Code/MATLAB/ORIENT_files/convex_intersect.m (polygon intersection area)
-  Source Code/MATLAB/ORIENT_files/dataProjection02.m (RHYTHM projection core)
   Source Code/MATLAB/ORIENT_files/line_intersect.m (line intersection helper)
   Source Code/MATLAB/ORIENT_files/smoothregionbdr.m (view-border smoothing)
   License.txt                                       (upstream licence, MIT;
@@ -31,13 +31,13 @@ no modifications)
 
 How the files are used
 ----------------------
-  rabbit_rhythm_reproject.m calls dataProjection02.m itself (the default
-  method), with views resampled to its 100x100 camera grid, in a
-  temporary working folder, closing the msgbox/waitbar it opens.
-  dataProjection02 uses pred, imdist, configc, conefilt, smoothregionbdr,
-  checkpoly, convex_intersect and line_intersect, all vendored here, so
-  no further upstream file is needed. The adapter's fallback
-  reimplementation calls the same helpers directly.
+  rabbit_rhythm_reproject.project_views is a MATLAB transcription of
+  RHYTHM's dataProjection02 algorithm at the views' own resolution; it
+  calls pred (with imdist and configc), conefilt, smoothregionbdr,
+  checkpoly and convex_intersect (with line_intersect) directly.
+  dataProjection02.m itself is no longer shipped: the app does not call
+  it. It was vendored from the same pinned commit until 2026-12-01
+  (SHA-256 289ba0fb10a61a82c08cc37e28d6fd9c1e3ae4dae8c946eb70c59bfa7189b885).
 
 SHA-256 of the vendored files (must not change)
 -----------------------------------------------
@@ -47,7 +47,6 @@ SHA-256 of the vendored files (must not change)
   98f337fb3285e9c1ccd41da5f15b3de70da7881d9d326a86775ffeb2e5e0318a  ORIENT_files/checkpoly.m
   685e0c8f76e75d6e003a266ff60d141cef894dd54f093d7a872a541dc4a62fe7  ORIENT_files/conefilt.m
   f8c29637d928af5302b7d5394d253aae830939a596566b7e0a736cbc388b078a  ORIENT_files/convex_intersect.m
-  289ba0fb10a61a82c08cc37e28d6fd9c1e3ae4dae8c946eb70c59bfa7189b885  ORIENT_files/dataProjection02.m
   377a1ecda4df1d45c7602421c7308642b4866aca9cc880e54acc78031e8041b7  ORIENT_files/line_intersect.m
   1dc2a829cef8548d5308fde2a355e4433a5c0768cd01be1d591b1b6d19fb5ff7  ORIENT_files/smoothregionbdr.m
   (paths relative to Source Code/MATLAB/; checked by tests/probe_rhythm_pure.m)
@@ -56,6 +55,7 @@ SHA-256 of the vendored files (must not change)
 
 Files intentionally NOT vendored
 --------------------------------
+  ORIENT_files/dataProjection02.m (see above: transcribed, not called).
   ORIENT2.m / FIT3.m / WHIRL2.m and their GUIs (the analysis is driven
   from analyse-optical-mapping's own GUI; only the projection math is
   consumed through rabbit_rhythm_reproject.m).
@@ -77,9 +77,9 @@ Sources named inside the vendored files
   imdist.m: Janne Heikkila, University of Oulu (version 3.0, 10-17-00);
     camera model of Heikkila J. (2000) Geometric Camera Calibration Using
     Circular Control Points, IEEE TPAMI 22(10):1066-1077.
-  pred.m: "2002, MWKay"; dataProjection02.m: "a modification and
-    implementation of the code written by Dr. Matt Kay (circa 2004)" -
-    Matt W. Kay.
+  pred.m: "2002, MWKay" - Matt W. Kay. dataProjection02.m, whose
+    algorithm project_views transcribes: "a modification and
+    implementation of the code written by Dr. Matt Kay (circa 2004)".
   convex_intersect.m: "based on the algorithm of JOSEPH O'ROUKE,
     Computational Geometry in C, Cambridge University Press, 1996"
     (J. O'Rourke; the file spells the name and gives the year so).
@@ -113,5 +113,6 @@ Provenance
   Vendored 2026-09-04 for analyse_optical_mapping: the original RHYTHM
   source is kept unchanged and called through an adapter
   (rabbit_rhythm_reproject.m); upstream files are never modified.
+  dataProjection02.m removed 2026-12-01; the other files are unchanged.
   Upstream archive sha256: c230b06fbec971ab157a35dc55bf8742e88eda32f172f938d2daaed8867caa0e
   (RHYTHM-2.0 dc4818ac master tarball).
