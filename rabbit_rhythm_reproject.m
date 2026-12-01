@@ -1,6 +1,7 @@
 classdef rabbit_rhythm_reproject < handle
     %% Reprojection of optical mapping data onto a 3D heart mesh
-    % (multi-view angle-weighted projection)
+    % (WEIFR: WEIghted reprojection of optical mapping data from Uniklinik
+    % FReiburg)
     % Collin Snitchler
     % 04.09.2026
     % Projects per-view optical mapping data (an activation map, or the
@@ -4114,7 +4115,7 @@ classdef rabbit_rhythm_reproject < handle
                         '(approximate; see cv_direction).'];
                 end
             end
-            m.created_by = 'analyse_optical_mapping (multi-view angle-weighted projection)';
+            m.created_by = 'analyse_optical_mapping (WEIFR)';
             m.created = datestr(now, 'yyyy-mm-dd HH:MM:SS');
             m.views = rabbit_rhythm_reproject.VIEW_ORDER;
             m.view_cameras = result.view_names_used; % 4 strings (the

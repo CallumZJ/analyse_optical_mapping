@@ -96,9 +96,10 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   History, the Results box and the Visualise CV caption warn that CV there is
   an apparent speed.
 - **Reprojection**: the activation map, the frames and the conduction velocity
-  of the Analysis tabs are put onto the mesh with the multi-view
-  angle-weighted projection (`rabbit_rhythm_reproject.m`; its lineage is
-  RHYTHM, see "Credits and sources") and shown in Visualise.
+  of the Analysis tabs are put onto the mesh with WEIFR (WEIghted
+  reprojection of optical mapping data from Uniklinik FReiburg;
+  `rabbit_rhythm_reproject.m`; its lineage is RHYTHM, see "Credits and
+  sources") and shown in Visualise.
 - **Segmentation**: the masks for the reconstruction use the threshold of
   segmentationAssist (`rabbit_segmentation_core.m`, `_masks.m`, `_preview.m`).
 - **Confidence of the projection**: each projected face has a class (1 direct,
@@ -255,10 +256,10 @@ Code and methods by others that these additions use, adapt or follow:
   Ambiguity-Resilient Multi-View Stereo via Adaptive Patch Deformation,
   Pattern Recognition 112593. https://github.com/whoiszzj/APDe-MVS. It is run
   as an outside program.
-- **Multi-view angle-weighted projection**, the projection of the optical
-  mapping data onto the mesh (`rabbit_rhythm_reproject.m`). Collin Snitchler
-  (2026), in this app. Its lineage is RHYTHM 2.0 and Laughner et al. (2012),
-  below; it calls RHYTHM's camera model and geometry helpers.
+- WEIFR: Collin Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg; following the projection approach of RHYTHM (Gloschat et al. 2018) and Laughner et al. (2012).
+  The projection of the optical mapping data onto the mesh
+  (`rabbit_rhythm_reproject.m`); it calls RHYTHM's camera model and
+  geometry helpers.
 - **RHYTHM 2.0**, the lineage of the projection, and its camera model and
   geometry helpers.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac

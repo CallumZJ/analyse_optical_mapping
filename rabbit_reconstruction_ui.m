@@ -393,7 +393,7 @@ classdef rabbit_reconstruction_ui < handle
             % Create ReconstructionTab (guided workflow)
             % Method citations: COLMAP (Schoenberger & Frahm 2016, CVPR;
             % Schoenberger et al. 2016, ECCV); APDe-MVS (Zeng et al. 2025, Pattern
-            % Recognition); multi-view angle-weighted projection, lineage RHYTHM
+            % Recognition); WEIFR, lineage RHYTHM
             % (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
             obj.ReconstructionTab = uitab(tab_group);
             obj.ReconstructionTab.Title = 'Reconstruction/Reprojection';
@@ -826,7 +826,7 @@ classdef rabbit_reconstruction_ui < handle
             % Mesh options, Run / Resume / Cancel / Refresh, the run list,
             % Reproject and Visualise. Method citations: COLMAP
             % (Schonberger & Frahm 2016; Schonberger et al. 2016), APDe-MVS
-            % (Zeng et al. 2025), multi-view angle-weighted projection (lineage
+            % (Zeng et al. 2025), WEIFR (lineage
             % RHYTHM, Gloschat et al. 2018, Sci Rep 8:2921, and Laughner et
             % al. 2012).
             obj.StepPanel4 = uipanel(obj.GridLayoutR1);
@@ -1035,7 +1035,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionReprojectFilesButton = uibutton(act, 'push');
             obj.ReconstructionReprojectFilesButton.Text = 'Reproject from files...';
             obj.ReconstructionReprojectFilesButton.Tooltip = {['Project the activation map, and the OM video if wanted, onto ' ...
-                'a COLMAP model and mesh that you choose, outside a run (multi-view angle-weighted projection).']};
+                'a COLMAP model and mesh that you choose, outside a run (WEIFR).']};
             obj.ReconstructionReprojectFilesButton.ButtonPushedFcn = @(src, event) obj.ReconstructionReprojectFilesButtonPushed(event);
             obj.ReconstructionReprojectFilesButton.Layout.Row = 2;
             obj.ReconstructionReprojectFilesButton.Layout.Column = 1;
@@ -2431,7 +2431,7 @@ classdef rabbit_reconstruction_ui < handle
                 return;
             end
             % Run the reprojection step on the selected run: the
-            % multi-view angle-weighted projection (rabbit_rhythm_reproject)
+            % WEIFR projection (rabbit_rhythm_reproject)
             % puts the current activation map onto the run's mesh with the
             % undistorted cameras and the saved ROI JSON, then reads the
             % .cdf back. Lineage: RHYTHM (Gloschat et al. 2018, Sci Rep
@@ -2647,7 +2647,7 @@ classdef rabbit_reconstruction_ui < handle
             % checks); the output paths are in Open run folder's tooltip
             obj.reconstruction_render_status(run_id);
             obj.ReconstructionResultsText.Value = [obj.ReconstructionResultsText.Value(:).', ...
-                {'', sprintf('Projection done again (multi-view angle-weighted projection) into %s.', ...
+                {'', sprintf('Projection done again (WEIFR) into %s.', ...
                 rabbit_reconstruction_tab.display_path(fullfile(run_dir, 'outputs', 'reprojection'), 60))}];
             % The folder cut from the left on screen, in full in the tooltip,
             % below the box's own tooltip (which it must not replace)
@@ -2677,7 +2677,7 @@ classdef rabbit_reconstruction_ui < handle
             % cancelled selection fail with a clear alert and never
             % mutate the source PLYs. Method citations:
             % COLMAP (Schoenberger & Frahm 2016, CVPR; Schoenberger et
-            % al. 2016, ECCV); multi-view angle-weighted projection, lineage
+            % al. 2016, ECCV); WEIFR, lineage
             % RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction visualisation');
@@ -9013,7 +9013,7 @@ classdef rabbit_reconstruction_ui < handle
                         'For an INTERRUPTED run, which nothing is running, close it instead.'];
                 case 'ReconstructionReprojectButton'
                     tip = ['Redo projection: project the activation map onto the selected run''s mesh with ' ...
-                        'the multi-view angle-weighted projection, as its projection step, pending or done before. A COMPLETED ' ...
+                        'WEIFR, as its projection step, pending or done before. A COMPLETED ' ...
                         'run whose steps passed, with or without warnings, is projected again (e.g. to add the OM ' ...
                         'video); the earlier projection is kept in outputs/reprojection_NN.'];
                 case 'ReconstructionVisualiseButton'

@@ -126,8 +126,10 @@ classdef rabbit_reconstruction_tab < handle
     %   Chapel Hill.
     %   APDe-MVS: Zeng, Wang & Guan 2025, Pattern Recognition 112593
     %   (apde-mvs). MIT, Copyright (c) 2025 Zhaojie Zeng.
-    %   Reprojection: the multi-view angle-weighted projection
-    %   (rabbit_rhythm_reproject). Its lineage: RHYTHM, Gloschat et al.
+    %   Reprojection: WEIFR, WEIghted reprojection of optical mapping data
+    %   from Uniklinik FReiburg (rabbit_rhythm_reproject); Collin
+    %   Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik
+    %   Freiburg. Its lineage: RHYTHM, Gloschat et al.
     %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
     %   2012, AJP-Heart, PMID 22821993 (laughner). Vendored licence:
     %   third_party/RHYTHM/NOTICE.md (MIT, Efimov Lab GWU); the full notice
@@ -1874,7 +1876,7 @@ classdef rabbit_reconstruction_tab < handle
                         'message', 'Alignment is MATLAB-native: it checks the mesh against the cameras and never moves it.');
                 case 'reprojection'
                     results(end+1) = struct('name', 'rhythm_adapter', 'ok', true, ...
-                        'message', 'Reprojection uses the multi-view angle-weighted projection (rabbit_rhythm_reproject).');
+                        'message', 'Reprojection uses WEIFR (rabbit_rhythm_reproject).');
                 otherwise
                     results(end+1) = struct('name', 'unknown_stage', 'ok', false, ...
                         'message', sprintf('Unknown stage ''%s''.', stage));
@@ -7032,8 +7034,8 @@ classdef rabbit_reconstruction_tab < handle
                         'a6_fail_edge', rabbit_mesh_alignment.A6_FAIL_EDGE, ...
                         'a6_pass_inside', rabbit_mesh_alignment.A6_PASS_INSIDE));
                 case 'reprojection'
-                    % Reprojection front end (multi-view angle-weighted
-                    % projection). No external command: rabbit_rhythm_reproject
+                    % Reprojection front end (WEIFR). No external command:
+                    % rabbit_rhythm_reproject
                     % runs in-process. Inputs: the undistorted-workspace
                     % cameras.bin (the cameras that image the undistorted
                     % frames the activation maps are extracted from), the
@@ -7270,8 +7272,8 @@ classdef rabbit_reconstruction_tab < handle
                     val.warnings = r.warnings;
                     val.artifacts = r.artifacts;
                 case 'reprojection'
-                    % Reprojection front end (multi-view angle-weighted
-                    % projection). Runs rabbit_rhythm_reproject in-process on the
+                    % Reprojection front end (WEIFR). Runs
+                    % rabbit_rhythm_reproject in-process on the
                     % run's undistorted-workspace cameras + saved ROI
                     % JSON + the mesh (or the alignment FAIL-path
                     % rebuilt shell) + the activation canvas map passed
@@ -10066,7 +10068,7 @@ classdef rabbit_reconstruction_tab < handle
                 case 'alignment'
                     s = 'alignment check (the mesh is checked, never moved) with the COLMAP camera model (Schoenberger and Frahm 2016, CVPR); RHYTHM projection lineage (Gloschat et al. 2018, PMID 29440763; Laughner et al. 2012, PMID 22821993); no ICP (Besl and McKay 1992 not used)';
                 case 'reprojection'
-                    s = 'Multi-view angle-weighted projection (this app); lineage RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763) and Laughner et al. 2012, PMID 22821993';
+                    s = 'WEIFR (Snitchler and Zgierski-Johnston 2026, Uniklinik Freiburg); following RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763) and Laughner et al. 2012, PMID 22821993';
                 otherwise
                     s = '';
             end
