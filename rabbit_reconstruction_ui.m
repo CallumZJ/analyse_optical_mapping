@@ -393,7 +393,8 @@ classdef rabbit_reconstruction_ui < handle
             % Create ReconstructionTab (guided workflow)
             % Method citations: COLMAP (Schoenberger & Frahm 2016, CVPR;
             % Schoenberger et al. 2016, ECCV); APDe-MVS (Zeng et al. 2025, Pattern
-            % Recognition); RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
+            % Recognition); multi-view angle-weighted projection, lineage RHYTHM
+            % (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
             obj.ReconstructionTab = uitab(tab_group);
             obj.ReconstructionTab.Title = 'Reconstruction/Reprojection';
 
@@ -825,8 +826,9 @@ classdef rabbit_reconstruction_ui < handle
             % Mesh options, Run / Resume / Cancel / Refresh, the run list,
             % Reproject and Visualise. Method citations: COLMAP
             % (Schonberger & Frahm 2016; Schonberger et al. 2016), APDe-MVS
-            % (Zeng et al. 2025), RHYTHM (Gloschat et al. 2018, Sci Rep
-            % 8:2921; lineage Laughner et al. 2012).
+            % (Zeng et al. 2025), multi-view angle-weighted projection (lineage
+            % RHYTHM, Gloschat et al. 2018, Sci Rep 8:2921, and Laughner et
+            % al. 2012).
             obj.StepPanel4 = uipanel(obj.GridLayoutR1);
             obj.StepPanel4.Title = '';
             obj.StepPanel4.BorderType = 'none';
@@ -920,9 +922,9 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionDenseDropDown.ValueChangedFcn = @(src, ev) reconstruction_dense_changed(obj);
             obj.reconstruction_dense_sync();
 
-            % RHYTHM's EDGE rule (dataProjection02 minedgeEDGE): a face no
-            % camera sees directly takes the views whose edge weight is at
-            % least this. 0.55 is RHYTHM's; a lower value fills more of the
+            % The projection's EDGE rule (RHYTHM's dataProjection02 minedgeEDGE): a
+            % face no camera sees directly takes the views whose edge weight is at
+            % least this. 0.55 is the default; a lower value fills more of the
             % rim (e.g. the apex) and is recorded as a deviation. A changed
             % value is marked next to the field.
             obj.ReconstructionEdgeWeightLabel = uilabel(next_grid);
@@ -1033,7 +1035,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionReprojectFilesButton = uibutton(act, 'push');
             obj.ReconstructionReprojectFilesButton.Text = 'Reproject from files...';
             obj.ReconstructionReprojectFilesButton.Tooltip = {['Project the activation map, and the OM video if wanted, onto ' ...
-                'a COLMAP model and mesh that you choose, outside a run (RHYTHM, Gloschat et al. 2018).']};
+                'a COLMAP model and mesh that you choose, outside a run (multi-view angle-weighted projection).']};
             obj.ReconstructionReprojectFilesButton.ButtonPushedFcn = @(src, event) obj.ReconstructionReprojectFilesButtonPushed(event);
             obj.ReconstructionReprojectFilesButton.Layout.Row = 2;
             obj.ReconstructionReprojectFilesButton.Layout.Column = 1;
@@ -2428,11 +2430,12 @@ classdef rabbit_reconstruction_ui < handle
                 uialert(obj.host.opticalmappingUIFigure, gate_err, 'Redo projection');
                 return;
             end
-            % Run the reprojection step on the selected run: the RHYTHM
-            % adapter projects the current activation map onto the run's
-            % mesh with the undistorted cameras and the saved ROI JSON,
-            % then reads the .cdf back. Method: RHYTHM (Gloschat et al.
-            % 2018, Sci Rep 8:2921); lineage Laughner et al. 2012.
+            % Run the reprojection step on the selected run: the
+            % multi-view angle-weighted projection (rabbit_rhythm_reproject)
+            % puts the current activation map onto the run's mesh with the
+            % undistorted cameras and the saved ROI JSON, then reads the
+            % .cdf back. Lineage: RHYTHM (Gloschat et al. 2018, Sci Rep
+            % 8:2921) and Laughner et al. 2012.
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction');
                 return;
@@ -2644,7 +2647,7 @@ classdef rabbit_reconstruction_ui < handle
             % checks); the output paths are in Open run folder's tooltip
             obj.reconstruction_render_status(run_id);
             obj.ReconstructionResultsText.Value = [obj.ReconstructionResultsText.Value(:).', ...
-                {'', sprintf('Projection done again (RHYTHM, Gloschat et al. 2018) into %s.', ...
+                {'', sprintf('Projection done again (multi-view angle-weighted projection) into %s.', ...
                 rabbit_reconstruction_tab.display_path(fullfile(run_dir, 'outputs', 'reprojection'), 60))}];
             % The folder cut from the left on screen, in full in the tooltip,
             % below the box's own tooltip (which it must not replace)
@@ -2674,8 +2677,8 @@ classdef rabbit_reconstruction_ui < handle
             % cancelled selection fail with a clear alert and never
             % mutate the source PLYs. Method citations:
             % COLMAP (Schoenberger & Frahm 2016, CVPR; Schoenberger et
-            % al. 2016, ECCV); RHYTHM (Gloschat et al. 2018, Sci Rep
-            % 8:2921, PMID 29440763).
+            % al. 2016, ECCV); multi-view angle-weighted projection, lineage
+            % RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction visualisation');
                 return;
@@ -6351,20 +6354,20 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_edge_weight_changed(obj)
-            % The edge weight field: RHYTHM's value is the default; another
+            % The edge weight field: 0.55 is the default; another
             % value is marked "changed" (label, pale amber field, tooltip),
             % as the run records it as a deviation
             rhythm = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             v = obj.ReconstructionEdgeWeightField.Value;
-            base = sprintf('Edge weight (RHYTHM %.2f)', rhythm);
-            tip = {['Projection (RHYTHM): faces that no camera sees directly, e.g. on the rim, take the views ' ...
+            base = sprintf('Edge weight (default %.2f)', rhythm);
+            tip = {['Projection: faces that no camera sees directly, e.g. on the rim, take the views ' ...
                 'whose edge weight is at least this.']; ...
-                sprintf(['RHYTHM %.2f (default). Lower fills more of the rim with edge-on data; the faces it ' ...
+                sprintf(['%.2f is the default. Lower fills more of the rim with edge-on data; the faces it ' ...
                 'adds are low-confidence (Results gives their number). Read by Run, Resume and Redo projection.'], rhythm)};
             if abs(v - rhythm) > 1e-9
                 obj.ReconstructionEdgeWeightLabel.Text = [base ' ' char(8212) ' changed'];
                 obj.ReconstructionEdgeWeightField.BackgroundColor = [1.00 0.93 0.75];
-                obj.ReconstructionEdgeWeightField.Tooltip = [{sprintf(['Changed from RHYTHM''s %.2f ' char(8212) ...
+                obj.ReconstructionEdgeWeightField.Tooltip = [{sprintf(['Changed from the default %.2f ' char(8212) ...
                     ' recorded as a deviation.'], rhythm)}; tip];
             else
                 obj.ReconstructionEdgeWeightLabel.Text = base;
@@ -9010,7 +9013,7 @@ classdef rabbit_reconstruction_ui < handle
                         'For an INTERRUPTED run, which nothing is running, close it instead.'];
                 case 'ReconstructionReprojectButton'
                     tip = ['Redo projection: project the activation map onto the selected run''s mesh with ' ...
-                        'RHYTHM (Gloschat et al. 2018), as its projection step, pending or done before. A COMPLETED ' ...
+                        'the multi-view angle-weighted projection, as its projection step, pending or done before. A COMPLETED ' ...
                         'run whose steps passed, with or without warnings, is projected again (e.g. to add the OM ' ...
                         'video); the earlier projection is kept in outputs/reprojection_NN.'];
                 case 'ReconstructionVisualiseButton'

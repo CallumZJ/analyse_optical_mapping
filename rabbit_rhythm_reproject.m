@@ -1,5 +1,6 @@
 classdef rabbit_rhythm_reproject < handle
     %% Reprojection of optical mapping data onto a 3D heart mesh
+    % (multi-view angle-weighted projection)
     % Collin Snitchler
     % 04.09.2026
     % Projects per-view optical mapping data (an activation map, or the
@@ -14,7 +15,7 @@ classdef rabbit_rhythm_reproject < handle
     % the canvas geometry. This class does all coordinate and format
     % conversion; nothing else in the GUI calls the vendored RHYTHM files.
     %
-    % Attribution (MIT notice and required citations):
+    % Lineage and attribution (MIT notice and required citations):
     %   RHYTHM: An Open Source Imaging Toolkit for Cardiac Panoramic
     %   Optical Mapping. Gloschat C et al. Sci Rep 2018;8:2921.
     %   doi:10.1038/s41598-018-21333-w. PMID 29440763.
@@ -372,7 +373,7 @@ classdef rabbit_rhythm_reproject < handle
             payload = rabbit_stack_io.load_roi_json(json_path, [], []);
             if ~isfield(payload, 'rabbit_panoramic') || ~payload.rabbit_panoramic
                 error('analyse_om:Reprojection:NotRabbit', ...
-                    ['RHYTHM reprojection needs the rabbit panoramic system: ' ...
+                    ['Reprojection needs the rabbit panoramic system: ' ...
                     'the saved ROI JSON has rabbit_panoramic=false.']);
             end
             bounds = payload.region_bounds_src;
@@ -750,7 +751,7 @@ classdef rabbit_rhythm_reproject < handle
             result.deviations = struct('parameter', {}, 'old', {}, 'new', {}, 'rationale', {});
             edge_note = '';
             if min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
-                edge_note = sprintf(['Edge threshold %.2f (RHYTHM %.2f): faces no camera sees directly ' ...
+                edge_note = sprintf(['Edge threshold %.2f (default %.2f): faces no camera sees directly ' ...
                     'take the views whose edge weight is at least %.2f.'], min_edge_edge, ...
                     rabbit_rhythm_reproject.MIN_EDGE_EDGE, min_edge_edge);
                 result.deviations(1).parameter = 'minedgeEDGE';
@@ -761,7 +762,7 @@ classdef rabbit_rhythm_reproject < handle
             result.method_note = strtrim([bin_note ' ' edge_note ' ' method_note]);
             % Confidence class of each face. Class 4 (low confidence) is an
             % EDGE face that is
-            % assigned only because the edge threshold is below RHYTHM's
+            % assigned only because the edge threshold is below the default
             % 0.55: the faces this projection has as EDGE but a projection
             % at 0.55 does not. That projection is made here, map only.
             low = false(numel(mask), 1);
@@ -943,7 +944,7 @@ classdef rabbit_rhythm_reproject < handle
             fig = app.opticalmappingUIFigure;
             if isempty(app.processed_data.activation_map)
                 uialert(fig, 'Generate an activation map first (Activation Map tab).', ...
-                    'RHYTHM reprojection');
+                    'Projection onto the mesh');
                 return;
             end
             [f, pth] = uigetfile(fullfile(app.file_info.path, '*.json'), ...
@@ -987,13 +988,13 @@ classdef rabbit_rhythm_reproject < handle
                     '(%d frames) onto the mesh? This takes longer than the ' ...
                     'activation map alone, and with the video the map keeps only ' ...
                     'the pixels that have data in every frame.'], size(stack, 3)), ...
-                    'RHYTHM reprojection', 'Options', ...
+                    'Projection onto the mesh', 'Options', ...
                     {'Map and video', 'Map only', 'Cancel'}, ...
                     'DefaultOption', 2, 'CancelOption', 3);
             else
                 choice = uiconfirm(fig, ['The OM video cannot be projected. ' ...
                     video_note ' Only the activation map will be projected.'], ...
-                    'RHYTHM reprojection', 'Options', {'Map only', 'Cancel'}, ...
+                    'Projection onto the mesh', 'Options', {'Map only', 'Cancel'}, ...
                     'DefaultOption', 1, 'CancelOption', 2);
             end
             if strcmp(choice, 'Cancel')
@@ -1013,7 +1014,7 @@ classdef rabbit_rhythm_reproject < handle
             try
                 [view_flips, flip_note, flip_info] = rabbit_rhythm_reproject.tile_transform_flips(cdir);
             catch ME
-                uialert(fig, ME.message, 'RHYTHM reprojection');
+                uialert(fig, ME.message, 'Projection onto the mesh');
                 return;
             end
             if isempty(flip_info.path) && rabbit_rhythm_reproject.cut_named_model(cdir)
@@ -1021,14 +1022,14 @@ classdef rabbit_rhythm_reproject < handle
                     'Reconstruction tab, but there is no om_tile_transform.json with it. If the model was ' ...
                     'built by the tab ("Build sparse model"), its outer views are flipped and would be ' ...
                     'projected mirrored: copy om_tile_transform.json from stages/sparse_build of its run into ' ...
-                    'the model folder first. Project the views unflipped?'], 'RHYTHM reprojection', ...
+                    'the model folder first. Project the views unflipped?'], 'Projection onto the mesh', ...
                     'Options', {'Project unflipped', 'Cancel'}, 'DefaultOption', 2, 'CancelOption', 2);
                 if ~strcmp(choice, 'Project unflipped'), return; end
             end
             % FITS recordings are loaded upside down; the cut tiles are not
             % (OM row flip in the class header). Same rule as the tab.
             [flip_rows, shifts] = rabbit_rhythm_reproject.app_row_flip(app, json_path);
-            progress = uiprogressdlg(fig, 'Title', 'RHYTHM reprojection', ...
+            progress = uiprogressdlg(fig, 'Title', 'Projection onto the mesh', ...
                 'Message', 'Choosing the frame of the cameras...', ...
                 'Indeterminate', 'on');
             [run_dir_m, ~] = rabbit_rhythm_reproject.enclosing_run(cdir);
@@ -1045,17 +1046,17 @@ classdef rabbit_rhythm_reproject < handle
             catch ME
                 close(progress);
                 uialert(fig, sprintf('The frame of the cameras could not be chosen: %s', ME.message), ...
-                    'RHYTHM reprojection');
+                    'Projection onto the mesh');
                 return;
             end
             if strcmp(chk.verdict, 'FAIL')
                 close(progress);
                 choice = uiconfirm(fig, sprintf(['Projection check failed: %s The OM views and the ' ...
                     'reconstruction views do not show the heart in the same position (or a view is ' ...
-                    'mirrored). Project anyway?'], chk.summary), 'RHYTHM reprojection', ...
+                    'mirrored). Project anyway?'], chk.summary), 'Projection onto the mesh', ...
                     'Options', {'Project anyway', 'Cancel'}, 'DefaultOption', 2, 'CancelOption', 2);
                 if ~strcmp(choice, 'Project anyway'), return; end
-                progress = uiprogressdlg(fig, 'Title', 'RHYTHM reprojection', ...
+                progress = uiprogressdlg(fig, 'Title', 'Projection onto the mesh', ...
                     'Indeterminate', 'on');
             end
             progress.Message = 'Projecting the OM data onto the mesh...';
@@ -1116,11 +1117,11 @@ classdef rabbit_rhythm_reproject < handle
                 % run's Visualise window does not show them
                 uialert(fig, sprintf(['%s\nSaved to: %s\nThese files belong to no reconstruction run: the ' ...
                     'Visualise window of a run does not show them. Open them from this folder.'], msg, outdir), ...
-                    'RHYTHM reprojection', 'Icon', 'success');
+                    'Projection onto the mesh', 'Icon', 'success');
             catch ME
                 close(progress);
-                uialert(fig, sprintf('RHYTHM reprojection failed: %s', ME.message), ...
-                    'RHYTHM reprojection');
+                uialert(fig, sprintf('Projection onto the mesh failed: %s', ME.message), ...
+                    'Projection onto the mesh');
             end
         end
 
@@ -3363,7 +3364,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function v = app_min_edge_edge(app)
-            %% The Reconstruction tab's edge setting, else RHYTHM's 0.55
+            %% The Reconstruction tab's edge setting, else the default 0.55
             v = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             try
                 if isprop(app.recon, 'ReconstructionEdgeWeightField') && ~isempty(app.recon.ReconstructionEdgeWeightField)
@@ -3380,7 +3381,7 @@ classdef rabbit_rhythm_reproject < handle
             if ~isnumeric(v) || ~isscalar(v) || ~isfinite(v) || v < 0.1 || v > 0.9
                 error('analyse_om:Reprojection:BadMinEdge', ...
                     ['The minimum edge weight of edge faces must be a number from 0.1 to 0.9 ' ...
-                    '(RHYTHM: %.2f).'], rabbit_rhythm_reproject.MIN_EDGE_EDGE);
+                    '(default %.2f).'], rabbit_rhythm_reproject.MIN_EDGE_EDGE);
             end
             v = double(v);
         end
@@ -4113,7 +4114,7 @@ classdef rabbit_rhythm_reproject < handle
                         '(approximate; see cv_direction).'];
                 end
             end
-            m.created_by = 'analyse_optical_mapping (RHYTHM reprojection)';
+            m.created_by = 'analyse_optical_mapping (multi-view angle-weighted projection)';
             m.created = datestr(now, 'yyyy-mm-dd HH:MM:SS');
             m.views = rabbit_rhythm_reproject.VIEW_ORDER;
             m.view_cameras = result.view_names_used; % 4 strings (the

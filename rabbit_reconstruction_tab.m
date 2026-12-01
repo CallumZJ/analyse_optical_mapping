@@ -126,9 +126,10 @@ classdef rabbit_reconstruction_tab < handle
     %   Chapel Hill.
     %   APDe-MVS: Zeng, Wang & Guan 2025, Pattern Recognition 112593
     %   (apde-mvs). MIT, Copyright (c) 2025 Zhaojie Zeng.
-    %   RHYTHM: Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763
-    %   (rhythm). Software lineage: Laughner et al. 2012, AJP-Heart,
-    %   PMID 22821993 (laughner). Vendored licence:
+    %   Reprojection: the multi-view angle-weighted projection
+    %   (rabbit_rhythm_reproject). Its lineage: RHYTHM, Gloschat et al.
+    %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
+    %   2012, AJP-Heart, PMID 22821993 (laughner). Vendored licence:
     %   third_party/RHYTHM/NOTICE.md (MIT, Efimov Lab GWU); the full notice
     %   is carried by the reprojection adapter.
     %   Mesh cleanup: alphaShape (Edelsbrunner & Muecke 1994, alphashape);
@@ -1873,7 +1874,7 @@ classdef rabbit_reconstruction_tab < handle
                         'message', 'Alignment is MATLAB-native: it checks the mesh against the cameras and never moves it.');
                 case 'reprojection'
                     results(end+1) = struct('name', 'rhythm_adapter', 'ok', true, ...
-                        'message', 'Reprojection uses RHYTHM''s projection through rabbit_rhythm_reproject.');
+                        'message', 'Reprojection uses the multi-view angle-weighted projection (rabbit_rhythm_reproject).');
                 otherwise
                     results(end+1) = struct('name', 'unknown_stage', 'ok', false, ...
                         'message', sprintf('Unknown stage ''%s''.', stage));
@@ -2967,7 +2968,7 @@ classdef rabbit_reconstruction_tab < handle
         function v = reprojection_min_edge(~, opts)
             %% The edge faces' minimum edge weight for the projection step
             % opts.min_edge_edge (the Reconstruction tab's setting), else
-            % RHYTHM's 0.55; checked by rabbit_rhythm_reproject
+            % the default 0.55; checked by rabbit_rhythm_reproject
             v = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             if isstruct(opts) && isfield(opts, 'min_edge_edge') && ~isempty(opts.min_edge_edge)
                 v = rabbit_rhythm_reproject.check_min_edge_edge(opts.min_edge_edge);
@@ -4234,14 +4235,14 @@ classdef rabbit_reconstruction_tab < handle
                 edge = double(pm.edge_thresholds.min_edge_edge);
             end
             if ~isempty(edge) && edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
-                t = sprintf('edge weight %.2f (RHYTHM default %.2f)', edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
+                t = sprintf('edge weight %.2f (default %.2f)', edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if isstruct(pm) && isfield(pm, 'confidence_classes') && isfield(pm.confidence_classes, 'counts') && ...
                         numel(pm.confidence_classes.counts) >= 4
                     % What it means: the class-4 faces
                     % and their share of the mesh faces (the classes' total)
                     cc = double(pm.confidence_classes.counts(:));
                     t = sprintf(['%s rim faces (%s) are coloured from a camera that sees them at a steep angle ' ...
-                        '(edge weight %s %.2f; RHYTHM''s default needs %.2f); hidden unless Low-confidence fills ' ...
+                        '(edge weight %s %.2f; the default needs %.2f); hidden unless Low-confidence fills ' ...
                         'is ticked'], obj.format_count(cc(4)), obj.viewer_percent(100 * cc(4) / max(1, sum(cc))), ...
                         char(8805), edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 else
@@ -5637,7 +5638,7 @@ classdef rabbit_reconstruction_tab < handle
 
 
         function s = run_unit_scale(obj, run_dir)
-            %% RHYTHM's UnitScale: 1 when the model is in mm, else the 1000 it has always had
+            %% The projection's UnitScale: 1 when the model is in mm, else the 1000 it has always had
             ms = obj.run_metric(run_dir);
             s = 1000;
             if ~isempty(ms) && ms.applied, s = 1; end
@@ -7031,9 +7032,9 @@ classdef rabbit_reconstruction_tab < handle
                         'a6_fail_edge', rabbit_mesh_alignment.A6_FAIL_EDGE, ...
                         'a6_pass_inside', rabbit_mesh_alignment.A6_PASS_INSIDE));
                 case 'reprojection'
-                    % RHYTHM reprojection front end. No external command:
-                    % the RHYTHM adapter (rabbit_rhythm_reproject) runs
-                    % in-process. Inputs: the undistorted-workspace
+                    % Reprojection front end (multi-view angle-weighted
+                    % projection). No external command: rabbit_rhythm_reproject
+                    % runs in-process. Inputs: the undistorted-workspace
                     % cameras.bin (the cameras that image the undistorted
                     % frames the activation maps are extracted from), the
                     % run's saved ROI JSON (inputs/roi.json), the mesh
@@ -7269,8 +7270,8 @@ classdef rabbit_reconstruction_tab < handle
                     val.warnings = r.warnings;
                     val.artifacts = r.artifacts;
                 case 'reprojection'
-                    % RHYTHM reprojection front end.
-                    % Runs the RHYTHM adapter in-process on the
+                    % Reprojection front end (multi-view angle-weighted
+                    % projection). Runs rabbit_rhythm_reproject in-process on the
                     % run's undistorted-workspace cameras + saved ROI
                     % JSON + the mesh (or the alignment FAIL-path
                     % rebuilt shell) + the activation canvas map passed
@@ -7606,7 +7607,8 @@ classdef rabbit_reconstruction_tab < handle
                         'provenance', fov_provenance);
                     try
                         % Optional OM frame stack (same canvas as the map),
-                        % projected as a per-face video by RHYTHM.
+                        % for a per-face video; the projection says when it
+                        % maps the activation map only.
                         frames = [];
                         fps = 1;
                         if isfield(opts, 'frames'), frames = opts.frames; end
@@ -7764,7 +7766,7 @@ classdef rabbit_reconstruction_tab < handle
                     % A changed edge threshold is said
                     if isfield(r, 'min_edge_edge') && r.min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
                         kinds = r.stats.nDirectOverlapEdge;
-                        warnings{end+1} = sprintf(['Edge threshold %.2f (RHYTHM %.2f), because %s: ' ...
+                        warnings{end+1} = sprintf(['Edge threshold %.2f (default %.2f), because %s: ' ...
                             '%d of the %d assigned faces are edge faces.'], r.min_edge_edge, ...
                             rabbit_rhythm_reproject.MIN_EDGE_EDGE, rabbit_rhythm_reproject.EDGE_RATIONALE, ...
                             kinds(3), r.stats.nAssigned);
@@ -10064,7 +10066,7 @@ classdef rabbit_reconstruction_tab < handle
                 case 'alignment'
                     s = 'alignment check (the mesh is checked, never moved) with the COLMAP camera model (Schoenberger and Frahm 2016, CVPR); RHYTHM projection lineage (Gloschat et al. 2018, PMID 29440763; Laughner et al. 2012, PMID 22821993); no ICP (Besl and McKay 1992 not used)';
                 case 'reprojection'
-                    s = 'RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763); algorithm lineage Laughner et al. 2012, PMID 22821993';
+                    s = 'Multi-view angle-weighted projection (this app); lineage RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763) and Laughner et al. 2012, PMID 22821993';
                 otherwise
                     s = '';
             end
@@ -12322,14 +12324,14 @@ classdef rabbit_reconstruction_tab < handle
             %% Checkbox: show or hide the low-confidence fills of the projection
             % Each projection saves a confidence class per face
             % (<stem>_confidence.mat; rabbit_rhythm_reproject.CLASS_NAMES).
-            % Class 4 is low confidence: with RHYTHM, an EDGE face assigned
-            % only because the edge threshold was lowered below 0.55.
+            % Class 4 is low confidence: an EDGE face assigned only because
+            % the edge threshold was lowered below the default 0.55.
             % Unticked, those faces are grey like unassigned ones in the
             % activation, OM video and conduction velocity panels: the
             % vertices they touch take the mean of their other assigned
             % faces only (grey if none), and every other vertex keeps its
             % value. The checkbox starts unticked when the projection has
-            % class-4 faces (only an edge weight below RHYTHM's 0.55 makes
+            % class-4 faces (only an edge weight below the default 0.55 makes
             % them), so those fills are hidden by default; the caller then
             % hides them
             % (viewer_set_low_confidence). Otherwise it is ticked, and
@@ -12388,7 +12390,7 @@ classdef rabbit_reconstruction_tab < handle
             enable = 'on';
             value = 0;
             tip = ['Low-confidence fills: edge faces assigned only because the edge weight is below ' ...
-                'RHYTHM''s 0.55. Unticked (the default for such a projection), they are grey in the ' ...
+                'the default 0.55. Unticked (the default for such a projection), they are grey in the ' ...
                 'activation, OM video and conduction velocity panels; tick to show them.'];
             if isempty(states) || (missing && n_low == 0)
                 enable = 'off';
@@ -12397,7 +12399,7 @@ classdef rabbit_reconstruction_tab < handle
             elseif n_low == 0
                 enable = 'off';
                 value = 1;
-                tip = 'This projection has no low-confidence faces: it used RHYTHM''s edge weight of 0.55.';
+                tip = 'This projection has no low-confidence faces: it used the default edge weight of 0.55.';
             end
             h = uicontrol(fig, 'Style', 'checkbox', 'String', label, 'Value', value, ...
                 'BackgroundColor', get(fig, 'Color'), 'Tag', 'ReconstructionLowConfidence', ...
@@ -14683,20 +14685,20 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function caveats = viewer_edge_caveat(obj, fig, role, class_role)
-            %% "WARN edge weight 0.30 (RHYTHM default 0.55): N low-confidence faces hidden"
+            %% "WARN edge weight 0.30 (default 0.55): N low-confidence faces hidden"
             % When the edge weight was changed. class_role: the panel whose
             % face classes count (the video uses the activation's). {} when
-            % the edge weight is RHYTHM's. "Edge weight" is the setting's
+            % the edge weight is the default. "Edge weight" is the setting's
             % one name (Step 4, Results, Help).
             caveats = {};
             fd = obj.viewer_face_entry(fig, role);
             if isempty(fd.edge), return; end
-            txt = sprintf('WARN edge weight %.2f (RHYTHM default %.2f)', fd.edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
+            txt = sprintf('WARN edge weight %.2f (default %.2f)', fd.edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
             fc = obj.viewer_face_entry(fig, class_role);
             if ~isempty(fc.cls)
                 n_low = nnz(fc.cls == 4);
                 % In meaning first, the setting after
-                setting = sprintf('low confidence; edge weight %.2f, RHYTHM default %.2f', fd.edge, ...
+                setting = sprintf('low confidence; edge weight %.2f, default %.2f', fd.edge, ...
                     rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if n_low > 0 && ~obj.viewer_low_shown(fig)
                     txt = sprintf('WARN %s steep-angle rim faces hidden (%s)', obj.format_count(n_low), setting);
@@ -14723,7 +14725,7 @@ classdef rabbit_reconstruction_tab < handle
             % "<N> edge faces in all; <M> of them are below 0.55
             % (low-confidence)", counted on the panel's own confidence
             % classes (3 and 4 are edge faces, 4 those only an edge weight
-            % below RHYTHM's 0.55 assigns). The activation and the CV map
+            % below the default 0.55 assigns). The activation and the CV map
             % are projected each on its own, and a face is classed by the
             % views that have a value there; the CV map has values on
             % other pixels than the activation map, so the two counts
@@ -14908,7 +14910,7 @@ classdef rabbit_reconstruction_tab < handle
             %   values    projected value per face ([] when not known)
             %   assigned  faces with a value
             %   cls       confidence class per face ([] without the file)
-            %   edge      the edge weight when it is not RHYTHM's 0.55, else []
+            %   edge      the edge weight when it is not the default 0.55, else []
             % Activation: the run record's face values (CANONICAL), else
             % activation_projected.cdf; CV: cv_projected.cdf (a speed of 0
             % or less is no value, as viewer_draw_cv); the video counts its
@@ -15022,7 +15024,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function thr = viewer_edge_weight(obj, p) %#ok<INUSL>
-            %% The edge weight a projection used when it is not RHYTHM's 0.55, else []
+            %% The edge weight a projection used when it is not the default 0.55, else []
             % From reprojection_manifest.json next to the shown file
             thr = [];
             if ~isfield(p, 'source_path') || isempty(p.source_path), return; end
@@ -16532,7 +16534,7 @@ classdef rabbit_reconstruction_tab < handle
             end
             if isfield(m, 'edge_thresholds') && isfield(m.edge_thresholds, 'min_edge_edge') && ...
                     double(m.edge_thresholds.min_edge_edge) ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
-                thr = sprintf('edge weight %.2f (RHYTHM default %.2f)', double(m.edge_thresholds.min_edge_edge), ...
+                thr = sprintf('edge weight %.2f (default %.2f)', double(m.edge_thresholds.min_edge_edge), ...
                     rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if isempty(txt), txt = ['Projected with ' thr]; else, txt = [txt '; ' thr]; end
             end
@@ -26231,7 +26233,7 @@ classdef rabbit_reconstruction_tab < handle
             elseif strcmp(citation_key, 'sfm-prep')
                 licence = 'MATLAB-native, this app (analyse_optical_mapping)';
             elseif strcmp(citation_key, 'rhythm') || strcmp(citation_key, 'laughner')
-                % The RHYTHM adapter - vendored RHYTHM-2.0
+                % The vendored RHYTHM-2.0 helpers the projection calls
                 % (MIT, Efimov Lab GWU) + the algorithm lineage.
                 licence = 'MIT, Copyright (c) 2017 Efimov Lab, The George Washington University (RHYTHM-2.0, github.com/optocardiography/RHYTHM-2.0)';
             else

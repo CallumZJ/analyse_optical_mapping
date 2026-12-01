@@ -3,7 +3,7 @@ function probe_confidence_classes
 % Collin Snitchler
 % 23.11.2026
 % Each projection saves a class per face (1 DIRECT, 2 OVERLAP, 3 EDGE at
-% RHYTHM's 0.55, 4 low confidence, 5 unassigned) in <stem>_confidence.mat,
+% the default 0.55, 4 low confidence, 5 unassigned) in <stem>_confidence.mat,
 % and Visualise has "Low-confidence fills" to hide class 4 in the
 % activation, OM video and conduction velocity panels. Driven through the
 % app's Reproject run button, headless, on a copy of a completed run.

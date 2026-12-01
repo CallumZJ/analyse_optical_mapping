@@ -10,7 +10,7 @@ function probe_visualise_live_captions
 %       disabled; no edge weight warning in the captions
 %   L2  0.30: the checkbox starts unticked and the class-4 fills are hidden
 %       (the drawn values are those without class 4); the captions say
-%       "WARN edge weight 0.30 (RHYTHM default 0.55): N low-confidence
+%       "WARN edge weight 0.30 (default 0.55): N low-confidence
 %       faces hidden"
 %   L3  ticking and unticking recounts: activation coverage, CV median and
 %       video vertices match a recount from the projection's files, and
@@ -143,10 +143,10 @@ d = getappdata(fig, 'reconstruction_activation');
 s_act = st(strcmp({st.role}, 'projected'));
 cap_a = caption(fig, 'projected');
 % in meaning first, the setting after
-warn = sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, RHYTHM default 0.55)', tab.format_count(n4));
+warn = sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, default 0.55)', tab.format_count(n4));
 l2 = n4 > 0 && isscalar(cb) && strcmp(cb.Enable, 'on') && cb.Value == 0 && ~isempty(s_act) && ...
     isequaln(d.values, s_act.hidden) && contains(cap_a, warn) && contains(caption(fig, 'video'), 'edge weight 0.30') && ...
-    contains(caption(fig, 'cv'), sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, RHYTHM default 0.55)', ...
+    contains(caption(fig, 'cv'), sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, default 0.55)', ...
     tab.format_count(nnz(cv_cls == 4))));
 results = add(results, 'L2 0.30: unticked by default, class-4 fills hidden, captions say so', l2, ...
     sprintf('class 4: %d | %s', n4, cap_a));
@@ -215,13 +215,13 @@ results = add(results, 'L9 activation shares both ways, CV median over shown fac
 %% L16
 % each caveat on its own line (no drawn line holds
 % the edge weight warning and the rhythm both); a wrapped line breaks after a
-% phrase, not inside "(5-95 %) > 80 ms" or "(RHYTHM default 0.55)"; the video
+% phrase, not inside "(5-95 %) > 80 ms" or "(default 0.55)"; the video
 % counts faces; differing low-confidence counts are named in the caption
 sub_p = cellstr(findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').Subtitle.String);
 sub_c = cellstr(findobj(fig, 'Type', 'axes', 'Tag', 'panel_cv').Subtitle.String);
 one_each = ~any(contains(sub_p, 'edge weight 0.30') & contains(sub_p, 'Rhythm:')) && ...
     ~any(contains(sub_c, 'edge weight 0.30') & contains(sub_c, 'Rhythm:'));
-no_mid = ~any(endsWith([sub_p(:); sub_c(:)], {'(RHYTHM', '(5', ['(5' char(8211) '95'], '>'}));
+no_mid = ~any(endsWith([sub_p(:); sub_c(:)], {'(default', '(5', ['(5' char(8211) '95'], '>'}));
 video_faces = contains(caption(fig, 'video'), 'of mesh faces shown (') && contains(caption(fig, 'video'), ' have data') && ...
     ~contains(caption(fig, 'video'), 'of vertices');
 n4c = nnz(cv_cls == 4);
@@ -404,7 +404,7 @@ ok17 = ok17 && strcmp(rabbit_reconstruction_tab.warning_tag([want_d ' as project
     strcmp(rabbit_reconstruction_tab.warning_tag('WARN 8.7 % of faces shown > 1.5 m/s, max 25 m/s: outliers present'), ...
     'WARN outliers: 8.7 % > 1.5 m/s') && ...
     strcmp(rabbit_reconstruction_tab.warning_tag(['WARN 3,820 steep-angle rim faces hidden (low confidence; edge ' ...
-    'weight 0.30, RHYTHM default 0.55) (CV panel 4,088; see (i))']), 'WARN 3,820 steep-angle rim faces hidden');
+    'weight 0.30, default 0.55) (CV panel 4,088; see (i))']), 'WARN 3,820 steep-angle rim faces hidden');
 [out17, names17] = tab.viewer_out_colours('cv');
 sv17 = tab.viewer_saved_lines({'WARN 3 faces hidden (activation panel 4; see (i))', 'Rhythm: Paced', 'a (more in (i))'});
 ok17 = ok17 && isequal(out17, [0 0 0; 1 1 1]) && isequal(names17, {'black', 'white'}) && ...   % the CV outside colours
