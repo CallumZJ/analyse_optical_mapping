@@ -18,6 +18,8 @@ classdef rabbit_reconstruction_ui < handle
     %   waited for (spawn_and_wait calls drawnow; the progress dialog's
     %   timer checks its Cancel button); a MATLAB stage (run_matlab_stage)
     %   is not interrupted and finishes first.
+    %   Projection: WEIFR, lineage RHYTHM (Gloschat et al. 2018, Sci Rep
+    %   8:2921, PMID 29440763) and Laughner et al. 2012.
     %
     % Section map (search for the quoted line; line numbers move)
     %   Constructor and layout  "function obj = rabbit_reconstruction_ui("
@@ -393,8 +395,7 @@ classdef rabbit_reconstruction_ui < handle
             % Create ReconstructionTab (guided workflow)
             % Method citations: COLMAP (Schoenberger & Frahm 2016, CVPR;
             % Schoenberger et al. 2016, ECCV); APDe-MVS (Zeng et al. 2025, Pattern
-            % Recognition); WEIFR, lineage RHYTHM
-            % (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
+            % Recognition); WEIFR (see the file header).
             obj.ReconstructionTab = uitab(tab_group);
             obj.ReconstructionTab.Title = 'Reconstruction/Reprojection';
 
@@ -826,9 +827,7 @@ classdef rabbit_reconstruction_ui < handle
             % Mesh options, Run / Resume / Cancel / Refresh, the run list,
             % Reproject and Visualise. Method citations: COLMAP
             % (Schonberger & Frahm 2016; Schonberger et al. 2016), APDe-MVS
-            % (Zeng et al. 2025), WEIFR (lineage
-            % RHYTHM, Gloschat et al. 2018, Sci Rep 8:2921, and Laughner et
-            % al. 2012).
+            % (Zeng et al. 2025), WEIFR (see the file header).
             obj.StepPanel4 = uipanel(obj.GridLayoutR1);
             obj.StepPanel4.Title = '';
             obj.StepPanel4.BorderType = 'none';
@@ -2432,12 +2431,7 @@ classdef rabbit_reconstruction_ui < handle
                 uialert(obj.host.opticalmappingUIFigure, gate_err, 'Redo projection');
                 return;
             end
-            % Run the reprojection step on the selected run: the
-            % WEIFR projection (rabbit_rhythm_reproject)
-            % puts the current activation map onto the run's mesh with the
-            % undistorted cameras and the saved ROI JSON, then reads the
-            % .cdf back. Lineage: RHYTHM (Gloschat et al. 2018, Sci Rep
-            % 8:2921) and Laughner et al. 2012.
+            % Run the reprojection step on the selected run
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction');
                 return;
@@ -2680,8 +2674,7 @@ classdef rabbit_reconstruction_ui < handle
             % cancelled selection fail with a clear alert and never
             % mutate the source PLYs. Method citations:
             % COLMAP (Schoenberger & Frahm 2016, CVPR; Schoenberger et
-            % al. 2016, ECCV); WEIFR, lineage
-            % RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
+            % al. 2016, ECCV); WEIFR (see the file header).
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction visualisation');
                 return;

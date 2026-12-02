@@ -6,8 +6,7 @@ classdef rabbit_rhythm_reproject < handle
     % 04.09.2026
     % Projects per-view optical mapping data (an activation map, or the
     % conduction velocity speed) onto a mesh reconstructed with COLMAP,
-    % with WEIFR (rabbit_multiview_projection), whose approach follows
-    % RHYTHM 2.0.
+    % with WEIFR (rabbit_multiview_projection) (lineage: RHYTHM).
     %
     % Inputs are standard COLMAP outputs (cameras.bin/txt, images.bin/txt)
     % and a PLY mesh, plus the activation canvas made by
@@ -33,9 +32,7 @@ classdef rabbit_rhythm_reproject < handle
     %   see it, weighted by cos(theta) times RHYTHM's edge weight, with a
     %   view that disagrees with the others left out (LeaveOneOut). The
     %   map, the CV vectors and every OM frame go through the same
-    %   face x pixel matrix. It is the only projection: Method 'rhythm'
-    %   and 'reimplementation' are refused, and projections recorded with
-    %   them still open.
+    %   face x pixel matrix. Records from older methods still open.
     %
     % Canvas un-mapping (view1/view4 mirror handling):
     %   The activation map lives on the 4-view canvas built by
@@ -189,8 +186,7 @@ classdef rabbit_rhythm_reproject < handle
             %                  (see View flips in the class header)
             %     Method       'auto' (default) or 'weifr' ('multiview' is
             %                  its first name): WEIFR. 'rhythm' and
-            %                  'reimplementation' are no longer available and
-            %                  are refused
+            %                  'reimplementation' are refused
             %     AngleCap, DepthTolerance, DisagreeMs, SnrWeight, MaskRule,
             %     LeaveOneOut  WEIFR's settings ([] = its defaults, see
             %                  rabbit_multiview_projection)
@@ -308,8 +304,7 @@ classdef rabbit_rhythm_reproject < handle
                     size(map, 1), size(map, 2));
             end
             method = lower(char(p.Method));
-            % 'multiview' is the first name of 'weifr' and still accepted;
-            % 'auto' (the default) is WEIFR
+            % 'multiview' is an alias of 'weifr'; 'auto' is WEIFR
             if any(strcmp(method, {'multiview', 'auto'})), method = 'weifr'; end
             if any(strcmp(method, {'rhythm', 'reimplementation'}))
                 error('analyse_om:Reprojection:BadMethod', ...
@@ -559,7 +554,7 @@ classdef rabbit_rhythm_reproject < handle
             % UnitScale converts both the camera translations and the
             % mesh points into the millimetre projection space
             % (reconstructions are typically metre-based -> UnitScale
-            % 1000). The exported PLY and result.mesh keep the ORIGINAL
+            % 1000). The exported PLY and result.mesh keep the original
             % units.
             mesh.pts = mesh.pts .* p.UnitScale;
             result.mesh_pts_mm = mesh.pts;
@@ -584,15 +579,8 @@ classdef rabbit_rhythm_reproject < handle
             end
             scales(full_frame, :) = 1;
             method_note = '';
-            % OM frames (WEIFR only): a pixel counts only if it is finite in
-            % the map and in every frame, one mask per view, so a NaN pixel
-            % in some frames cannot pull those frames towards 0. The mask
-            % costs one pass over the frames and one logical image, not a
-            % second copy of the stack. A frame with no finite pixel where
-            % the map has data (e.g. a dropped frame) is left out of the
-            % mask, so it cannot blank the map, and its series column is
-            % NaN. When the mask still removes more than 5 % of the map's
-            % pixels, method_note and a warning say so.
+            % A pixel counts only if finite in the map and every frame
+            % Empty frames are left out of the mask; their column is NaN
             views_map_only = views;
             empty_frames = [];
             if ~isempty(p.Frames)
@@ -654,8 +642,7 @@ classdef rabbit_rhythm_reproject < handle
             series = mv.series;
             dir_series = mv.dir_series;
             mv_spread = mv.spread;
-            % The record and the operator; multiview and
-            % multiview_operator are the same under their first name
+            % multiview and multiview_operator: old aliases
             result.weifr = mv.record;
             result.multiview = mv.record;
             result.weifr_operator = mv_op;
@@ -3316,16 +3303,13 @@ classdef rabbit_rhythm_reproject < handle
         function [out, op] = project_views_multiview(views, cam, view_cam, pts, cells, centroids, ...
                 norms, p, scales, min_edge_edge, quantity, frame_fn, n_t, empty_frames, cv_views)
             %% Project per-view maps (and frames) with rabbit_multiview_projection
-            % views: per-view maps in the cameras' orientation; p: run()'s
-            % options (Shifts, UnitScale, AngleCap, DepthTolerance,
-            % DisagreeMs, SnrWeight, MultiviewOperator); frame_fn(t): the
-            % four views of OM frame t ([] without frames), n_t frames,
-            % empty_frames: frames with no data (NaN columns); cv_views:
-            % the CV vectors per view ({} without). out: dataProj (0 =
-            % unassigned), mask, viewi (RHYTHM's layout), series (nF x T,
-            % NaN = unassigned), dir_series (cv_face_directions' input),
-            % spread (ms, activation only), face_class, record. op: the
-            % operator (its matrix M is reused for every quantity).
+            % Inputs:
+            %   views - per-view maps in the cameras' orientation
+            %   p - run()'s options; frame_fn(t), n_t - OM frames; empty_frames
+            %   cv_views - the CV vectors per view ({} without)
+            % Outputs:
+            %   out - dataProj, mask, viewi, series, dir_series, spread, face_class, record
+            %   op - the operator, reused for every quantity
             t0 = tic;
             nv = numel(views);
             [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales(nv, p.Shifts, scales);
@@ -3625,10 +3609,7 @@ classdef rabbit_rhythm_reproject < handle
             end
             m.n_views = result.stats.nViews;
             m.unassigned_value = 0; % RHYTHM's NaN->0 rule
-            % Projection method (now always 'weifr'). Records made with
-            % RHYTHM's dataProjection02 ('rhythm', with a 'rhythm' block)
-            % or the former 'reimplementation' still open: readers keep
-            % accepting them.
+            % Projection method; older 'rhythm' records still open
             if isfield(result, 'method')
                 m.method = result.method;
                 m.method_note = result.method_note;

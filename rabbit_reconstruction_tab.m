@@ -132,9 +132,8 @@ classdef rabbit_reconstruction_tab < handle
     %   Freiburg. Its lineage: RHYTHM, Gloschat et al.
     %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
     %   2012, AJP-Heart, PMID 22821993 (laughner). No RHYTHM code is
-    %   vendored; third_party/RHYTHM/NOTICE.md keeps the lineage and the MIT
-    %   notice (Efimov Lab GWU) of the adapted cone filter
-    %   (rabbit_mesh_cleanup.conefilt).
+    %   vendored; the adapted cone filter (rabbit_mesh_cleanup.conefilt)
+    %   keeps its MIT notice (Efimov Lab GWU).
     %   Mesh cleanup: alphaShape (Edelsbrunner & Muecke 1994, alphashape);
     %   screened Poisson (Kazhdan & Hoppe 2013, poisson-2013) only if used;
     %   ICP (Besl & McKay 1992, icp) not used.
@@ -2890,11 +2889,7 @@ classdef rabbit_reconstruction_tab < handle
             % is lifted onto the surface per face and saved as
             % cv_direction.mat (rabbit_rhythm_reproject
             % cv_face_directions); the speed files do not change with it.
-            % act_op: WEIFR's operator of the activation map
-            % (r.weifr_operator, [] when none): the speed and the direction
-            % are projected through it, so they take the activation's views
-            % and leave-one-out drops; built on its own, the CV projection
-            % would drop none.
+            % act_op: the activation's operator, so the CV keeps its views and drops
             % rec: the record for the manifests; res: the projection ([]
             % when none); warn: a warning for the step ('' when none).
             if nargin < 15, act_op = []; end
@@ -5679,7 +5674,7 @@ classdef rabbit_reconstruction_tab < handle
 
 
         function s = run_unit_scale(obj, run_dir)
-            %% The projection's UnitScale: 1 when the model is in mm, else the 1000 it has always had
+            %% UnitScale: 1 for a model in mm, else 1000
             ms = obj.run_metric(run_dir);
             s = 1000;
             if ~isempty(ms) && ms.applied, s = 1; end

@@ -2,69 +2,23 @@ classdef rabbit_multiview_projection
     %% WEIFR: multi-view angle-weighted projection of OM views onto a mesh
     % Collin Snitchler
     % 01.12.2026
-    % Projects per-view optical mapping maps (activation, conduction
-    % velocity speed, OM frames) onto a reconstruction mesh with the COLMAP
-    % cameras at each view's native resolution. rabbit_rhythm_reproject.run
-    % calls it with Method 'weifr' ('multiview' is kept as another name).
+    % Projects per-view optical mapping maps (activation, CV speed, OM
+    % frames) onto a reconstruction mesh with the COLMAP cameras. Each face
+    % blends the views that see it, weighted by cos(theta) times a
+    % cone-filtered silhouette edge weight, through one face x pixel matrix.
     % WEIFR: WEIghted reprojection of optical mapping data from Uniklinik
-    % FReiburg.
+    % FReiburg. Method lineage: the view assignment of RHYTHM (Gloschat C et
+    % al. Sci Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J
+    % Physiol Heart Circ Physiol 2012;303(7):H753-65, PMID 22821993); the
+    % cone filtered silhouette edge weight is RHYTHM's.
     %
-    % Method lineage: the view assignment of RHYTHM (Gloschat C et al. Sci
-    % Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J Physiol
-    % Heart Circ Physiol 2012;303(7):H753-65, PMID 22821993); the cone
-    % filtered silhouette edge weight is RHYTHM's.
-    %
-    % For each view:
-    %   - the cameras are the undistorted-workspace pinhole cameras (a
-    %     distortion model, if any, is applied with COLMAP's own formula);
-    %     a map pixel j is centred at j, the per-view shift [dx dy] is added
-    %     and the scale [sv sh] divides about pixel edges (project);
-    %   - a face is a candidate when it faces the camera (theta, the angle
-    %     between its normal and the ray from its centroid to the camera
-    %     centre, below 90 degrees), its centroid is inside the view, and it
-    %     passes the depth test: the mesh is z-buffered at the view's native
-    %     resolution (barycentric fill of every face's bounding box at the
-    %     pixel centres) and the face's centroid depth must not lie behind
-    %     the farthest of the four pixel centres around it by more than
-    %     DepthTolerance times its depth (0.5 % of the camera distance);
-    %   - the face's pixels are found by supersampling: n x n equal-area
-    %     sub-triangle centroids (n so that samples are at most half a
-    %     pixel apart, at most MAX_SAMPLE_LEVEL), each sent through the
-    %     camera to its nearest pixel; a face takes the area-weighted mean
-    %     of the data pixels it covers and counts only when at least
-    %     MIN_MASK_FRACTION of its samples land on the view's tissue mask
-    %     (the pixels with data);
-    %   - the edge weight is RHYTHM's: the view's silhouette (pixels the
-    %     mesh covers that have data) filtered with a cone
-    %     (rabbit_mesh_cleanup.conefilt) whose width is
-    %     EDGE_FILTER_FRACTION of the view's larger side (16 px on RHYTHM's
-    %     100 x 100 grid), read at the face centroid.
-    % Blend: a view contributes when theta <= AngleCap and its edge weight
-    % is at least the edge threshold (MinEdgeEdge); its weight is
-    % cos(theta) times the edge weight, normalised over the contributing
-    % views. A face seen only past the angle cap is filled from those views
-    % in the same way and is low confidence. Leave-one-out (on by
-    % default): a view further than DisagreeMs (15 ms) from the weighted
-    % consensus of the face's other views is dropped and the weights
-    % renormalised; this is decided on the activation map, and the CV maps
-    % and the OM video use the same final weights. Before any of this, each
-    % view's isolated late pixels (more than 30 ms later than the median of
-    % their 5 x 5 neighbourhood, or outside the beat window) are left out of the
-    % projection (outlier_filter); the 2-D maps are not changed, and the
-    % activation, the CV maps and the video share that one mask through the
-    % one matrix. Optionally each pixel is
-    % weighted by its SNR (upstroke amplitude over baseline noise of the OM
-    % frames).
-    % All of this is one sparse face x pixel matrix M (pixels of the four
-    % views stacked); the activation map, the CV maps and every OM frame
-    % are M times the stacked pixels.
-    %
-    % Classes (rabbit_rhythm_reproject.CLASS_NAMES): 1 DIRECT (one view
-    % has at least DIRECT_SHARE of the weight), 2 OVERLAP, 3 EDGE (no
-    % contributing view has an edge weight of at least 0.9), 4 low
-    % confidence (edge weight below 0.55, seen only past the angle cap,
-    % one view of less than half the weight left after leave-one-out, or
-    % views still disagreeing by more than DisagreeMs), 5 unassigned.
+    % Inputs (build):
+    %   views - 1 x 4 cell of per-view maps (NaN = no data)
+    %   cams - the COLMAP cameras; pts, cells, centroids, norms - the mesh
+    %   opts - AngleCap, DepthTolerance, MinEdgeEdge, DisagreeMs, ...
+    % Outputs:
+    %   op - the face x pixel operator M, weights and face classes
+    %   (1 DIRECT, 2 OVERLAP, 3 EDGE, 4 low confidence, 5 unassigned)
 
     properties (Constant)
         METHOD_NAME = 'weifr';           % the method's name in records
@@ -250,17 +204,7 @@ classdef rabbit_multiview_projection
         end
 
         function op = leave_one_out(op, views)
-            %% Drop a view that disagrees with the others' weighted consensus by more than DisagreeMs
-            % Per face, each used view's own value (per_view) is compared
-            % with the weighted mean of the other used views; the view
-            % furthest from its consensus (ties: the lower weight) is
-            % dropped when that distance is above DisagreeMs, and the
-            % weights are renormalised. Repeated while more than one view
-            % remains. dropped_view: the first view dropped (0 = none);
-            % n_dropped: how many. A face left with one view whose weight
-            % was below half before the drops is low confidence
-            % (one_low_left); a face whose remaining views still disagree is
-            % low confidence through its spread.
+            %% Drop the view furthest from the others' weighted mean while it differs by more than DisagreeMs
             lim = op.params.DisagreeMs;
             A = rabbit_multiview_projection.per_view(op, views);
             use = op.used;
@@ -313,10 +257,7 @@ classdef rabbit_multiview_projection
 
         function [vals, cover] = apply(op, views)
             %% Face values of a quantity on the four views, normalised by its own coverage
-            % vals = (M * x) ./ (M * valid): with the map the operator was
-            % built from, M * valid is 1 for every assigned face, so this is
-            % M * x; a quantity with fewer data pixels (a CV map) is the
-            % same blend over the pixels it has. NaN where no data.
+            % Normalised by each quantity's own data pixels
             nv = numel(views);
             valid = cell(1, nv);
             for v = 1:nv, valid{v} = double(isfinite(views{v})); end
@@ -422,13 +363,8 @@ classdef rabbit_multiview_projection
 
         function [views, rec] = outlier_filter(views, names, outlier_ms, window_ms, window_source, side)
             %% Leave out each view's isolated late pixels before sampling
-            % side 'late' (the default): a pixel is left out (NaN) when it
-            % is more than outlier_ms later than the median of the pixels
-            % with data in its 5 x 5 neighbourhood (itself included); early
-            % pixels are kept. side 'both': more than outlier_ms either
-            % way. Any pixel outside window_ms ([lo hi] ms, [] for none) is
-            % also left out. The maps are not changed elsewhere: only the
-            % copies projected here.
+            % late: > outlier_ms after its 5 x 5 median; both: either way
+            % Outside window_ms also dropped
             if nargin < 6 || isempty(side), side = 'late'; end
             side = char(side);
             if ~any(strcmp(side, {'late', 'both'}))
@@ -472,8 +408,7 @@ classdef rabbit_multiview_projection
         end
 
         function t = outlier_words(rec)
-            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms later than their neighbours)", one per view
-            % ("from their neighbours" when the record's side is 'both')
+            %% One line per view on its late pixels left out
             t = {};
             if ~isstruct(rec) || ~all(isfield(rec, {'views', 'n_late', 'n_pixels', 'outlier_ms'})), return; end
             nm = cellstr(rec.views);
@@ -588,10 +523,7 @@ classdef rabbit_multiview_projection
         function zbuf = zbuffer(U, V, Z, cells, nr, nc)
 
             %% Nearest camera depth of the mesh at every pixel centre (Inf where none)
-            % Every face in front of the camera fills its bounding box's
-            % pixel centres that lie inside it (barycentric test), with
-            % 1/z interpolated (exact under perspective). Vectorised in
-            % chunks of face-pixel pairs.
+            % Fill each face's bounding box (barycentric, 1/z interpolated), in chunks
             zbuf = inf(nr * nc, 1);
             u = reshape(U(cells), [], 3); v = reshape(V(cells), [], 3); z = reshape(Z(cells), [], 3);
             ok = all(z > 0, 2);
