@@ -77,21 +77,8 @@ function [V, F, report] = rabbit_membrane_fit(points, cams, opts)
 %   Cut and rim ..... "%% Finish: cut, largest piece, rim smoothing"
 %   Checks .......... "%% Checks"
 %
-% Licence of the ported code (MIT):
+% Licence of the ported code: licence pending.
 % Copyright (c) 2026 Collin Snitchler (ColDSnit)
-% Permission is hereby granted, free of charge, to any person obtaining a copy of this
-% software and associated documentation files (the "Software"), to deal in the Software
-% without restriction, including without limitation the rights to use, copy, modify, merge,
-% publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
-% to whom the Software is furnished to do so, subject to the following conditions:
-% The above copyright notice and this permission notice shall be included in all copies or
-% substantial portions of the Software.
-% THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
-% INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
-% PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
-% FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-% OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-% DEALINGS IN THE SOFTWARE.
 
 if nargin < 2 || isempty(cams)
     cams = struct([]);
@@ -144,7 +131,7 @@ quality = quality_checks(V, F, points, cams, cfg);
 time_checks = toc(t_checks);
 
 report = struct();
-report.method = 'membrane fit (MATLAB port of membrane_fit.py, MIT, Collin Snitchler)';
+report.method = 'membrane fit (MATLAB port of membrane_fit.py, Collin Snitchler; licence pending)';
 report.settings = cfg;
 report.points = size(points, 1);
 report.start_shape = struct('kind', 'icosphere on the cloud''s principal-axis ellipsoid', ...
@@ -717,9 +704,8 @@ if isempty(kept)
     % Nothing of the fitted surface lies near the cloud (e.g. silhouette masks that
     % disagree with the cameras squeezed the surface away from the points)
     error('rabbit_membrane_fit:NoSupportedSurface', ...
-        ['No part of the fitted surface lies within the support distance of the cloud, ' ...
-        'so nothing is left after the cut. If silhouette masks were used, check that they ' ...
-        'match the cameras, or fit without them.']);
+        ['No part of the fitted surface lies within the support distance of the cloud; ' ...
+        'nothing is left after the cut.']);
 end
 F1 = F(kept, :);
 labels = conncomp(face_adjacency(F1))';

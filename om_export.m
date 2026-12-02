@@ -347,10 +347,10 @@ classdef om_export
             % columns (footer_columns); left lines go in one text block at
             % the left edge, right lines in one from the middle, so the
             % columns line up whatever the font
-            % A first line "NOT FOR ANALYSIS ..." is
+            % A first line "WARN mesh coverage below 80 % ..." is
             % drawn in red over its own rows (blank at the top of every column)
             red = {};
-            if startsWith(lines{1}, 'NOT FOR ANALYSIS')
+            if startsWith(lines{1}, 'WARN mesh coverage below 80 %')
                 red = om_export.wrap_words(lines{1}, n_max);
                 red = reshape(cellstr(red), 1, []);
                 lines = lines(2:end);

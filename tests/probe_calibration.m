@@ -109,7 +109,7 @@ check('V5d', contains(txt18, sprintf('%.1f %sm/px at the cube (measured); %.0f m
 % with a focal sweep, its ends are named as the sweep's,
 % where its RMSE is lowest, and not as an uncertainty
 if isfield(q, 'focal_sweep')
-    check('V5e', contains(txt18, 'Focal length not determined by the cube') && contains(txt18, 'mm per pixel changes'), txt18);
+    check('V5e', contains(txt18, 'Focal sweep ') && contains(txt18, 'mm per pixel changes'), txt18);
 else
     fprintf('PROBE_SKIP V5e: this calibration has no focal sweep\n');
 end
@@ -581,7 +581,7 @@ write_json(mf, ms16);
 % a true minus sign, U+2212
 % "COLMAP and calibration rigs agree: baselines SD ..."
 % (this record has the SD only: no range, centres or focal)
-want16 = sprintf('COLMAP and calibration rigs agree: baselines SD 0.30 %%; focal length not determined by the cube; mm per pixel changes %s1.16 %% to +0.83 %% over 6000%s16000 px', char(8722), char(8211));
+want16 = sprintf('COLMAP and calibration rigs agree: baselines SD 0.30 %%; focal sweep 6000%s16000 px; mm per pixel changes %s1.16 %% to +0.83 %%', char(8211), char(8722));
 L16 = tb.metric_lines(rd);
 S16 = strjoin(tb.report_scale(rd), ' | ');
 V16 = tb.viewer_header_units(rd, 'mm');

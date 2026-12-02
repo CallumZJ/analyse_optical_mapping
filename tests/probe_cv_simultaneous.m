@@ -7,9 +7,12 @@ function probe_cv_simultaneous
 % there is an apparent speed. The warning names only those views, in
 % View1-View4 order, in whole ms, with the same words everywhere. Display
 % only: nothing computed changes. The CV tab
-% alert, History and Results say it in plain words ("Most of each view
-% activates at almost the same moment ..."); the Visualise caption keeps the
-% short form (simultaneous_warning(..., 'short')).
+% alert, History and Results give the measured facts ("View3: the middle
+% half of its pixels activate within 6 ms (limit 9 ms); speeds here are
+% unreliable."); the Visualise caption has the short form
+% (simultaneous_warning(..., 'short')).
+% 02.12.2026: the words are the facts only (the owner's message rule): no
+% cause and no advice.
 %   S1  a synthetic four-view map, View2 and View3 activating over about
 %       12 ms (5-95 %): the exact words; over 40 ms in every view: no warning
 %   S2  salt and pepper: 11 % of the pixels of every view far off (+300 ms,
@@ -37,17 +40,24 @@ pass = 0; fail = 0;                                         % check counters
         fprintf('%s %s: %s\n', tag, id, detail);
         if ok, pass = pass + 1; else, fail = fail + 1; end
     end
-words = @(list) ['Activation nearly simultaneous (middle half within 10 ms: ' list '): CV here is an apparent ' ...
-    'speed, not conduction speed'];   % the short form, kept for the Visualise captions
+words = @(list) ['Near-simultaneous (limit 10 ms): ' list '; speeds unreliable'];   % the short form, for the Visualise captions
 % the plain words of the CV tab alert, History and
-% Results; who: the views hit; vals: their IQRs (ms), given as a range
-    function t = plain(who, vals)
+% Results; who: '' (the whole map) or the views hit, as listed; vals: their
+% IQRs (ms), given as a range; limits: e.g. 'limit 10 ms'
+    function t = plain(who, vals, limits)
+        if nargin < 3, limits = 'limit 10 ms'; end
         lo = round(min(vals)); hi = round(max(vals));
         within = sprintf('%d', lo);
         if hi > lo, within = sprintf('%d%s%d', lo, char(8211), hi); end
-        t = sprintf(['%s at almost the same moment (middle half of pixels within %s ms, under 10 ms). ' ...
-            'Speeds from such small time differences are not true conduction velocities %s typical of ' ...
-            'sinus rhythm. Do not report them as CV; use a paced recording.'], who, within, char(8212));
+        if isempty(who)
+            t = sprintf('The middle half of the pixels activate within %s ms (%s); speeds are unreliable.', within, limits);
+        elseif contains(who, ',')
+            t = sprintf('%s: the middle half of their pixels activate within %s ms (%s); speeds there are unreliable.', ...
+                who, within, limits);
+        else
+            t = sprintf('%s: the middle half of its pixels activate within %s ms (%s); speeds here are unreliable.', ...
+                who, within, limits);
+        end
     end
 
 %% S1: four views, 30 columns each; a ramp along the columns sets each view's spread
@@ -59,7 +69,7 @@ V = repelem(1:4, 1, Wr) .* ones(H, 1);
 iqr_of = @(x) diff(prctile(x(:), [25 75]));
 w = rabbit_reconstruction_tab.simultaneous_warning(names, s);
 want_short = words(sprintf('View2 %d ms, View3 %d ms', round(iqr_of(ramp(12))), round(iqr_of(ramp(12.6)))));
-want = plain('In View2 and View3, most of each view activates', [iqr_of(ramp(12)), iqr_of(ramp(12.6))]);
+want = plain('View2, View3', [iqr_of(ramp(12)), iqr_of(ramp(12.6))]);
 w_short = rabbit_reconstruction_tab.simultaneous_warning(names, s, 'short');
 all40 = [ramp(40), ramp(40), ramp(40), ramp(40)] + 50;
 w40 = rabbit_reconstruction_tab.simultaneous_warning(names, rabbit_cv_map.view_spreads(all40, V));
@@ -74,14 +84,14 @@ all40_s = all40; all40_s(salt) = all40_s(salt) + 300;
 [ss, ~] = rabbit_cv_map.view_spreads(act_s, V);
 w_s = rabbit_reconstruction_tab.simultaneous_warning(names, ss);
 q595 = arrayfun(@(k) diff(prctile(act_s(V == k), [5 95])), 1:4);
-check('S2', ~isempty(regexp(w_s, '^In View2 and View3, most of each view activates at almost the same moment \(middle half of pixels within \d+(\S\d+)? ms, under 10 ms\)', 'once')) && ...
+check('S2', ~isempty(regexp(w_s, '^View2, View3: the middle half of their pixels activate within \d+(\S\d+)? ms \(limit 10 ms\)', 'once')) && ...
     isempty(rabbit_reconstruction_tab.simultaneous_warning(names, rabbit_cv_map.view_spreads(all40_s, V))) && all(q595(2:3) > 20), ...
     sprintf('IQR with salt %s, 5-95 %% with salt %s | "%s"', mat2str(ss, 4), mat2str(q595, 4), w_s));
 
 %% S5: single-view data
 [s1, n1] = rabbit_cv_map.view_spreads(ramp(12), ones(H, Wr));
 w1 = rabbit_reconstruction_tab.simultaneous_warning(n1, s1);
-check('S5', strcmp(w1, plain('Most of the map activates', iqr_of(ramp(12)))) && isscalar(s1) && ...
+check('S5', strcmp(w1, plain('', iqr_of(ramp(12)))) && isscalar(s1) && ...
     isempty(rabbit_reconstruction_tab.simultaneous_warning(n1, rabbit_cv_map.view_spreads(ramp(40), ones(H, Wr)))), w1);
 
 %% S3: through the app, single-view data (the whole map), Bayly with the defaults
@@ -119,8 +129,8 @@ rec12 = a.processed_data.CV_activation_spread;
 [cv40, al40] = press(ramp(40) + 50);
 ref12 = rabbit_cv_map.bayly(rabbit_cv_map.median3(ramp(4) + 50, ones(H, Wr)), 258 * ones(H, Wr), ones(H, Wr), 3, ...
     rabbit_cv_map.default_window(204.0136));   % 10 ms
-check('S3', isscalar(al12) && startsWith(al12{1}, 'Most of the map activates at almost the same moment (middle half of pixels within ') && ...
-    endsWith(al12{1}, 'Do not report them as CV; use a paced recording.') && strcmp(h12{1}, al12{1}) && ...
+check('S3', isscalar(al12) && startsWith(al12{1}, 'The middle half of the pixels activate within ') && ...
+    endsWith(al12{1}, '; speeds are unreliable.') && strcmp(h12{1}, al12{1}) && ...
     strcmp(rec12.warning, al12{1}) && isempty(al40) && isempty(a.processed_data.CV_activation_spread.warning) && ...
     isequaln(cv12, ref12) && ~isempty(cv40), sprintf('%s | IQR %.3g ms', strjoin(al12, ' '), rec12.iqr_ms));
 
@@ -134,18 +144,15 @@ c6 = rabbit_cv_map.simultaneous_check(act6, V, Sv);
 n6 = [30 * Wr, 40 * Wr, 40 * Wr, 40 * Wr];
 want_lim = sqrt(n6) .* [0.250 0.260 0.255 0.262] / 3;
 iqr4 = iqr_of(ramp(4));
-w6 = sprintf(['In View2 and View3, most of each view activates at almost the same moment (middle half of pixels ' ...
-    'within %d ms, under %s%s%s ms, the time the middle half of each view takes at 1.5 m/s (view size / 3)). ' ...
-    'Speeds from such small time differences are not true ' ...
-    'conduction velocities %s typical of sinus rhythm. Do not report them as CV; use a paced recording.'], ...
-    round(iqr4), num2str(want_lim(3), 2), char(8211), num2str(want_lim(2), 2), char(8212));
+w6 = plain('View2, View3', iqr4, sprintf('limits %s%s%s ms', num2str(min(want_lim(2:3)), 2), char(8211), ...
+    num2str(max(want_lim(2:3)), 2)));
 legacy = rabbit_cv_map.simultaneous_check(act6, V);
 rec6 = rabbit_reconstruction_tab.simultaneous_from_record(jsondecode(jsonencode(struct('activation_spread', c6))));
 short6 = rabbit_reconstruction_tab.simultaneous_from_record(jsondecode(jsonencode(struct('activation_spread', c6))), 'short');
 check('S6', max(abs(c6.warn_below_ms - want_lim)) < 1e-9 && isequal(c6.n_px, n6) && strcmp(c6.warning, w6) && ...
-    strcmp(rec6, w6) && all(legacy.warn_below_ms == 10) && contains(legacy.warning, 'under 10 ms') && ...
-    contains(short6, ['under the time the middle half of each view takes at 1.5 m/s, view size / 3): CV here is ' ...
-    'an apparent speed']) && ~contains(short6, 'mm/ms'), ...   % the Visualise short form too
+    strcmp(rec6, w6) && all(legacy.warn_below_ms == 10) && contains(legacy.warning, '(limit 10 ms)') && ...
+    strcmp(short6, sprintf('Near-simultaneous: View2 %d ms < %s ms, View3 %d ms < %s ms; speeds unreliable', ...
+    round(iqr4), num2str(want_lim(2), 2), round(iqr4), num2str(want_lim(3), 2))) && ~contains(short6, 'mm/ms'), ...   % the Visualise short form too
     sprintf('limits %s ms | "%s"', mat2str(c6.warn_below_ms, 3), c6.warning));
 
 %% S4: the projection's record, through JSON, and the Visualise CV caption

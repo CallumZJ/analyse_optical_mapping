@@ -368,10 +368,8 @@ classdef rabbit_mesh_alignment
             all_pass = isempty(failed);
             r.ok = all_pass;
             for k = 1:numel(warned)
-                r.warnings{end+1} = sprintf(['Alignment check WARN - %s (%s): the mesh lines up, but this ' ...
-                    'check is below its ideal value. Measured: %s. The mesh is used and the run continues; see ' ...
-                    'Help, Limitations.'], rabbit_mesh_alignment.check_names(warned(k)), warned{k}, ...
-                    r.gates.(warned{k}).measured.summary);
+                r.warnings{end+1} = sprintf('Alignment check WARN - %s (%s): %s. The run continues.', ...
+                    rabbit_mesh_alignment.check_names(warned(k)), warned{k}, r.gates.(warned{k}).measured.summary);
             end
             if ~all_pass
                 r.err = sprintf('These alignment checks failed: %s. The run stops here for review; details are in the alignment JSON.', ...
@@ -985,8 +983,7 @@ classdef rabbit_mesh_alignment
             % (filter_cameras: pinhole cameras with a mask of their size)
             if isempty(mask_root) || ~isfolder(mask_root)
                 verdict = 'WARN';
-                meas = struct('n_images', 0, 'summary', ['not measured: there are no tissue masks, so a mesh ' ...
-                    'that is too small or shifted is not caught by its outline']);
+                meas = struct('n_images', 0, 'summary', 'not measured: no tissue masks');
                 return;
             end
             [cams0, imgs0] = rabbit_mesh_cleanup.read_colmap_model(images_bin);

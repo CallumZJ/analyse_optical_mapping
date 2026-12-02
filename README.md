@@ -276,7 +276,7 @@ Code and methods by others that these additions use, adapt or follow:
   Exchange, BSD licence. A copy is in `third_party/FilterM`, and the app adds
   it to the path only when no other copy is found.
 - **Membrane fit**, the default mesh. Collin Snitchler (2026), a MATLAB port of
-  his own Python membrane_fit.py (MIT licence; not published separately). The
+  his own Python membrane_fit.py (licence pending; not published separately). The
   method is a Laplacian-regularised least-squares fit: a closed surface pulled
   towards the dense cloud and held inside the camera silhouettes, with the
   uniform graph Laplacian of its displacement as the bending term.

@@ -25,8 +25,8 @@ function probe_cv_tab_display
 %       height, so New zero is not cut
 %   T8  R5: the colour bar reads "CV (m/s)", also for a map whose views
 %       activate nearly simultaneously
-%   T9  CV mean's message ends with the note on
-%       red streaks along a view seam or edge, and CV mean's tooltip has it
+%   T9  CV mean's message and its tooltip have no note on red streaks
+%       along a view seam or edge
 %   T10 S4: the CV settings keep the method and the
 %       outlier test at CV map time; the records use them; after the
 %       method changes the CV map is not projected
@@ -154,8 +154,8 @@ m9 = '';
 if numel(d9) > n9, m9 = d9(end).message; end
 % and in a tooltip by the CV map (the colour bar and axes take none): CV mean's
 tt9 = strjoin(cellstr(a.CVmean.Tooltip), ' ');
-check('T9', endsWith(strtrim(m9), ['Note: red streaks along a view seam or edge are fitting artefacts, not ' ...
-    'fast tissue.']) && contains(tt9, 'Red streaks along a view seam or edge are fitting artefacts, not fast tissue.'), ...
+check('T9', ~isempty(m9) && ~contains(m9, ['Note: red streaks along a view seam or edge are fitting artefacts, not ' ...
+    'fast tissue.']) && ~contains(m9, 'red streaks') && contains(tt9, 'Summarise the speeds of the CV map.') && ~contains(tt9, 'Red streaks'), ...
     [strrep(m9, newline, ' / ') ' | tooltip: ' tt9]);
 
 %% T5
