@@ -1,5 +1,5 @@
 function probe_view_numbering_and_records
-%% Probe: view numbering, alignment check names, run records, RHYTHM stand-ins
+%% Probe: view numbering, alignment check names, run records
 % Collin Snitchler
 % 07.10.2026
 % Checks, without COLMAP or a GUI, that:
@@ -8,9 +8,7 @@ function probe_view_numbering_and_records
 %   - alignment failures name the checks in words, not codes;
 %   - the run manifest records the ROI file's FOV mapping when it has one,
 %     and otherwise labels the test-data values as reference values;
-%   - the run manifest counts the run's own images (views, frames);
-%   - the msgbox/waitbar stand-ins written for dataProjection02 stay
-%     hidden, keep MATLAB's Tags, and rhythm_cleanup removes only them.
+%   - the run manifest counts the run's own images (views, frames).
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_view_numbering_and_records"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
@@ -76,29 +74,6 @@ record('P6 the images of the run are counted', ...
     sprintf('%d images, frames %s', d.total_images, mat2str(d.frames)));
 d0 = tab.image_discovery_contract(fullfile(root, 'none'));
 record('P7 no images: reference values, labelled', contains(d0.source, 'reference values'), d0.source);
-
-%% RHYTHM msgbox/waitbar stand-ins and the selective clean-up
-work = fullfile(root, 'rhythm_work');
-mkdir(work);
-rabbit_rhythm_reproject.write_rhythm_stubs(work);
-figs0 = findall(0, 'type', 'figure');
-here = cd(work);
-h1 = msgbox('Projecting....');
-h2 = waitbar(0, 'Projection and mapping...');
-waitbar(0.5);
-in_work = startsWith(which('msgbox'), work) && startsWith(which('waitbar'), work);
-hidden = strcmp(get(h1, 'Visible'), 'off') && strcmp(get(h2, 'Visible'), 'off');
-tags = strcmp(get(h1, 'Tag'), 'Msgbox_') && strcmp(get(h2, 'Tag'), 'TMWWaitbar');
-fraction = getappdata(h2, 'fraction');
-other = figure('Visible', 'off', 'Tag', 'probe_keep');
-rabbit_rhythm_reproject.rhythm_cleanup(here, figs0, work);
-record('P8 stand-ins are hidden, keep the Tags and follow waitbar(x)', ...
-    in_work && hidden && tags && fraction == 0.5, ...
-    sprintf('in work %d hidden %d tags %d fraction %g', in_work, hidden, tags, fraction));
-record('P9 rhythm_cleanup removes only the stand-ins and the folder', ...
-    ~isvalid(h1) && ~isvalid(h2) && isvalid(other) && ~isfolder(work) && strcmp(pwd, here) && ...
-    ~startsWith(which('msgbox'), work), which('msgbox'));
-delete(other);
 
 fprintf('PROBE_VIEW_NUMBERING_AND_RECORDS RESULT: %d passed, %d failed\n', pass, fail);
 if fail ~= 0

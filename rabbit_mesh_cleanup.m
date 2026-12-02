@@ -97,9 +97,9 @@ classdef rabbit_mesh_cleanup
     %   COLMAP model ........... "= read_colmap_model("
 
     properties (Constant)
-        MIN_ANGLE_DIRECT = 95;  % RHYTHM dataProjection02 minangleDIRECT
-        MIN_EDGE_DIRECT = 0.9;  % RHYTHM dataProjection02 minedgeDIRECT
-        EDGE_FILT_VAL = 16;     % RHYTHM dataProjection02 edgefiltval
+        MIN_ANGLE_DIRECT = 95;  % RHYTHM's minangleDIRECT (Gloschat et al. 2018)
+        MIN_EDGE_DIRECT = 0.9;  % RHYTHM's minedgeDIRECT
+        EDGE_FILT_VAL = 16;     % RHYTHM's edgefiltval
         MIN_M4_WITHIN_10DEG = 0.98;  % membrane M4 FAIL limit (membrane_verdicts)
         MIN_VERTEX_DIRECT = 0.75;    % membrane M9 FAIL limit (membrane_verdicts)
         MIN_VIEW_SILHOUETTE_IOU = 0.6;  % view_silhouette_check: a view's masks fit the mesh below this
@@ -343,7 +343,7 @@ classdef rabbit_mesh_cleanup
                     [m9_pass, m9_meas] = rabbit_mesh_cleanup.direct_visibility_gate( ...
                         work, b9.nrm_o, b9.faces, cameras, images, vis(keep), lookns);
                     r.gates.M9 = struct('pass', m9_pass, 'measured', m9_meas, ...
-                        'criterion', 'langle >= 95 AND ledge >= 0.9 (RHYTHM dataProjection02; Gloschat 2018 PMID 29440763; Laughner 2012 PMID 22821993)', ...
+                        'criterion', 'langle >= 95 AND ledge >= 0.9 (RHYTHM''s view rule; Gloschat 2018 PMID 29440763; Laughner 2012 PMID 22821993)', ...
                         'candidate', struct('alpha_mult', b9.alpha_mult, 'alpha', b9.alpha, 'n_faces', b9.n_faces));
                 end
                 r.err = sprintf(['Alpha shape: none of the %d tried surfaces passed the surface checks; ' ...
@@ -1998,7 +1998,7 @@ classdef rabbit_mesh_cleanup
 
         % =============================================================
         % M9: RHYTHM DIRECT visibility gate (langle >= 95 deg and
-        % ledge >= 0.9; the dataProjection02 constants). Per-vertex, using
+        % ledge >= 0.9; RHYTHM's constants). Per-vertex, using
         % the .vis association and the COLMAP camera model (SIMPLE_PINHOLE
         % exact; the RHYTHM camera conversion reproduces COLMAP pinhole
         % pixels to ~3e-14 px).
@@ -2036,7 +2036,7 @@ classdef rabbit_mesh_cleanup
             % ledge per (vertex, seeing camera): cone-filtered edge weight
             % of the view's silhouette (RHYTHM conefilt, replicated inline;
             % EDGE_FILT_VAL = 16). Only front faces (langle > 90). As in
-            % dataProjection02 the silhouette is the whole projected mesh,
+            % RHYTHM the silhouette is the whole projected mesh,
             % hole-filled; building it from only the vertices that see the
             % camera left a scatter of dots, so ledge stayed near 0.1.
             ledge = cell(n, 1);
@@ -2133,7 +2133,7 @@ classdef rabbit_mesh_cleanup
             % neighbouring samples land at most half a pixel apart, the
             % samples are rounded to pixels and the result is hole-filled
             % (the same sampling rabbit_rhythm_reproject uses for the
-            % dataProjection02 silhouettes).
+            % RHYTHM's silhouettes).
             R = rabbit_mesh_cleanup.qvec2rot(im.qvec);
             f = par(1); cx = par(2); cy = par(3);
             Xc = xyz * R' + im.tvec(:)';
@@ -2239,9 +2239,9 @@ classdef rabbit_mesh_cleanup
         end
 
         function out = conefilt(data, width, slope)
-            %CONEFILT Replicates the vendored RHYTHM conefilt.m (ORIENT
-            %files, dataProjection02 edgefiltval 16): a cone kernel
-            %convolved with the mask ('same').
+            %CONEFILT Adapted from RHYTHM-2.0's ORIENT_files/conefilt.m
+            %(MIT, Efimov Lab GWU; see third_party/RHYTHM/NOTICE.md),
+            %edgefiltval 16: a cone kernel convolved with the mask ('same').
             kernel = zeros(width, width);
             for i = 0:width - 1
                 for j = 0:width - 1

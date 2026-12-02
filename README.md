@@ -96,12 +96,14 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   History, the Results box and the Visualise CV caption warn that CV there is
   an apparent speed.
 - **Reprojection**: the activation map, the frames and the conduction velocity
-  of the Analysis tabs are put onto the mesh with RHYTHM
-  (`rabbit_rhythm_reproject.m`) and shown in Visualise.
+  of the Analysis tabs are put onto the mesh with WEIFR (WEIghted
+  reprojection of optical mapping data from Uniklinik FReiburg;
+  `rabbit_rhythm_reproject.m`; its lineage is RHYTHM, see "Credits and
+  sources") and shown in Visualise.
 - **Segmentation**: the masks for the reconstruction use the threshold of
   segmentationAssist (`rabbit_segmentation_core.m`, `_masks.m`, `_preview.m`).
 - **Confidence of the projection**: each projected face has a class (1 direct,
-  2 overlap, 3 edge at RHYTHM's 0.55, 4 low confidence, 5 unassigned), saved
+  2 overlap, 3 edge at the default 0.55, 4 low confidence, 5 unassigned), saved
   next to the projection. Visualise's "Low-confidence fills" checkbox shows or
   greys out class 4; it starts unticked when the edge weight is below 0.55.
 - **Conduction velocity direction**: the CV vectors of each view are lifted onto
@@ -254,19 +256,18 @@ Code and methods by others that these additions use, adapt or follow:
   Ambiguity-Resilient Multi-View Stereo via Adaptive Patch Deformation,
   Pattern Recognition 112593. https://github.com/whoiszzj/APDe-MVS. It is run
   as an outside program.
-- **RHYTHM 2.0**, for projecting the optical mapping data onto the mesh.
+- WEIFR: Collin Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg; following the projection approach of RHYTHM (Gloschat et al. 2018) and Laughner et al. (2012).
+  The projection of the optical mapping data onto the mesh
+  (`rabbit_rhythm_reproject.m`, `rabbit_multiview_projection.m`).
+- **RHYTHM 2.0**, the lineage of the projection; its cone filter is adapted
+  in `rabbit_mesh_cleanup.conefilt`.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
   Panoramic Optical Mapping, Sci Rep 8:2921 (PMID 29440763), Efimov Lab, MIT
   licence. The software lineage is Laughner J.I. et al. (2012) Am J Physiol
-  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). Nine files are copied
-  unchanged in `third_party/RHYTHM`; `NOTICE.md` there lists them with their
-  hashes. https://github.com/optocardiography/RHYTHM-2.0
-  RHYTHM's own files build on others' work: imdist.m on Janne Heikkilä's
-  camera model (Heikkilä J. (2000) Geometric Camera Calibration Using Circular
-  Control Points, IEEE TPAMI 22(10):1066-1077); pred.m and dataProjection02.m
-  on code by Matt W. Kay (about 2002-2004, as their headers say);
-  convex_intersect.m on the algorithm in J. O'Rourke, Computational Geometry
-  in C, Cambridge University Press (its header gives 1996).
+  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). No RHYTHM source is
+  shipped; `third_party/RHYTHM` keeps its licence and a `NOTICE.md` on the
+  lineage and the adapted cone filter.
+  https://github.com/optocardiography/RHYTHM-2.0
 - **pyCamSet**, for the rig calibration. Robin Laven and contributors,
   https://github.com/rlav440/pyCamSet, Apache-2.0 licence. It is run as an
   outside Python package. Its closed-form seed follows Zhang Z. (2000) A
@@ -336,9 +337,8 @@ Do not use `addpath(genpath(...))`: `tests/helpers/headless` holds stand-ins
 for `uialert`, `uiconfirm`, `uigetfile`, `inputdlg` and other dialogs, and
 on the path they replace MATLAB's own.
 
-The app adds its two shipped folders when it needs them: `third_party/FilterM`
-when no FiltFiltM is found (`om_require_function.m`), and `third_party/RHYTHM`
-at the first projection (`rabbit_rhythm_reproject.ensure_rhythm_path`).
+The app adds its shipped folder `third_party/FilterM` when no FiltFiltM is
+found (`om_require_function.m`).
 
 `OM_APP_HEADLESS=1` hides the windows and the questions, for scripts and
 tests. Leave it unset for normal use.
@@ -486,7 +486,8 @@ checks that need no data still run. Their variables:
 | Variables | Probes | Data |
 |---|---|---|
 | `OM_REDO_DS`, `OM_REDO_STEM`, `OM_REDO_RUN` | probe_activation_relative, probe_activation_zero, probe_confidence_classes, probe_cv_arrow_gradient, probe_cv_arrows, probe_cv_projection, probe_cv_range, probe_cv_surface_speed, probe_edge_threshold, probe_export_visuals (X6), probe_reproject_redo, probe_results_box, probe_rhythm_marker (R3b), probe_saved_warnings, probe_view_orientation, probe_visualise_details_layout, probe_visualise_face_csv, probe_visualise_live_captions | a copy of `<stem>.matom` with a COMPLETED run: `<dataset folder>`, the stem, and the run id. A probe that changes it works on its own copy under `tempdir` (`tests/helpers/om_redo_copy.m`), removed afterwards; one that only reads it reads it in place and reports any change (`SHARED_COPY_CHANGED`) |
-| `OM_EDGE_BASELINE`, `OM_EDGE_MODE`, `OM_EDGE_REPO` | probe_edge_threshold (all three), probe_cv_projection (`OM_EDGE_BASELINE`) | a projection made by an earlier version of the code, to compare with |
+| `OM_EDGE_BASELINE_WEIFR` | probe_edge_threshold (E1b), probe_cv_projection (C1b) | the WEIFR baseline: a projection of those probes' map and frames at edge weight 0.55, made by `tests/helpers/make_weifr_edge_baseline.m` from the code to compare with (its `provenance.txt` names the commit and the filter variant); unset, E1b and C1b are reported as not run |
+| `OM_EDGE_MODE`, `OM_EDGE_REPO` | probe_edge_threshold | `OM_EDGE_MODE=baseline` writes the WEIFR baseline to `OM_EDGE_BASELINE_WEIFR` (the helper above sets both); `OM_EDGE_REPO` runs another app folder |
 | `OM_TEST_SPREAD_DS`, optional | probe_results_box, probe_visualise_live_captions | a dataset copy whose activation spreads more than 80 ms |
 | `OM_ALIGN_OM`, `OM_ALIGN_REC`, `OM_ALIGN_ROI`, `OM_ALIGN_RUN` | probe_om_alignment_image | a dataset copy whose run stopped at the projection check |
 | `OM_FOV_PROBE_SMALL`, `OM_FOV_PROBE_LARGE` | probe_fov_measure | two recordings of one camera with different areas of interest |
@@ -592,8 +593,8 @@ Where a run's state lives, and which copy wins (also in the header of
 | COLMAP readers | `% 3. COLMAP readers` |
 | PLY reader | `% 4. PLY mesh reader` |
 | Mesh topology | `% 5. Mesh topology` |
-| The projection (shipped RHYTHM code); CV direction lift | `% 6. The projection` |
-| MATLAB transcription of `dataProjection02` (fallback) | `% 6a. FALLBACK` |
+| Conduction velocity on the mesh (CV direction lift), settings | `% 6. Conduction velocity on the mesh` |
+| WEIFR, the default projection (`rabbit_multiview_projection.m`) | `% 6b. WEIFR` |
 | Exports (CDF, PLY, video, confidence, manifest) | `% 7. Exports` |
 
 ### rabbit_cv_map.m (about 930 lines): the Conduction Velocity tab's methods

@@ -210,7 +210,7 @@ if isempty(getenv('OM_DENSE_SKIP_GUI'))
         g = r.ReconstructionCloudSourceLabel.Parent;
         fits = inside(2) >= 0 && inside(2) + inside(4) <= g.Position(4) + 1;
         % the drop-down needs about 95 px for "APDe-MVS" in full; at the
-        % narrow width the label column is set by "Edge weight (RHYTHM
+        % narrow width the label column is set by "Edge weight (default
         % 0.55)" (about 150 px) already, so only a usable width is asked there
         dw_min = 95 - 25 * (size_k{1}(1) < default_size(1));
         room_ok = room_ok && lw >= 140 && dw >= dw_min && isempty(over) && fits;

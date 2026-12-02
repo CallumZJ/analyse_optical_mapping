@@ -50,7 +50,7 @@ function [V, F, report] = rabbit_membrane_fit(points, cams, opts)
 %      as the cloud has points, at most 3 levels and at most 200 000 faces
 %      (output_subdivisions sets the levels, 0 = off, within the same face cap). The
 %      projected activation is stored per vertex, so a coarse fit mesh would show it
-%      coarsely; the pure RHYTHM projection samples the faces itself.
+%      coarsely.
 %
 % Source: a port of the author's unpublished Python membrane fit,
 % membrane_fit.py, by Collin Snitchler (ColDSnit). Defaults are the original's, with the

@@ -20,8 +20,12 @@ function probe_visualise_face_csv
 %       cv_confidence.mat (R2)
 %   C4  views: each assigned face names the views it took its value from,
 %       per role (face_views of activation_confidence.mat and of
-%       cv_confidence.mat, View1-View4 through the regions file), one view
-%       for DIRECT faces, two or more for OVERLAP; empty for unassigned faces
+%       cv_confidence.mat, View1-View4 through the regions file): the
+%       listed views are exactly the face's face_views, view by view; a
+%       DIRECT face lists its dominant view (the largest of its
+%       view_weights; WEIFR's DIRECT means that view holds most of the
+%       weight, so weak other views may be listed too), OVERLAP lists two or
+%       more, unassigned faces none
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM and
 % OM_REDO_RUN as probe_reproject_redo.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_visualise_face_csv" -noFigureWindows
@@ -123,9 +127,11 @@ results = add(results, 'C3 activation, CV image plane and surface, class: the pr
     nnz(~isnan(act)), nnz(~isnan(cvv)), nnz(~isnan(ss)), nnz(cls ~= ccls)));
 
 %% C4
-ok4 = views_ok(cells(:, 6), conf, cls, n) && views_ok(cells(:, 8), cconf, ccls, n);
-results = add(results, 'C4 activation_views, cv_views: the views each face took that value from, View1-View4; empty when unassigned', ok4, ...
-    sprintf('examples: %s', strjoin(unique(cells(cells(:, 8) ~= "", 8))', ', ')));
+[oka, why_a, multi_a] = views_ok(cells(:, 6), conf, cls, n);
+[okc, why_c, multi_c] = views_ok(cells(:, 8), cconf, ccls, n);
+results = add(results, 'C4 activation_views, cv_views: the views each face took that value from, View1-View4; empty when unassigned', oka && okc, ...
+    sprintf('activation: %s; CV: %s; DIRECT faces listing more than one view (information): %d activation, %d CV; examples: %s', ...
+    why_a, why_c, multi_a, multi_c, strjoin(unique(cells(cells(:, 8) ~= "", 8))', ', ')));
 
 %% Summary
 n_pass = sum([results.ok]);
@@ -150,12 +156,54 @@ v = double(fread(fid, Inf, 'float32'));
 end
 
 
-function ok = views_ok(col, conf, cls, n)
+function [ok, why, n_multi] = views_ok(col, conf, cls, n)
 % One role's views column against its confidence file (C4)
+% ok: every check holds; why: the first that does not ('all hold'
+% otherwise); n_multi: DIRECT faces listing more than one view
+ok = false;
+n_multi = 0;
+if ~isfield(conf, 'view_names') || ~isfield(conf, 'face_views')
+    why = 'no view_names or face_views in the confidence file';
+    return;
+end
+if ~isfield(conf, 'view_weights')
+    why = 'no view_weights in the confidence file, so the dominant view cannot be told';
+    return;
+end
 fvw = logical(conf.face_views);
-nv = arrayfun(@(k) numel(strsplit(col(k), '+')) * (col(k) ~= ""), (1:n)');
-ok = all(nv == sum(fvw, 2)) && all(nv(cls == 1) == 1) && all(nv(cls == 2) >= 2) && all(col(cls == 5) == "") && ...
-    all(startsWith(col(nv > 0), "View")) && isfield(conf, 'view_names');
+wts = double(conf.view_weights);
+% The View number of each face_views column (ROI order), from view_names
+num = cellfun(@(s) str2double(regexp(char(s), '\d+$', 'match', 'once')), cellstr(conf.view_names(:)'));
+if numel(num) ~= size(fvw, 2) || any(isnan(num)) || size(wts, 2) ~= size(fvw, 2) || size(wts, 1) ~= n
+    why = 'view_names, face_views and view_weights do not match';
+    return;
+end
+listed = false(n, numel(num));
+for k = 1:n
+    if col(k) == "", continue; end
+    parts = strsplit(col(k), '+');
+    if ~all(startsWith(parts, "View")), why = sprintf('face %d: "%s" is not View<n>', k, col(k)); return; end
+    [hit, j] = ismember(str2double(extractAfter(parts, 4)), num);
+    if ~all(hit), why = sprintf('face %d: "%s" names a view the file does not have', k, col(k)); return; end
+    listed(k, j) = true;
+end
+nv = sum(listed, 2);
+[~, dom] = max(wts, [], 2);
+dom_listed = listed(sub2ind(size(listed), (1:n)', dom));
+d1 = cls == 1;
+n_multi = nnz(d1 & nv > 1);
+if ~isequal(listed, fvw)
+    why = sprintf('%d faces list views other than their face_views', nnz(any(listed ~= fvw, 2)));
+elseif any(nv(d1) < 1) || ~all(dom_listed(d1))
+    why = sprintf('%d DIRECT faces do not list their dominant view', nnz(d1 & ~dom_listed));
+elseif any(nv(cls == 2) < 2)
+    why = sprintf('%d OVERLAP faces list fewer than two views', nnz(cls == 2 & nv < 2));
+elseif any(col(cls == 5) ~= "")
+    why = sprintf('%d unassigned faces list views', nnz(cls == 5 & col ~= ""));
+else
+    ok = true;
+    why = 'all hold';
+end
 end
 
 
