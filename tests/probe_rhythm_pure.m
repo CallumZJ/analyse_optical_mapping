@@ -305,7 +305,7 @@ end
 record('V2 no .m in the repository calls a removed RHYTHM helper or projection path', ...
     n_files > 50 && isempty(hits) && isempty(on_path), ...
     sprintf('%d .m files scanned for %d names; calls: %s; on the path: %s', n_files, numel(gone), ...
-    strjoin([hits, {'none'}], '; '), strjoin([on_path, {'none'}], '; ')));
+    none_if_empty(hits), none_if_empty(on_path)));
 
 fprintf('PROBE_RHYTHM_PURE RESULT: %d passed, %d failed\n', pass, fail);
 if fail ~= 0
@@ -406,6 +406,12 @@ sc.centroid = centroid;
 sc.centres = centres;   % camera centres, ROI rows 1-4
 sc.expected_view = expected_view;
 sc.expected = expected;
+end
+
+function s = none_if_empty(c)
+% The items joined with "; ", or 'none'
+s = strjoin(c, '; ');
+if isempty(s), s = 'none'; end
 end
 
 function [hits, n_files] = removed_calls(repo_dir, names)
