@@ -368,7 +368,7 @@ calibration window for pyCamSet) and then remembered.
 | APDe-MVS (`APD.exe` and `run.py`), optional | the "APDe-MVS + COLMAP" dense cloud | `APD.exe --help` runs (it needs its OpenCV, Boost and CUDA DLLs next to it or on the PATH); `<python> run.py --help` exits 0 |
 | Python for APDe-MVS | `run.py` | `<python> -c "import sys; print(sys.version)"` runs |
 | An NVIDIA GPU and driver | `patch_match_stereo`, `apde_run`, GPU SfM recipes | `nvidia-smi` answers and the GPU has at least 1024 MiB free (without `nvidia-smi`, MATLAB's `gpuDevice` is asked instead) |
-| pyCamSet checkout and a Python with its packages (numpy included) | rig calibration (Step 2, Calibrate...) | the calibration job runs `rabbit_pycamset_calibrate.py` with that Python and checkout |
+| pyCamSet checkout and a Python with its packages (numpy included); see "Python tools" | rig calibration (Step 2, Calibrate...) | the calibration job runs `rabbit_pycamset_calibrate.py` with that Python and checkout; Check tools offers the Python set-up when neither is usable |
 
 The outside programs run through `job_wrapper.ps1` (Windows PowerShell, a
 Job Object), so Cancel stops the whole tool. These steps therefore run on
@@ -420,6 +420,85 @@ The run's step records and the Results box use these codes
 M1-M10 are measured in `rabbit_mesh_cleanup.m`, A1-A6 in
 `rabbit_mesh_alignment.m`. Each gives PASS, WARN or FAIL; a FAIL stops the
 run.
+
+## Python tools
+
+The rig calibration (Step 2, Calibrate..., Open in pyCamSet... and Link
+camera set...) runs pyCamSet with a Python of its own. One command makes it,
+in a conda environment that touches no other Python on the computer, from
+the repository folder:
+
+| System | Command |
+|---|---|
+| Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File setup\setup_python.ps1` |
+| macOS, Linux | `bash setup/setup_python.sh` |
+
+Or, in the app, File > Set up Python tools (calibration and
+reconstruction)..., which runs the same script with a progress window and a
+log (in `prefdir`), and fills in the pyCamSet Python and checkout. When
+Calibrate... or Check tools finds no working pyCamSet Python, its message
+offers the same. COLMAP and APDe-MVS are not included (see "Reconstruction
+tab setup").
+
+What the script does (about 5-15 minutes, internet needed):
+
+1. finds conda or mamba: `-Conda`/`--conda`, else `CONDA_EXE`, the PATH,
+   then the usual install folders (`miniforge3`, `mambaforge`, `miniconda3`,
+   `anaconda3` in the home folder and the system's program-data folders).
+   With none, it downloads the Miniforge installer for this system from
+   conda-forge's GitHub releases, checks its published SHA-256 and installs
+   it for this user only (`~/miniforge3`), without administrator rights and
+   without changing the PATH or the shell's start-up files;
+2. makes the environment `om-analysis` from `environment.yml` (Python 3.11
+   and pyCamSet's packages, conda-forge only), or brings it up to date when
+   it is there. It never changes base, nor an environment it did not make
+   (it marks its own with a `.om-python-setup` file in `<environment>-tools`);
+3. clones pyCamSet into `<environment>-tools/pyCamSet` (with git, or the
+   GitHub archive when git is missing, its commit then in
+   `PYCAMSET_COMMIT.txt`) and installs it with `pip install -e`; installs
+   PuzzleBoard (the PuzzleBoardCube detector) at a pinned commit;
+4. checks that pyCamSet and the key packages import from that folder
+   (`setup/om_python_check.py`) and ends with one line a program can read:
+   `OM_PYTHON_SETUP_RESULT {"ok": true, "python": "...", "pycamset": "...", ...}`.
+
+The app's "pyCamSet checkout" is the cloned folder: the calibration puts it
+first on Python's path and needs its `pyCamSet` package folder, as with a
+checkout made by hand. Running the script again updates the environment and
+the checkout (a checkout with local changes is left alone and reported).
+
+Options (PowerShell / bash):
+
+| Option | What it does |
+|---|---|
+| `-Name` / `--name <env>` | another environment name |
+| `-Prefix` / `--prefix <folder>` | an environment at that path instead |
+| `-Locked` / `--locked` | the exact versions of `environment.lock.yml` (Python 3.12.9; the versions of an existing pyCamSet environment) |
+| `-Conda` / `--conda <path>` | the conda (or mamba) to use |
+| `-NoDownload` / `--no-download` | fail instead of downloading Miniforge |
+| `-PycamsetRef` / `--pycamset-ref <commit or branch>`, or `OM_PYCAMSET_REF` | the pyCamSet version (default: the `development` branch) |
+| `-PycamsetSource` / `--pycamset-source <folder>`, or `OM_PYCAMSET_SOURCE` | install an existing pyCamSet tree with `pip install -e` instead of cloning; that folder becomes the checkout |
+| `-PycamsetRepo` / `--pycamset-repo <url>`, or `OM_PYCAMSET_REPO` | the repository to clone (default `https://github.com/rlav440/pyCamSet`) |
+
+The default pyCamSet is the `development` branch of `rlav440/pyCamSet`. The
+app was developed and tested against commit
+`2914e5a7a230b78cdbac358739e1eb927807cc96` on the `development` branch of the
+`ColDSnit/pyCamSet` fork. To install that commit instead, set before running
+the script:
+
+    OM_PYCAMSET_REPO=https://github.com/ColDSnit/pyCamSet  OM_PYCAMSET_REF=2914e5a7a230b78cdbac358739e1eb927807cc96
+
+(or `-PycamsetRepo` / `--pycamset-repo` with `-PycamsetRef` /
+`--pycamset-ref`). On the reference rabbit data's cube recording, a
+calibration with the default calibrates within 0.08 % of the tested commit's
+scale.
+
+Using your own environment: any Python with the packages of
+`environment.yml`, PuzzleBoard and a pyCamSet source tree works. Choose it in
+File > Set up Python tools... > Use my own Python... (the app runs the same
+import check), or in the calibration window's two fields, or set
+`OM_PYCAMSET_PYTHON` and `OM_PYCAMSET_CHECKOUT`. The check by hand:
+
+    <python> -I setup/om_python_check.py --checkout <pyCamSet checkout>
 
 ## Running the tests
 
