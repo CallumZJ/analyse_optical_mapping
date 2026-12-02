@@ -5,9 +5,9 @@ classdef rabbit_multiview_projection
     % Projects per-view optical mapping maps (activation, conduction
     % velocity speed, OM frames) onto a reconstruction mesh with the COLMAP
     % cameras at each view's native resolution. rabbit_rhythm_reproject.run
-    % calls it with Method 'weifr' ('multiview' is kept as another name); it
-    % does not use the vendored RHYTHM files. WEIFR: WEIghted reprojection
-    % of optical mapping data from Uniklinik FReiburg.
+    % calls it with Method 'weifr' ('multiview' is kept as another name).
+    % WEIFR: WEIghted reprojection of optical mapping data from Uniklinik
+    % FReiburg.
     %
     % Method lineage: the view assignment of RHYTHM (Gloschat C et al. Sci
     % Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J Physiol
@@ -18,8 +18,7 @@ classdef rabbit_multiview_projection
     %   - the cameras are the undistorted-workspace pinhole cameras (a
     %     distortion model, if any, is applied with COLMAP's own formula);
     %     a map pixel j is centred at j, the per-view shift [dx dy] is added
-    %     and the scale [sv sh] divides about pixel edges, as in
-    %     rabbit_rhythm_reproject.rhythm_pred;
+    %     and the scale [sv sh] divides about pixel edges (project);
     %   - a face is a candidate when it faces the camera (theta, the angle
     %     between its normal and the ray from its centroid to the camera
     %     centre, below 90 degrees), its centroid is inside the view, and it

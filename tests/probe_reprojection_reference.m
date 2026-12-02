@@ -15,6 +15,10 @@ function probe_reprojection_reference
 %      RHYTHM's 1-based pixel centres (half-pixel fix). Counts are
 %      unchanged; probe_rhythm_pure P6 and P12 check the values against
 %      an expectation worked out without the adapter.
+% 02.12.2026: the projection is WEIFR only (the reimplementation the
+% oracle arrays were recorded with is removed). E6R5-E6R8 compare with
+% those arrays, so on the fixture they fail until the oracle's baseline is
+% recorded again from a WEIFR run; E6R1-E6R4 and E6R9 are unaffected.
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
 oracle_path = fullfile(repo_dir, 'tests', 'fixtures', 'reprojection_reference', 'oracle.json');
@@ -92,12 +96,11 @@ record('E6R4 generated oracle inputs are pinned without repository fixture bytes
 views = cellstr(o.oracle.view_cameras);
 out_dir = tempname;
 cleanup = onCleanup(@() cleanup_output(out_dir)); %#ok<NASGU>
-% The pinned oracle arrays were recorded with the native-resolution
-% reimplementation, so that method is selected explicitly.
+% WEIFR, the only projection (see the note of 02.12.2026 above)
 r = rabbit_rhythm_reproject.run(map, local_roi, ...
     'ColmapDir', fullfile(external_run, 'inputs', 'sparse'), ...
     'MeshFile', local_mesh, 'ViewCameras', views, 'UnitScale', 1000, ...
-    'Shifts', zeros(4, 2), 'Method', 'reimplementation', 'OutDir', out_dir, ...
+    'Shifts', zeros(4, 2), 'OutDir', out_dir, ...
     'ExportCdf', true, 'ExportPly', true);
 
 stats = o.baseline.stats;

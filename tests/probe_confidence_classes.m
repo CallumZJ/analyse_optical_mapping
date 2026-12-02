@@ -197,13 +197,13 @@ end
 % counting view reaches the default edge weight or the face is seen only
 % past the angle cap; unassigned without a value
 max_edge30 = max(op30.ledge .* counting30, [], 2);
-pred = zeros(size(ci30));
-pred(share30 >= prm30.DirectShare) = 1;
-pred(share30 < prm30.DirectShare) = 2;
-pred(max_edge30 < prm30.MinEdgeDirect) = 3;
-pred(max_edge30 < prm30.MinEdgeDefault | op30.capped_only(:)) = 4;
-pred(~logical(i30.mask(:))) = 5;
-rules_ok = isequal(pred, ci30);
+want_cls = zeros(size(ci30));
+want_cls(share30 >= prm30.DirectShare) = 1;
+want_cls(share30 < prm30.DirectShare) = 2;
+want_cls(max_edge30 < prm30.MinEdgeDirect) = 3;
+want_cls(max_edge30 < prm30.MinEdgeDefault | op30.capped_only(:)) = 4;
+want_cls(~logical(i30.mask(:))) = 5;
+rules_ok = isequal(want_cls, ci30);
 % For the record: the default DisagreeMs runs against the same conditions
 moved_n = cn55 <= 3 & cn30 <= 3 & cn55 ~= cn30;
 added_n = (n30.view_weights > 0) & ~(n55.view_weights > 0);
@@ -218,7 +218,7 @@ results = add(results, ['K2a(iii) 0.30, leave-one-out off, DisagreeMs Inf: every
     'views'' edge weights %.3f-%.3f; largest share at 0.30 median %.3f, max %.3f | class rules on the 0.30 weights ' ...
     'reproduce %d of %d faces | default DisagreeMs runs, for the record: changing within 1-3 %d, meeting the same ' ...
     'conditions %d%s'], nnz(moved13), mat2str(T), numel(bad3), min([added_edge(moved13); NaN]), ...
-    max([added_edge(moved13); NaN]), median(share30(moved13)), max([share30(moved13); NaN]), nnz(pred == ci30), ...
+    max([added_edge(moved13); NaN]), median(share30(moved13)), max([share30(moved13); NaN]), nnz(want_cls == ci30), ...
     numel(ci30), nnz(moved_n), nnz(moved_n & ok_n), face_list(bad3, ci55, ci30, i55, i30)));
 
 %% K2b: with the defaults (leave-one-out on), through the tab
