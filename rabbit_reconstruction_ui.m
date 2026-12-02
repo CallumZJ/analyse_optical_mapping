@@ -6776,7 +6776,14 @@ classdef rabbit_reconstruction_ui < handle
             if nargin >= 2
                 stem = dataset_stem;
             end
+            previous_dataset = char(obj.ReconstructionDatasetField.Value);
             obj.ReconstructionDatasetField.Value = fullfile(obj.host.file_info.path, [stem '.matom']);
+            if ~strcmp(previous_dataset, char(obj.ReconstructionDatasetField.Value))
+                % Another dataset: clear Step 2's paths; restore_step2_inputs
+                % below fills them from this one's tab state
+                obj.ReconstructionImagesField.Value = '';
+                obj.ReconstructionRoiField.Value = '';
+            end
             obj.reconstruction_restore_mode = false;
             obj.reconstruction_edit_reset_state();
             obj.reconstruction_tab = rabbit_reconstruction_tab();
@@ -8153,6 +8160,11 @@ classdef rabbit_reconstruction_ui < handle
             % Step 2 from the cut just made: its reconstruction images
             % folder and the regions file written next to it. Kept in the
             % dataset's tab state; Browse still overrides
+            % Bind the tab to the loaded recording first, or the paths
+            % would not be saved; if binding fails it has said why
+            if ~obj.reconstruction_ensure_bound()
+                return;
+            end
             filled = false;
             if isfield(obj.host.data, 'cut_folders_made') && isfield(obj.host.data.cut_folders_made, 'reconstruction') && ...
                     isfolder(obj.host.data.cut_folders_made.reconstruction.path)
@@ -8172,14 +8184,22 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_save_step2_inputs(obj)
-            % Step 2's two paths in the dataset's tab-state.json
+            % Step 2's two paths in the dataset's tab-state.json. If they
+            % cannot be written the user is told: the fields keep them for
+            % this session, but a restart would not find them.
             if isempty(obj.reconstruction_tab), return; end
             try
-                obj.reconstruction_tab.set_step2_inputs(struct( ...
+                [ok, err] = obj.reconstruction_tab.set_step2_inputs(struct( ...
                     'images_dir', strtrim(obj.ReconstructionImagesField.Value), ...
                     'roi_json', strtrim(obj.ReconstructionRoiField.Value)));
-            catch
-                % the tab state could not be written: the fields still hold the paths
+            catch ME
+                ok = false;
+                err = ME.message;
+            end
+            if ~ok
+                uialert(obj.host.opticalmappingUIFigure, sprintf(['Step 2''s Reconstruction images and Regions ' ...
+                    'file could not be saved for this recording: %s They are kept in the fields for now; after a ' ...
+                    'restart choose them again with Browse.'], err), 'Reconstruction state');
             end
         end
 
@@ -8199,9 +8219,12 @@ classdef rabbit_reconstruction_ui < handle
                 if isempty(strtrim(obj.ReconstructionImagesField.Value)) && isempty(strtrim(obj.ReconstructionRoiField.Value))
                     obj.reconstruction_fill_from_cut();
                 end
-            elseif ~(isstruct(s) && isfield(s, 'step2_inputs'))
-                % Filled before a dataset was bound (a cut, or typed): kept
-                % now, so a restart finds them
+            elseif ~(isstruct(s) && isfield(s, 'step2_inputs') && isstruct(s.step2_inputs) && ...
+                    isfield(s.step2_inputs, 'images_dir') && isfield(s.step2_inputs, 'roi_json') && ...
+                    strcmp(char(s.step2_inputs.images_dir), strtrim(obj.ReconstructionImagesField.Value)) && ...
+                    strcmp(char(s.step2_inputs.roi_json), strtrim(obj.ReconstructionRoiField.Value)))
+                % Fields filled while this dataset is bound are newer than
+                % its tab state, so save them for the next restart
                 obj.reconstruction_save_step2_inputs();
             end
         end
@@ -8252,6 +8275,39 @@ classdef rabbit_reconstruction_ui < handle
             end
             if ~isempty(after_done)
                 after_done(w);
+            end
+        end
+
+        function tf = reconstruction_ensure_bound(obj)
+            % Bind the tab to the recording loaded now (its dataset or one
+            % of its numbered dataset folders) if it is not already; a
+            % failure is reported by reconstruction_refresh or here
+            tf = false;
+            try
+                if isempty(obj.host.file_info.path) || isempty(obj.host.file_info.name)
+                    return;   % no recording loaded: nothing to bind
+                end
+                [~, stem] = fileparts(obj.host.file_info.name);
+                here = fullfile(obj.host.file_info.path, stem);   % <stem>.matom or <stem>_NN.matom
+                if ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here)
+                    tf = true;
+                    return;
+                end
+                obj.reconstruction_refresh();
+                tf = ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here);
+                if ~isempty(obj.reconstruction_tab) && ~tf
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab is on %s, not on ' ...
+                        'the recording loaded now (%s). Its Step 2 was not filled from the cut.'], ...
+                        char(obj.ReconstructionDatasetField.Value), [here '.matom']), 'Reconstruction state');
+                end
+            catch ME
+                tf = false;
+                try
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab could not be set ' ...
+                        'up for the recording loaded now: %s'], ME.message), 'Reconstruction state');
+                catch
+                    % a test double without a window
+                end
             end
         end
 
