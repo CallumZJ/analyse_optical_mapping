@@ -265,13 +265,11 @@ classdef rabbit_cv_map
                 t = sprintf('Activation times above %s ms left out (%s).', num2str(cut, 5), source);
                 return;
             end
-            t = 'No activation times left out at the top (no upper limit set).';
+            t = 'No activation times left out (no upper limit set).';
             try
                 v = double(app.upperylimit.Value);
                 if isscalar(v) && isfinite(v) && v > 0
-                    t = sprintf(['No activation times left out at the top: the Upper Y limit (%s ms) is a display ' ...
-                        'limit and is not used ("Leave out activation times above the display limit" unticked).'], ...
-                        num2str(v, 5));
+                    t = sprintf('No activation times left out (Upper Y limit %s ms not applied).', num2str(v, 5));
                 end
             catch
             end
@@ -503,6 +501,123 @@ classdef rabbit_cv_map
             v(ok) = len(ok) .* vr(ok) ./ n(ok);
         end
 
+        function arrows_control(app, on_change, on_show_map, on_show_act)
+            %% The CV tab's view controls, on a sixth row of GridLayout22
+            % The other cells of GridLayout22 are taken, so it gets a row.
+            % on_change: the main app's cv_colour_bar_label (redraws the
+            % arrows); on_show_map, on_show_act: show_cv_map and
+            % show_activation_map
+            if ~isprop(app, 'GridLayout22') || isempty(app.GridLayout22) || ~isvalid(app.GridLayout22), return; end
+            g = app.GridLayout22;
+            if numel(g.RowHeight) < 6
+                g.RowHeight = [g.RowHeight, {'1x'}];
+            end
+            btn = findall(g, 'Tag', 'CvShowMapButton');
+            if isempty(btn)
+                btn = uibutton(g, 'push', 'Tag', 'CvShowMapButton', 'Text', 'Show CV map', 'Enable', 'off', ...
+                    'Tooltip', {'Show the CV map again, with its colour limits and arrows.'});
+                btn.Layout.Row = 6;
+                btn.Layout.Column = 1;
+            end
+            act_btn = findall(g, 'Tag', 'CvShowActivationButton');
+            if isempty(act_btn)
+                act_btn = uibutton(g, 'push', 'Tag', 'CvShowActivationButton', 'Text', 'Show activation map', ...
+                    'Enable', 'off', 'WordWrap', 'on', 'Tooltip', {['Show the activation map again, with the ' ...
+                    'Activation Map tab''s limits, isolines and isochrones.']});
+                act_btn.Layout.Row = 6;
+                act_btn.Layout.Column = 2;
+            end
+            on = findall(g, 'Tag', 'CvShowArrowsCheckBox');
+            if isempty(on)
+                on = uicheckbox(g, 'Tag', 'CvShowArrowsCheckBox', 'Value', true, 'Text', 'Show CV arrows', ...
+                    'Tooltip', {'The CV map''s direction arrows, on the CV map.'});
+                on.Layout.Row = 6;
+                on.Layout.Column = [3 4];
+            end
+            over = findall(g, 'Tag', 'CvArrowsOnMapsCheckBox');
+            if isempty(over)
+                over = uicheckbox(g, 'Tag', 'CvArrowsOnMapsCheckBox', 'Value', false, 'WordWrap', 'on', ...
+                    'Text', 'CV arrows on the activation map', ...
+                    'Tooltip', {'The CV map''s direction arrows over the activation map or another map shown after it.'});
+                over.Layout.Row = 6;
+                over.Layout.Column = [5 7];
+            end
+            if nargin >= 2 && ~isempty(on_change)
+                on(1).ValueChangedFcn = @(~, ~) on_change();
+                over(1).ValueChangedFcn = @(~, ~) on_change();
+            end
+            if nargin >= 3 && ~isempty(on_show_map)
+                btn(1).ButtonPushedFcn = @(~, ~) on_show_map();
+            end
+            if nargin >= 4 && ~isempty(on_show_act)
+                act_btn(1).ButtonPushedFcn = @(~, ~) on_show_act();
+            end
+        end
+
+        function view_controls(app, has_cv, has_act)
+            %% Enable Show CV map and Show activation map while each map exists
+            if nargin < 3, has_act = false; end
+            try
+                btn = findall(app.GridLayout22, 'Tag', 'CvShowMapButton');
+                if ~isempty(btn), btn(1).Enable = rabbit_cv_map.on_off(has_cv); end
+                act_btn = findall(app.GridLayout22, 'Tag', 'CvShowActivationButton');
+                if ~isempty(act_btn), act_btn(1).Enable = rabbit_cv_map.on_off(has_act); end
+            catch
+                % no CV tab grid (a test double)
+            end
+        end
+
+        function t = on_off(tf)
+            %% 'on' or 'off'
+            if tf, t = 'on'; else, t = 'off'; end
+        end
+
+        function tf = arrows_wanted(app, cv_shown)
+            %% Whether the checkbox for the map shown asks for CV arrows
+            tf = false;
+            tag = 'CvArrowsOnMapsCheckBox';
+            if cv_shown, tag = 'CvShowArrowsCheckBox'; end
+            try
+                box = findall(app.GridLayout22, 'Tag', tag);
+                tf = ~isempty(box) && logical(box(1).Value);
+            catch
+                % no CV tab grid (a test double): no arrows
+            end
+        end
+
+        function refresh_arrows(app, cv_shown)
+            %% Remove the CV arrows on the main view, then redraw them if wanted
+            % Arrows use the CV map's colour range as made
+            % (display.cv_arrow_clim), so colour limits do not change them
+            if isfield(app.display, 'quiver_handle') && ~isempty(app.display.quiver_handle)
+                q = app.display.quiver_handle;
+                delete(q(isgraphics(q)));
+            end
+            app.display.quiver_handle = [];
+            if ~rabbit_cv_map.arrows_wanted(app, cv_shown), return; end
+            if ~isfield(app.display, 'map') || app.display.map ~= 1, return; end
+            h = app.display.image_handle;
+            if isempty(h) || ~isgraphics(h), return; end
+            cv = [];
+            if isfield(app.processed_data, 'CV_map'), cv = app.processed_data.CV_map; end
+            if size(cv, 3) < 3 || ~isequal([size(cv, 1) size(cv, 2)], [size(h.CData, 1) size(h.CData, 2)]), return; end
+            ax = h.Parent;
+            if isfield(app.display, 'cv_arrow_clim') && numel(app.display.cv_arrow_clim) == 2
+                lim = app.display.cv_arrow_clim;
+            else
+                lim = rabbit_cv_map.display_range(cv);
+            end
+            spacing = 10;
+            [rows, cols] = meshgrid(1:spacing:size(cv, 1), 1:spacing:size(cv, 2));
+            rows = rows(:);
+            cols = cols(:);
+            [u, v] = rabbit_cv_map.arrows(cv, rows, cols, spacing, lim);
+            held = ishold(ax);
+            hold(ax, 'on');
+            app.display.quiver_handle = quiver(ax, cols, rows, u, v, 0, 'm');
+            if ~held, hold(ax, 'off'); end
+        end
+
         function lim = display_range(cv)
             %% The CV tab's automatic colour range: [0, the 99th percentile of the speeds] (m/s)
             % [0, max] would let a few outliers (471 m/s on a map whose
@@ -573,20 +688,12 @@ classdef rabbit_cv_map
                 app.timemax.ValueChangedFcn = @(src, ~) rabbit_cv_map.time_typed(app, src);
                 setappdata(app.timemax, 'om_cv_time_default', app.timemax.Value);   % the value not set by hand
             end
-            % The method dropdown says which method to
-            % prefer (CV_method is made in createComponents; its tooltip is
-            % set here, as Help says it)
+            % Method dropdown tooltip (createComponents stays stock)
             if isprop(app, 'CV_method') && ~isempty(app.CV_method) && isvalid(app.CV_method)
-                app.CV_method.Tooltip = {['Bayly Method (preferred): a surface fitted over the distance max. ' ...
-                    'Nearest Neighbour: the 3x3 pixels around each point, unsmoothed; it is noise-sensitive, ' ...
-                    'and Bayly is preferred.']};
+                app.CV_method.Tooltip = {['Bayly: a quadratic surface fitted within the distance max. ' ...
+                    'Nearest Neighbour: the 3x3 pixels around each point, unsmoothed.']};
             end
-            % The note on red streaks in a tooltip
-            % by the CV map. Neither the colour bar nor the map's axes take
-            % a tooltip (MATLAB ColorBar and axes have no Tooltip
-            % property), so it goes on CV mean, the CV map's own summary,
-            % whose message ends with the same note; set here, as
-            % createComponents stays stock
+            % CV mean tooltip, with the CV map's note on red streaks
             if isprop(app, 'CVmean') && ~isempty(app.CVmean) && isvalid(app.CVmean)
                 note = rabbit_cv_map.ARTEFACT_NOTE();
                 app.CVmean.Tooltip = {'Summarise the speeds of the CV map.'; ...
@@ -626,11 +733,8 @@ classdef rabbit_cv_map
             % means
             try
                 % with the test chosen beside it
-                app.CVoutlierexclusion.Tooltip = {['Blanks each CV pixel more than 2 SD from the mean of its ' ...
-                    'distance-max window, within its own view (mean ' char(177) ' 2 SD, the default), or, with ' ...
-                    '"median ' char(177) ' 3 MAD, edges too" chosen beside it, more than 3 scaled MAD from the median of the ' ...
-                    'values its window has, so tissue-edge and seam pixels are tested too; repeats until none is ' ...
-                    'removed. Off by default.']};
+                app.CVoutlierexclusion.Tooltip = {['Blank CV pixels that are local outliers in their own view ' ...
+                    '(test chosen beside it). Repeats until none is removed. Off by default.']};
                 app.IncludequiversButton.Tooltip = {['Arrows: the CV direction; arrow length 0.4' char(8211) '1 ' ...
                     char(215) ' spacing over the colour range (low to high); none outside it.']};
             catch
@@ -687,23 +791,16 @@ classdef rabbit_cv_map
             end
         end
 
-        function t = speed_bar_label(app)
-            %% The CV map's colour bar label: 'CV (m/s)', or 'apparent speed (m/s), not CV' when activation is nearly simultaneous
-            % The near-simultaneous check of the map
-            % shown (processed_data.CV_activation_spread.warning) fired
-            t = 'CV (m/s)';
-            try
-                a = app.processed_data.CV_activation_spread;
-                if isstruct(a) && isfield(a, 'warning') && ~isempty(a.warning)
-                    t = 'apparent speed (m/s), not CV';
-                end
-            catch
-            end
-        end
-
         function t = ARTEFACT_NOTE()
             %% The 2-D CV map's note on red streaks (a note only; the colour map is not changed)
             t = 'red streaks along a view seam or edge are fitting artefacts, not fast tissue';
+        end
+
+        function t = speed_bar_label(app) %#ok<INUSD>
+            %% The CV map's colour bar label
+            % Near-simultaneous activation is reported in the CV warning and
+            % History, not in the label
+            t = 'CV (m/s)';
         end
 
         function workspace_loaded(app)
@@ -730,9 +827,8 @@ classdef rabbit_cv_map
             app.data.cv_settings_held = true;
             rabbit_cv_map.time_label(app);
             try
-                app.history_field.Value{length(app.history_field.Value) + 1, 1} = sprintf(['Workspace from before ' ...
-                    'the CV defaults changed: CV settings kept as they were (no smoothing, 6 ms). The new ' ...
-                    'defaults are 3%s3 smoothing and 2 frames, at least 10 ms.'], char(215));
+                app.history_field.Value{length(app.history_field.Value) + 1, 1} = ...
+                    'Workspace without CV settings: no smoothing, Time max 6 ms kept.';
             catch
                 % a test double without a History tab
             end

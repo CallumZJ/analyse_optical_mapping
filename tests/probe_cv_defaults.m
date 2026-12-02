@@ -28,9 +28,10 @@ function probe_cv_defaults
 %       labels inside the window
 %   D8  CV mean: median, IQR, 5th-95th, the count
 %       above 3 m/s, then the mean, then the rhythm lines
-%   D9  the colour bar under the CV arrows says
-%       what its colours are after New zero and the isolines on and off
-%       (the activation map, the arrows named) and after the CV map again
+%   D9  the colour bar says what its colours are: New zero keeps the CV
+%       map (its title, its arrows); isolines over it keep it; isolines off
+%       show the activation map, the arrows over it only when ticked (both
+%       named); the CV map again has its own title
 %   D1b, D7b Nearest Neighbour reads further off on D1's noisy
 %       wave; the method's tooltip prefers Bayly, as Help does
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
@@ -60,8 +61,8 @@ inner = @(cv) median(reshape(cv(13:end - 12, 13:end - 12, 3), [], 1), 'omitnan')
 v_def = inner(rabbit_cv_map.bayly(rabbit_cv_map.median3(act, V), S, V, 3, rabbit_cv_map.two_frames(fps)));
 v_old = inner(rabbit_cv_map.bayly(act, S, V, 3, 6));
 check('D1', v_def >= 0.45 && v_def <= 0.55, sprintf('0.5 m/s wave, 4 ms noise: %.3f m/s with the defaults, %.3f without', v_def, v_old));
-% Help and the method's tooltip call Nearest Neighbour noise-sensitive
-% and prefer Bayly; on the same noisy wave it reads further from 0.5 m/s
+% Help calls Nearest Neighbour noise-sensitive and prefers Bayly; on the
+% same noisy wave it reads further from 0.5 m/s
 v_nn = inner(rabbit_cv_map.nearest(act, S, V, fps));
 check('D1b', abs(v_nn - 0.5) > abs(v_def - 0.5), sprintf('0.5 m/s wave, 4 ms noise: Nearest Neighbour %.3f m/s, Bayly defaults %.3f', v_nn, v_def));
 
@@ -127,9 +128,12 @@ check('D4', isequaln(cv_app, ref) && contains(h, 'Smoothing: none') && contains(
     strcmp(a.TimemaxmsEditFieldLabel.Text, 'Time max (ms)'), h);
 
 %% D7: the CV tab's wording
-% the method dropdown's tooltip prefers Bayly, Nearest Neighbour noise-sensitive
+% the method dropdown's tooltip says what each method does, with no
+% preference and no noise claim
 tip7 = strjoin(cellstr(a.CV_method.Tooltip), ' ');
-check('D7b', contains(tip7, 'Bayly Method (preferred)') && contains(tip7, 'noise-sensitive, and Bayly is preferred'), tip7);
+check('D7b', contains(tip7, 'Bayly: a quadratic surface fitted within the distance max.') && ...
+    contains(tip7, 'Nearest Neighbour: the 3x3 pixels around each point, unsmoothed.') && ...
+    ~contains(tip7, 'preferred') && ~contains(tip7, 'noise-sensitive'), tip7);
 % beside Time max: the slowest speed fully resolved, distance max / time max
 slow = findall(a.GridLayout22, 'Tag', 'CvSlowestSpeedLabel');
 slow_words = sprintf('slowest speed fully resolved %s distance max / time max = ', char(8776));
@@ -175,17 +179,21 @@ check('D7', slow_ok && limits_ok && bar_ok && file_ok, sprintf(['slowest "%s" / 
     mat2str(cv_clim, 4), tip));
 
 %% D9: every path that changes the main view
-% under the CV arrows leaves a colour bar that says what its colours are:
-% New zero and the isolines on the Activation Map tab put the activation map
-% under the arrows (its label, the arrows named); the CV map made again has
-% its own title
+% leaves a colour bar that says what its colours are: New zero on the
+% Activation Map tab keeps the CV map on screen (New zero does not change
+% CV; 02.12.2026), with its arrows and title; isolines drawn over it keep
+% it; turned off, the Activation Map tab puts the activation map on screen,
+% with the CV arrows over it only when "CV arrows on the activation map" is
+% ticked (its label, the arrows named); the CV map made again has its own
+% title
 want_act = {'Activation time (ms)', 'magenta arrows: conduction velocity direction (CV map)'};
 bar_of = @() reshape(cellstr(a.display.colourbar_handle.Label.String), 1, []);   % its lines, as a row
 cv_shown = @(x) ~isempty(x.display.quiver_handle) && all(isvalid(x.display.quiver_handle));   % the arrows are on
 headless_push('inputdlg', {'0'});
 feval(a.newzeromap.ButtonPushedFcn, a.newzeromap, []);
 bar_zero = bar_of();
-arrows = cv_shown(a);
+arrows = cv_shown(a) && isequaln(a.display.image_handle.CData, a.processed_data.CV_map(:, :, 3));
+set(findall(a.GridLayout22, 'Tag', 'CvArrowsOnMapsCheckBox'), 'Value', true);   % arrows over the activation map
 a.mapisolines.Value = true;
 feval(a.mapisolines.ValueChangedFcn, a.mapisolines, []);
 bar_iso_on = bar_of();
@@ -194,7 +202,8 @@ feval(a.mapisolines.ValueChangedFcn, a.mapisolines, []);
 bar_iso_off = bar_of();
 press(act);
 bar_again = bar_of();
-check('D9', arrows && isequal(bar_zero, want_act) && isequal(bar_iso_on, want_act) && isequal(bar_iso_off, want_act) && ...
+set(findall(a.GridLayout22, 'Tag', 'CvArrowsOnMapsCheckBox'), 'Value', false);
+check('D9', arrows && isequal(bar_zero, {'CV (m/s)'}) && isequal(bar_iso_on, {'CV (m/s)'}) && isequal(bar_iso_off, want_act) && ...
     isequal(bar_again, {'CV (m/s)'}) && cv_shown(a), ...
     sprintf('arrows %d | New zero "%s" | isolines on "%s", off "%s" | CV again "%s"', arrows, strjoin(bar_zero, ' / '), ...
     strjoin(bar_iso_on, ' / '), strjoin(bar_iso_off, ' / '), strjoin(bar_again, ' / ')));
@@ -262,7 +271,7 @@ headless_push('uigetfile', ws_old);
 feval(b.loadworkspace.MenuSelectedFcn, b.loadworkspace, []);
 hist_old = b.history_field.Value;
 old_ok = ~box_b.Value && b.timemax.Value == 6 && strcmp(b.TimemaxmsEditFieldLabel.Text, 'Time max (ms)') && ...
-    any(startsWith(hist_old, 'Workspace from before the CV defaults changed: CV settings kept as they were (no smoothing, 6 ms).'));
+    any(startsWith(hist_old, 'Workspace without CV settings: no smoothing, Time max 6 ms kept.'));
 b.display.image_handle.Parent.CLim = [0, max(b.processed_data.activation_map(:))];
 headless_push('uiconfirm', 'Yes');
 feval(b.CV_map.ButtonPushedFcn, b.CV_map, []);
@@ -282,7 +291,7 @@ headless_push('uigetfile', ws_new);
 feval(b.loadworkspace.MenuSelectedFcn, b.loadworkspace, []);
 s_new = rabbit_cv_map.settings(b);
 new_ok = ~box_b.Value && b.timemax.Value == 7.5 && strcmp(s_new.time_max_source, 'typed') && ...
-    ~any(startsWith(b.history_field.Value, 'Workspace from before the CV defaults changed'));
+    ~any(startsWith(b.history_field.Value, 'Workspace without CV settings'));
 check('D6', old_ok && fresh_ok && new_ok, sprintf('old %d (%s), fresh %d (%s), own settings %d (%g ms, %s)', old_ok, h_old, ...
     fresh_ok, fresh_txt, new_ok, b.timemax.Value, s_new.time_max_source));
 
