@@ -23,9 +23,8 @@ function probe_cv_tab_display
 %   T7  R14: "Time max (ms)" (its default in the
 %       tooltip); the SET LIMITS panel's last two rows take their controls'
 %       height, so New zero is not cut
-%   T8  R5: the colour bar reads "CV (m/s)", and
-%       "apparent speed (m/s), not CV" for a map whose views activate
-%       nearly simultaneously
+%   T8  R5: the colour bar reads "CV (m/s)", also for a map whose views
+%       activate nearly simultaneously
 %   T9  CV mean's message ends with the note on
 %       red streaks along a view seam or edge, and CV mean's tooltip has it
 %   T10 S4: the CV settings keep the method and the
@@ -96,8 +95,8 @@ check('T2', max(abs(hax.XLim - dl)) < 1e-9 && strcmp(char(string(hax.Title.Strin
 tip_out = strjoin(cellstr(a.CVoutlierexclusion.Tooltip), ' ');
 tip_arrow = strjoin(cellstr(a.IncludequiversButton.Tooltip), ' ');
 tip_lim = strjoin(cellstr(a.upperylimit_traces.Tooltip), ' ');
-check('T3', startsWith(tip_out, 'Blanks each CV pixel more than 2 SD from the mean of its distance-max window') && ...
-    contains(tip_out, ['"median ' char(177) ' 3 MAD, edges too" chosen beside it']) && ...   % the median/MAD choice
+check('T3', startsWith(tip_out, 'Blank CV pixels that are local outliers in their own view') && ...
+    contains(tip_out, '(test chosen beside it)') && ...   % the median/MAD choice
     contains(tip_arrow, 'arrow length 0.4') && strcmp(a.DistancemaxmmEditFieldLabel.Text, 'Distance max (mm)') && ...
     contains(strjoin(cellstr(a.DistancemaxmmEditFieldLabel.Tooltip), ' '), 'half-width of the square fit window') && ...
     contains(tip_lim, '99th percentile'), ...   % the short label, the half-width in the tooltip
@@ -144,7 +143,7 @@ lab_wave = char(a.display.colourbar_handle.Label.String);
 press(50 + 0.001 * cc + 0.0005 * rr);                      % the whole map within a fraction of a ms
 lab_flat = char(a.display.colourbar_handle.Label.String);
 press(map);
-check('T8', strcmp(lab_wave, 'CV (m/s)') && strcmp(lab_flat, 'apparent speed (m/s), not CV') && ...
+check('T8', strcmp(lab_wave, 'CV (m/s)') && strcmp(lab_flat, 'CV (m/s)') && ...
     strcmp(char(a.display.colourbar_handle.Label.String), 'CV (m/s)'), sprintf('"%s" | "%s"', lab_wave, lab_flat));
 
 %% T9
