@@ -137,7 +137,8 @@ tp = ed.ROIs.view2.Position; tq = ed.ROIs.view3.Position; bp = ed.ROIs.view4.Pos
 check('E7', tp(1) > wE / 4 && tp(1) + tp(3) < wE / 2 && tq(1) > wE / 2 && tq(1) + tq(3) < 3 * wE / 4 && ...
     bp(1) + bp(3) < wE / 4 && bq(1) > 3 * wE / 4, 'view2 mid-left and view3 mid-right on top, view4 far left and view1 far right below');
 ed.note_old_view_labels([1 1 9 9; 1 5 9 9; 1 10 9 9; 1 15 9 9]);
-check('E8', contains(ed.StatusLabel.Text, 'as older versions of the app did'), ed.StatusLabel.Text);
+check('E8', contains(ed.StatusLabel.Text, 'names the views view2, view3, view1, view4 from left to right.') && ...
+    ~contains(ed.StatusLabel.Text, 'as older versions of the app did'), ed.StatusLabel.Text);
 check('E5', contains(ed.PreviewLabel.Text, 'upside down') && contains(ed.PreviewLabel.Text, 'Rows off centre: view1 '), ...
     'row-flip note present');
 ed.delete();

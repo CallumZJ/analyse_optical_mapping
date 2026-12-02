@@ -347,7 +347,7 @@ classdef rabbit_panoramic_editor < handle
             % them in ROI row order, view2;view3;view1;view4
             bounds = bounds([2 3 1 4], :);
             note = sprintf( ...
-                'ROI estimate: content-based (Otsu foreground, largest blob per view band). Adjust the ROIs if needed; the estimate is not an equal split.');
+                'ROI estimate: content-based (Otsu foreground, largest blob per view band).');
         end
 
         function r = create_roi(obj, ax, view, pos)
@@ -672,11 +672,9 @@ classdef rabbit_panoramic_editor < handle
                 b = obj.display_to_src(v, obj.ROIs.(v).Position);
                 parts{end + 1} = sprintf('%s %d', v, abs(b(1) + b(3) - obj.ImageH - 1)); %#ok<AGROW>
             end
-            note = sprintf(['The optical mapping cut does not take this same part of the camera image: ' ...
-                'the app shows FITS recordings upside down, so a box covers the same camera rows in both ' ...
-                'recordings only when it is centred vertically. Rows off centre: %s. Check the views on ' ...
-                'the optical mapping image too; heart inside a box here can fall outside its optical ' ...
-                'mapping cut.'], strjoin(parts, ', '));
+            note = sprintf(['The app shows FITS recordings upside down, so a box that is not centred ' ...
+                'vertically covers other camera rows in the optical mapping cut. Rows off centre: %s.'], ...
+                strjoin(parts, ', '));
         end
 
         function tf = om_is_fits(obj)
@@ -946,7 +944,7 @@ classdef rabbit_panoramic_editor < handle
             end
             % What the file changes is said, not done silently: the line starts afresh for this file
             [~, jn, je] = fileparts(fullfile(p, f));
-            notes = {sprintf('Boxes from %s%s: to reproduce its cuts, leave them where they are.', jn, je)};
+            notes = {sprintf('Boxes from %s%s.', jn, je)};
             named_rec = char(payload.reconstruction_path);
             if ~isempty(was_rec) && ~isempty(named_rec) && ~rabbit_stack_io.same_file(was_rec, named_rec)
                 notes{end + 1} = sprintf(['The file names the reconstruction recording %s, not %s loaded before; the ' ...
@@ -1015,9 +1013,8 @@ classdef rabbit_panoramic_editor < handle
                     ~(isstruct(cm) && isfield(cm, 'follows'))
                 co = rabbit_panoramic_editor.offsets_of(d, 'calibration_fov_mapping');
                 if any(abs(co - new_rec) > 1)
-                    notes{end + 1} = sprintf(['The calibration recording has the reconstruction recording''s size but is ' ...
-                        'lined up %d px down and %d px right of it: if both were recorded with the same area of ' ...
-                        'interest, one of the two is wrong. Check the colour view.'], co(1) - new_rec(1), co(2) - new_rec(2));
+                    notes{end + 1} = sprintf(['The calibration recording has the reconstruction recording''s frame size ' ...
+                        'but is lined up %d px down and %d px right of it.'], co(1) - new_rec(1), co(2) - new_rec(2));
                 end
             end
             if ~isempty(obj.StatusLabel) && isvalid(obj.StatusLabel)
@@ -1030,9 +1027,11 @@ classdef rabbit_panoramic_editor < handle
                 scaled{end + 1} = 'calibration';
             end
             if ~isempty(scaled) && ~isempty(obj.StatusLabel) && isvalid(obj.StatusLabel)
+                which = {'that stack', 'its position'};
+                if numel(scaled) > 1, which = {'those stacks', 'their positions'}; end
                 obj.StatusLabel.Text = strtrim([obj.StatusLabel.Text sprintf([' The ROI file scales the %s frames ' ...
-                    'against the optical mapping frames, a guess from the frame sizes alone (as in older ROI files); check ' ...
-                    'the colour view, or load that stack again so that its position is measured.'], strjoin(scaled, ' and '))]);
+                    'against the optical mapping frames from the frame sizes only (not measured). Load %s ' ...
+                    'again to measure %s.'], strjoin(scaled, ' and '), which{1}, which{2})]);
             end
         end
 
@@ -1044,8 +1043,7 @@ classdef rabbit_panoramic_editor < handle
             [~, left_to_right] = sort(src(:, 2));
             if isequal(left_to_right(:)', [1 2 3 4]) && ~isempty(obj.StatusLabel) && isvalid(obj.StatusLabel)
                 obj.StatusLabel.Text = strtrim([obj.StatusLabel.Text ' This ROI file names the views view2, view3, ' ...
-                    'view1, view4 from left to right, as older versions of the app did; only the names differ from ' ...
-                    'what the editor would give now.']);
+                    'view1, view4 from left to right.']);
             end
         end
 
