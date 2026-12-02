@@ -258,23 +258,16 @@ Code and methods by others that these additions use, adapt or follow:
   as an outside program.
 - WEIFR: Collin Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg; following the projection approach of RHYTHM (Gloschat et al. 2018) and Laughner et al. (2012).
   The projection of the optical mapping data onto the mesh
-  (`rabbit_rhythm_reproject.m`); it calls RHYTHM's camera model and
-  geometry helpers.
-- **RHYTHM 2.0**, the lineage of the projection, and its camera model and
-  geometry helpers.
+  (`rabbit_rhythm_reproject.m`, `rabbit_multiview_projection.m`).
+- **RHYTHM 2.0**, the lineage of the projection; its cone filter is adapted
+  in `rabbit_mesh_cleanup.conefilt`.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
   Panoramic Optical Mapping, Sci Rep 8:2921 (PMID 29440763), Efimov Lab, MIT
   licence. The software lineage is Laughner J.I. et al. (2012) Am J Physiol
-  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). Eight files are copied
-  unchanged in `third_party/RHYTHM`; `NOTICE.md` there lists them with their
-  hashes. https://github.com/optocardiography/RHYTHM-2.0
-  RHYTHM's own files build on others' work: imdist.m on Janne Heikkilä's
-  camera model (Heikkilä J. (2000) Geometric Camera Calibration Using Circular
-  Control Points, IEEE TPAMI 22(10):1066-1077); pred.m, and dataProjection02.m
-  (not shipped; `project_views` transcribes its algorithm), on code by Matt W.
-  Kay (about 2002-2004, as their headers say);
-  convex_intersect.m on the algorithm in J. O'Rourke, Computational Geometry
-  in C, Cambridge University Press (its header gives 1996).
+  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). No RHYTHM source is
+  shipped; `third_party/RHYTHM` keeps its licence and a `NOTICE.md` on the
+  lineage and the adapted cone filter.
+  https://github.com/optocardiography/RHYTHM-2.0
 - **pyCamSet**, for the rig calibration. Robin Laven and contributors,
   https://github.com/rlav440/pyCamSet, Apache-2.0 licence. It is run as an
   outside Python package. Its closed-form seed follows Zhang Z. (2000) A
@@ -344,9 +337,8 @@ Do not use `addpath(genpath(...))`: `tests/helpers/headless` holds stand-ins
 for `uialert`, `uiconfirm`, `uigetfile`, `inputdlg` and other dialogs, and
 on the path they replace MATLAB's own.
 
-The app adds its two shipped folders when it needs them: `third_party/FilterM`
-when no FiltFiltM is found (`om_require_function.m`), and `third_party/RHYTHM`
-when code that calls its helpers first runs (`rabbit_rhythm_reproject.ensure_rhythm_path`).
+The app adds its shipped folder `third_party/FilterM` when no FiltFiltM is
+found (`om_require_function.m`).
 
 `OM_APP_HEADLESS=1` hides the windows and the questions, for scripts and
 tests. Leave it unset for normal use.
@@ -602,7 +594,6 @@ Where a run's state lives, and which copy wins (also in the header of
 | PLY reader | `% 4. PLY mesh reader` |
 | Mesh topology | `% 5. Mesh topology` |
 | Conduction velocity on the mesh (CV direction lift), settings | `% 6. Conduction velocity on the mesh` |
-| The reimplementation (`project_views`, Method 'reimplementation') | `% 6a. The reimplementation` |
 | WEIFR, the default projection (`rabbit_multiview_projection.m`) | `% 6b. WEIFR` |
 | Exports (CDF, PLY, video, confidence, manifest) | `% 7. Exports` |
 

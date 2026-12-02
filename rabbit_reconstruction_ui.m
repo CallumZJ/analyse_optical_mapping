@@ -922,7 +922,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionDenseDropDown.ValueChangedFcn = @(src, ev) reconstruction_dense_changed(obj);
             obj.reconstruction_dense_sync();
 
-            % The projection's EDGE rule (RHYTHM's dataProjection02 minedgeEDGE): a
+            % The projection's EDGE rule (RHYTHM's minedgeEDGE): a
             % face no camera sees directly takes the views whose edge weight is at
             % least this. 0.55 is the default; a lower value fills more of the
             % rim (e.g. the apex) and is recorded as a deviation. A changed

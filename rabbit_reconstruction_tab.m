@@ -131,9 +131,10 @@ classdef rabbit_reconstruction_tab < handle
     %   Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik
     %   Freiburg. Its lineage: RHYTHM, Gloschat et al.
     %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
-    %   2012, AJP-Heart, PMID 22821993 (laughner). Vendored licence:
-    %   third_party/RHYTHM/NOTICE.md (MIT, Efimov Lab GWU); the full notice
-    %   is carried by the reprojection adapter.
+    %   2012, AJP-Heart, PMID 22821993 (laughner). No RHYTHM code is
+    %   vendored; third_party/RHYTHM/NOTICE.md keeps the lineage and the MIT
+    %   notice (Efimov Lab GWU) of the adapted cone filter
+    %   (rabbit_mesh_cleanup.conefilt).
     %   Mesh cleanup: alphaShape (Edelsbrunner & Muecke 1994, alphashape);
     %   screened Poisson (Kazhdan & Hoppe 2013, poisson-2013) only if used;
     %   ICP (Besl & McKay 1992, icp) not used.
@@ -26275,8 +26276,8 @@ classdef rabbit_reconstruction_tab < handle
             elseif strcmp(citation_key, 'sfm-prep')
                 licence = 'MATLAB-native, this app (analyse_optical_mapping)';
             elseif strcmp(citation_key, 'rhythm') || strcmp(citation_key, 'laughner')
-                % The vendored RHYTHM-2.0 helpers the projection calls
-                % (MIT, Efimov Lab GWU) + the algorithm lineage.
+                % RHYTHM-2.0: the projection's lineage and the adapted
+                % cone filter (MIT, Efimov Lab GWU).
                 licence = 'MIT, Copyright (c) 2017 Efimov Lab, The George Washington University (RHYTHM-2.0, github.com/optocardiography/RHYTHM-2.0)';
             else
                 licence = 'MIT, Copyright (c) 2025 Zhaojie Zeng';

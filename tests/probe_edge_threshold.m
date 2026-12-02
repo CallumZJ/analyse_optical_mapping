@@ -4,7 +4,7 @@ function probe_edge_threshold
 % 20.11.2026
 % The apex of the July heart stays grey: it is on the rim of all four
 % views, so no camera sees it directly, and RHYTHM's EDGE rule (minimum edge
-% weight 0.55, dataProjection02 minedgeEDGE) keeps most of it out. Step 4
+% weight 0.55, RHYTHM's minedgeEDGE) keeps most of it out. Step 4
 % now has "Edge faces: minimum edge weight" (default 0.55). Driven through
 % the app's Reproject run button, headless, on a copy of a completed run.
 %   E1  0.55: a WEIFR projection (method 'weifr') with its video and face
