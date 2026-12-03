@@ -407,8 +407,9 @@ classdef rabbit_cv_map
             try
                 s = app.processed_data.CV_settings;
                 if ~isstruct(s), return; end
+                % (the activation map kept while another map type is shown, rabbit_apd_map)
                 if isfield(s, 'activation_sha256') && ~isempty(s.activation_sha256) && ...
-                        ~strcmp(s.activation_sha256, rabbit_cv_map.map_hash(app.processed_data.activation_map))
+                        ~strcmp(s.activation_sha256, rabbit_cv_map.map_hash(rabbit_apd_map.activation_of(app)))
                     why = 'The CV map was made from an earlier activation map; make the CV map again.';
                     return;
                 end

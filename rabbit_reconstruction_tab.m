@@ -3031,6 +3031,73 @@ classdef rabbit_reconstruction_tab < handle
             end
         end
 
+        function [rec, res, warn] = reprojection_apd(obj, opts, roi_json, view_flips, frame_check, ...
+                cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir, act_op)
+            %% The APD map on the mesh, next to the activation map
+            % opts.apd_map: the Activation Map tab's APD map (ms,
+            % processed_data.apd_map; rabbit_apd_map), on the canvas of the
+            % activation map; opts.apd_record: its APD % and methods. It is
+            % projected as the activation map is (same cameras, regions,
+            % flips and edge setting) and through the activation's WEIFR
+            % operator act_op, so it takes the activation's views, to
+            % outputs/reprojection/apd_projected.cdf/.ply, apd_confidence.mat
+            % and apd_reprojection_manifest.json. No APD map: nothing is
+            % projected and no warning is given.
+            % rec: the record for the manifests; res: the projection ([]
+            % when none); warn: a warning for the step ('' when none).
+            res = [];
+            warn = '';
+            rec = struct('status', 'not projected: no APD map was given', ...
+                'cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0, ...
+                'units', 'ms', 'apd_percent', [], 'source', '', 'record', struct());
+            if ~isstruct(opts) || ~isfield(opts, 'apd_map') || isempty(opts.apd_map)
+                return;
+            end
+            apd = double(opts.apd_map);
+            map = opts.activation_map;
+            if ~ismatrix(apd) || ~isequal(size(apd), size(map))
+                rec.status = sprintf('not projected: the APD map (%s) is not on the canvas of the activation map (%dx%d)', ...
+                    mat2str(size(apd)), size(map, 1), size(map, 2));
+                warn = ['APD ' rec.status '.'];
+                return;
+            end
+            apd(~isfinite(apd)) = NaN;
+            rec.source = 'app.processed_data.apd_map (Activation Map tab, Type APD)';
+            if isfield(opts, 'apd_record') && isstruct(opts.apd_record)
+                rec.record = opts.apd_record;
+                if isfield(opts.apd_record, 'apd_percent'), rec.apd_percent = opts.apd_record.apd_percent; end
+            end
+            try
+                res = rabbit_rhythm_reproject.run(apd, roi_json, ...
+                    'Quantity', 'apd', ...
+                    'ApdRecord', rec.record, ...
+                    'ViewFlips', view_flips, ...
+                    'FrameCheck', obj.frame_check_record(frame_check), ...
+                    'ColmapDir', fileparts(cameras_bin), ...
+                    'MeshFile', mesh_use, ...
+                    'UnitScale', meta.settings_resolved.unit_scale, ...
+                    'Shifts', shifts, ...
+                    'FovMapping', obj.ternary_fov(no_mapping, fov), ...
+                    'ViewCameras', pose_view_cameras, ...
+                    'FlipRows', flip_rows, ...
+                    'MinEdgeEdge', obj.reprojection_min_edge(opts), ...
+                    'RecordingRhythm', obj.reprojection_recording_rhythm(opts), ...
+                    'MultiviewOperator', act_op, ...
+                    'OutDir', out_dir);
+            catch ME
+                res = [];
+                rec.status = sprintf('not projected: %s', ME.message);
+                warn = ['APD ' rec.status];
+                return;
+            end
+            rec.status = sprintf('projected: %d of %d faces assigned', res.stats.nAssigned, res.stats.nFaces);
+            rec.cdf = res.cdf_path;
+            rec.ply = res.ply_path;
+            rec.manifest = res.manifest_path;
+            rec.n_faces = res.stats.nFaces;
+            rec.n_assigned = res.stats.nAssigned;
+        end
+
         function c = reprojection_cv_cut(~, prm, map)
             %% The CV map's activation cut for the CV projection: struct('map', 'cut_ms'), [] without one
             % prm, the CV map's
@@ -3254,7 +3321,7 @@ classdef rabbit_reconstruction_tab < handle
             % uses these fields (Visualise reads the records beside the
             % files it shows); they are kept right so that none is misled.
             % Errors leave a record as it was.
-            for name = {'reprojection_manifest.json', 'cv_reprojection_manifest.json'}
+            for name = {'reprojection_manifest.json', 'cv_reprojection_manifest.json', 'apd_reprojection_manifest.json'}
                 mj = fullfile(folder, name{1});
                 if exist(mj, 'file') ~= 2, continue; end
                 try
@@ -4397,6 +4464,13 @@ classdef rabbit_reconstruction_tab < handle
                     rows(end + 1) = row('reprojection', 'WARN', 'CV', outl, '');
                 end
             end
+            % ---- Projection: the APD on the mesh ----
+            % Its median and IQR over the assigned faces
+            % (apd_projected.cdf); no row without an APD projection
+            apd_txt = obj.report_apd_words(run_dir, m);
+            if ~isempty(apd_txt)
+                rows(end + 1) = row('reprojection', '', 'APD', apd_txt, '');
+            end
             % ---- Projection: the rhythm marker and the data ----
             % A caution only (no data are changed, no step is warned):
             % marked paced, but every view activates nearly simultaneously,
@@ -5496,6 +5570,23 @@ classdef rabbit_reconstruction_tab < handle
             if isempty(v), return; end
             q = prctile(v(:), [5 95]);
             s = q(2) - q(1);
+        end
+
+        function txt = report_apd_words(obj, run_dir, m)
+            %% "APD80 median 182 ms (IQR 170-195), 12,345 of 20,000 faces"; '' without an APD projection
+            txt = '';
+            v = obj.viewer_read_cdf(fullfile(run_dir, 'outputs', 'reprojection', 'apd_projected.cdf'));
+            if isempty(v), return; end
+            a = v(isfinite(v) & v ~= 0);   % 0 = unassigned in the projection's files
+            if isempty(a), return; end
+            pct = [];
+            rec = obj.report_record(run_dir, m, 'reprojection', 'apd_reprojection_manifest.json');
+            if isstruct(rec) && isfield(rec, 'apd_percent'), pct = rec.apd_percent; end
+            name = 'APD';
+            if isnumeric(pct) && isscalar(pct) && isfinite(pct), name = sprintf('APD%d', round(pct)); end
+            q = prctile(a, [25 50 75]);
+            txt = sprintf('%s median %d ms (IQR %d%s%d), %s of %s faces', name, round(q(2)), round(q(1)), ...
+                char(8211), round(q(3)), obj.format_count(numel(a)), obj.format_count(numel(v)));
         end
 
         function x = report_record(obj, run_dir, m, stage, name)
@@ -7886,6 +7977,19 @@ classdef rabbit_reconstruction_tab < handle
                             artifacts(end+1) = obj.artifact(cv_res.cv_direction_path);
                         end
                     end
+                    % The APD map (opts.apd_map, the Activation Map tab's
+                    % Type APD), with the activation map's weights. It never
+                    % fails the step; without one nothing is said but the note
+                    [apd_rec, apd_res, apd_warn] = obj.reprojection_apd(opts, roi_json, view_flips, ...
+                        frame_check, cameras_bin, mesh_use, meta, shifts, no_mapping, fov, ...
+                        pose_view_cameras, flip_rows, out_dir, act_op);
+                    if ~isempty(apd_warn), warnings{end+1} = apd_warn; end
+                    obj.write_stage_note(run_dir, stage, ['APD ' apd_rec.status]);
+                    if ~isempty(apd_res)
+                        artifacts(end+1) = obj.artifact(apd_res.cdf_path);
+                        artifacts(end+1) = obj.artifact(apd_res.ply_path);
+                        artifacts(end+1) = obj.artifact(apd_res.manifest_path);
+                    end
                     % A changed edge threshold is said
                     if isfield(r, 'min_edge_edge') && r.min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
                         kinds = r.stats.nDirectOverlapEdge;
@@ -7940,6 +8044,7 @@ classdef rabbit_reconstruction_tab < handle
                             'min_edge_edge', r.min_edge_edge, ...
                             'frame_check', obj.frame_check_record(frame_check), ...
                             'cv', cv_rec, ...
+                            'apd', apd_rec, ...
                             'atria_trim', trim_rec);
                         % The pacing cycle given for this projection (Step 2), if any
                         if isfield(r, 'pacing_cycle_ms') && ~isempty(r.pacing_cycle_ms)
@@ -7974,6 +8079,7 @@ classdef rabbit_reconstruction_tab < handle
                             'frame_check', frame_check, ...
                             'om_video', video_rec, ...
                             'conduction_velocity', cv_rec, ...
+                            'apd', apd_rec, ...
                             'fov_mapping_source', fov_provenance, ...
                             'colmap_pose_wire', pose_wire, ...
                             'projected_output', projected_wire, ...

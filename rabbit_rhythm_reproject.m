@@ -206,7 +206,13 @@ classdef rabbit_rhythm_reproject < handle
             %                  the Conduction Velocity tab's CV_map(:,:,3));
             %                  the files are then cv_projected.cdf/.ply and
             %                  cv_reprojection_manifest.json, and no frames
-            %                  are projected
+            %                  are projected. 'apd': the map is the APD map
+            %                  (ms, processed_data.apd_map); the files are
+            %                  apd_projected.cdf/.ply, apd_confidence.mat and
+            %                  apd_reprojection_manifest.json, no frames
+            %     ApdRecord    with Quantity 'apd': the APD map's record
+            %                  (rabbit_apd_map.store: apd_percent, methods),
+            %                  written into its manifest
             %     CvComponents with Quantity 'cv_speed': the CV vectors,
             %                  rows x cols x 2 on the same canvas (CV_map(:,:,1)
             %                  the row, CV_map(:,:,2) the column component).
@@ -283,6 +289,7 @@ classdef rabbit_rhythm_reproject < handle
             p.CvSettings = [];
             p.CvActivationCut = [];
             p.ActivationZero = [];
+            p.ApdRecord = [];
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
             p.MaskRule = 'fraction'; p.LeaveOneOut = [];
@@ -295,10 +302,10 @@ classdef rabbit_rhythm_reproject < handle
             end
             min_edge_edge = rabbit_rhythm_reproject.check_min_edge_edge(p.MinEdgeEdge);
             quantity = lower(char(p.Quantity));
-            if ~any(strcmp(quantity, {'activation', 'cv_speed'}))
-                error('analyse_om:Reprojection:BadQuantity', 'Quantity must be ''activation'' or ''cv_speed''.');
+            if ~any(strcmp(quantity, {'activation', 'cv_speed', 'apd'}))
+                error('analyse_om:Reprojection:BadQuantity', 'Quantity must be ''activation'', ''cv_speed'' or ''apd''.');
             end
-            if strcmp(quantity, 'cv_speed')
+            if any(strcmp(quantity, {'cv_speed', 'apd'}))
                 p.Frames = [];
             end
             % The CV direction is projected only with the speed and only
@@ -689,6 +696,10 @@ classdef rabbit_rhythm_reproject < handle
             if strcmp(quantity, 'cv_speed') && isstruct(p.CvSettings)
                 result.cv_settings = p.CvSettings;
             end
+            % The APD map's record (APD %, methods)
+            if strcmp(quantity, 'apd') && isstruct(p.ApdRecord)
+                result.apd_record = p.ApdRecord;
+            end
             result.min_edge_edge = min_edge_edge;
             result.deviations = struct('parameter', {}, 'old', {}, 'new', {}, 'rationale', {});
             edge_note = '';
@@ -778,6 +789,9 @@ classdef rabbit_rhythm_reproject < handle
                 if strcmp(quantity, 'cv_speed')
                     stem = 'cv'; prop = 'cv_speed'; tag = 'om_cv_speed';
                     manifest_name = 'cv_reprojection_manifest.json';
+                elseif strcmp(quantity, 'apd')
+                    stem = 'apd'; prop = 'apd'; tag = 'om_apd';
+                    manifest_name = 'apd_reprojection_manifest.json';
                 else
                     stem = 'activation'; prop = 'activation'; tag = 'om_activation';
                     manifest_name = 'reprojection_manifest.json';
@@ -853,11 +867,14 @@ classdef rabbit_rhythm_reproject < handle
             %projects the current activation map and, if the user wants
             %it, the current OM frame stack as a video on the mesh.
             %The button that calls this lives in analyse_optical_mapping.
+            %The activation map is the one shown, or the one kept while
+            %another map type is shown (rabbit_apd_map.activation_of); an
+            %APD map is never projected here.
             result = [];
             fig = app.opticalmappingUIFigure;
-            if isempty(app.processed_data.activation_map)
-                uialert(fig, 'Generate an activation map first (Activation Map tab).', ...
-                    'Projection onto the mesh');
+            [map, act_zero] = rabbit_apd_map.activation_of(app);
+            if isempty(map)
+                uialert(fig, 'Show the activation map first.', 'Projection onto the mesh');
                 return;
             end
             [f, pth] = uigetfile(fullfile(app.file_info.path, '*.json'), ...
@@ -875,7 +892,6 @@ classdef rabbit_rhythm_reproject < handle
             outdir = rabbit_rhythm_reproject.free_output_folder(outdir);
             % The OM frame stack on the same canvas as the activation map
             % (the current normalisation) can be projected as a video.
-            map = app.processed_data.activation_map;
             frames = [];
             fps = 1;
             try
@@ -996,7 +1012,7 @@ classdef rabbit_rhythm_reproject < handle
                     'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
                     'ViewCameras', chk.view_cameras, 'FrameCheck', chk, ...
                     'DisplayLimits', rabbit_rhythm_reproject.app_display_limits(app), ...
-                    'ActivationZero', rabbit_activation_zero.of(app), ...
+                    'ActivationZero', act_zero, ...
                     'MinEdgeEdge', rabbit_rhythm_reproject.app_min_edge_edge(app));
                 % The conduction velocity speed, when the Conduction
                 % Velocity tab has a map on this canvas
@@ -3556,10 +3572,13 @@ classdef rabbit_rhythm_reproject < handle
             % activation_auto records whether the activation range is the
             % app's own automatic one (app_limits_are_auto): then Visualise
             % uses its own auto range instead
+            % (the limits kept with the activation map while another map
+            % type is shown, rabbit_apd_map.activation_of)
             lim = struct('activation', [], 'cv', []);
             try
-                lim.activation = [app.lowerylimit.Value, app.upperylimit.Value];
-                lim.activation_auto = rabbit_rhythm_reproject.app_limits_are_auto(app, lim.activation);
+                [~, ~, act_lim] = rabbit_apd_map.activation_of(app);
+                lim.activation = act_lim.activation;
+                lim.activation_auto = act_lim.activation_auto;
             catch
             end
             try
@@ -3916,6 +3935,17 @@ classdef rabbit_rhythm_reproject < handle
                         'view''s image plane, not corrected for the tilt of the surface. The direction ' ...
                         '(CV_map(:,:,1:2)) is lifted from each view''s image plane onto the surface ' ...
                         '(approximate; see cv_direction).'];
+                end
+            end
+            if isfield(result, 'quantity') && strcmp(result.quantity, 'apd')
+                % Written only for the APD; the activation record has none
+                m.quantity = 'action potential duration';
+                m.units = 'ms';
+                m.note = 'The APD map of the Activation Map tab (Type APD), projected with the activation map''s weights.';
+                if isfield(result, 'apd_record') && isstruct(result.apd_record)
+                    for f = fieldnames(result.apd_record)'
+                        m.(f{1}) = result.apd_record.(f{1});
+                    end
                 end
             end
             m.created_by = 'analyse_optical_mapping (WEIFR)';
