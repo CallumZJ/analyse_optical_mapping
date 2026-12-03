@@ -2046,6 +2046,14 @@ classdef rabbit_reconstruction_tab < handle
                     'stage_order', {obj.stage_order_for_source('supplied', cloud_source, dense)});
             end
             if strcmp(sparse_source, 'built')
+                if isfield(inputs, 'segmentation') && isstruct(inputs.segmentation)
+                    % The segmentation window's settings, recorded only (not
+                    % applied to the reconstruction images)
+                    [ok, err, files] = obj.snapshot_text(jsonencode(inputs.segmentation, 'PrettyPrint', true), ...
+                        fullfile(run_dir, 'inputs', 'segmentation.json'));
+                    if ~ok, obj.remove_partial_run(run_dir); return; end
+                    snapshot.files = [snapshot.files, files];
+                end
                 if isfield(inputs, 'mask_dir') && ~isempty(inputs.mask_dir)
                     [ok, err, files] = obj.snapshot_dir(inputs.mask_dir, fullfile(run_dir, 'inputs', 'masks'));
                     if ~ok, obj.remove_partial_run(run_dir); return; end
