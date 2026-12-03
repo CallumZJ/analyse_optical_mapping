@@ -102,6 +102,7 @@ classdef rabbit_mesh_cleanup
         EDGE_FILT_VAL = 16;     % RHYTHM's edgefiltval
         MIN_M4_WITHIN_10DEG = 0.98;  % membrane M4 FAIL limit (membrane_verdicts)
         MIN_VERTEX_DIRECT = 0.75;    % membrane M9 FAIL limit (membrane_verdicts)
+        MAX_M8_HOLE_FRACTION = 0.05; % M8 PASS limit: boundary length besides the open edge (boundary_gate)
         MIN_VIEW_SILHOUETTE_IOU = 0.6;  % view_silhouette_check: a view's masks fit the mesh below this
     end
 
@@ -1407,6 +1408,19 @@ classdef rabbit_mesh_cleanup
                     numel(m.cameras_below_95), 100 * m.vertices_with_direct_fraction, ...
                     100 * rabbit_mesh_cleanup.MIN_VERTEX_DIRECT));
             end
+            % ---- M8: holes (boundary_gate's limit) ----
+            m = gates.M8.measured;
+            if ~gates.M8.pass
+                if isfield(m, 'reason') && ~isempty(m.reason)
+                    notes = rabbit_mesh_cleanup.add_note(notes, 'M8', gates.M8.verdict, m.reason);
+                elseif all(isfield(m, {'n_loops', 'rim_perimeter', 'total_boundary_perimeter', 'hole_fraction_by_perimeter'}))
+                    notes = rabbit_mesh_cleanup.add_note(notes, 'M8', gates.M8.verdict, sprintf(['%d boundary loops; ' ...
+                        'besides the open edge (%.3g in the mesh''s units), %.3g in other loops: %.1f %% of the ' ...
+                        'boundary length (%.0f %% for PASS)'], m.n_loops, m.rim_perimeter, ...
+                        m.total_boundary_perimeter - m.rim_perimeter, 100 * m.hole_fraction_by_perimeter, ...
+                        100 * rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION));
+                end
+            end
         end
 
         function notes = add_note(notes, code, verdict, text)
@@ -1917,7 +1931,7 @@ classdef rabbit_mesh_cleanup
             [~, li] = max(perims);
             rim = li;
             hole_frac = 1 - perims(rim) / sum(perims);
-            pass = hole_frac <= 0.05;
+            pass = hole_frac <= rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION;
             meas = struct('n_boundary_edges', n_boundary, 'n_loops', n_loops, ...
                 'watertight', false, ...
                 'rim_loop', rim, 'rim_perimeter', perims(rim), ...
