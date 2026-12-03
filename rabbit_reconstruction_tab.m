@@ -1340,6 +1340,35 @@ classdef rabbit_reconstruction_tab < handle
             %% Text for a tex-interpreted string: _ ^ \ { } shown as themselves
             t = regexprep(char(t), '([_^\\{}])', '\\$1');
         end
+
+        function cap = viewer_fps_cap(record_fps)
+            %% Highest playback speed: the recording's frame rate, or 1000 fps if not known
+            cap = 1000;
+            if isnumeric(record_fps) && isscalar(record_fps) && isfinite(record_fps) && record_fps > 0
+                cap = max(1, round(record_fps));
+            end
+        end
+
+        function s = viewer_tick_s(fps)
+            %% Playback timer period: one frame, at most 60 ticks a second (ms steps)
+            s = round(1000 * max(1 / fps, 1 / 60)) / 1000;
+        end
+
+        function [i, ended] = viewer_frame_at(f0, elapsed_s, fps, n, loop)
+            %% Video frame elapsed_s seconds after playing from frame f0 at fps
+            % Frames are skipped to keep to the clock. Past the last frame:
+            % on from the first with loop, else the last frame and ended.
+            i = f0 + floor(max(0, elapsed_s) * fps);
+            ended = false;
+            if i > n
+                if loop
+                    i = mod(i - 1, n) + 1;
+                else
+                    i = n;
+                    ended = true;
+                end
+            end
+        end
     end
 
     methods (Access = public)
@@ -11523,7 +11552,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~isnumeric(opt.video_fps) || ~isscalar(opt.video_fps) || ~isfinite(opt.video_fps)
                 opt.video_fps = 8;
             end
-            opt.video_fps = min(60, max(1, round(opt.video_fps)));
+            % The recording's own rate bounds it once the video is read
+            opt.video_fps = min(obj.viewer_fps_cap([]), max(1, round(opt.video_fps)));
             opt.max_points = obj.vis_field(vis, 'max_points', 150000);
             if ~isnumeric(opt.max_points) || ~isscalar(opt.max_points) || opt.max_points < 1
                 opt.max_points = 150000;
@@ -11700,7 +11730,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                         case 'video'
                             video = obj.viewer_draw_video(ax, v, opt.video_limits);
-                            video.fps = opt.video_fps;
+                            video.fps = min(opt.video_fps, obj.viewer_fps_cap(video.record_fps));
                             lights(end+1) = camlight(ax, 'headlight'); %#ok<AGROW>
                         case 'cv'
                             [h, cv_state] = obj.viewer_draw_cv(ax, v, opt.cv_limits);
@@ -12822,7 +12852,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 c.slider = uicontrol(fig, 'Style', 'slider', 'Min', 1, 'Max', max(n, 1 + eps), ...
                     'Value', 1, 'SliderStep', step, 'Tag', 'ReconstructionVideoSlider', ...
                     'TooltipString', 'Frame of the OM video', ...
-                    'Callback', @(src, ~) obj.viewer_show_frame(fig, round(get(src, 'Value'))));
+                    'Callback', @(src, ~) obj.viewer_seek(fig, round(get(src, 'Value'))));
                 obj.viewer_place(fig, c.slider, 'video1', Inf, 0);
                 if n == 1, set(c.slider, 'Enable', 'off'); end
                 c.time = uicontrol(fig, 'Style', 'text', 'String', '', ...
@@ -12830,9 +12860,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     'Tag', 'ReconstructionVideoTime', ...
                     'TooltipString', 'Frame shown and its time; then the playback speed');
                 obj.viewer_place(fig, c.time, 'video2', 112, -4);
-                c.fps = uicontrol(fig, 'Style', 'edit', 'String', sprintf('%d', opt.video_fps), ...
+                c.fps = uicontrol(fig, 'Style', 'edit', 'String', sprintf('%d', video.fps), ...
                     'Tag', 'ReconstructionVideoFps', ...
-                    'TooltipString', 'Playback speed in frames per second (1 to 60)', ...
+                    'TooltipString', sprintf('Playback speed in frames per second (1 to %d)', ...
+                    obj.viewer_fps_cap(video.record_fps)), ...
                     'Callback', @(src, ~) obj.viewer_set_fps(fig, str2double(get(src, 'String'))));
                 obj.viewer_place(fig, c.fps, 'video2', 32, 0);
                 obj.viewer_place(fig, obj.viewer_label(fig, 'fps', 'left'), 'video2', 24, -4);
@@ -12843,9 +12874,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 video.controls = c;
                 setappdata(fig, 'reconstruction_video', video);
                 % The timer is passed to each tick, so it can stop and
-                % remove itself when the figure has gone
+                % remove itself when the figure has gone. Each tick shows
+                % the frame the clock has reached (viewer_step)
                 t = timer('Name', 'ReconstructionVideoTimer', 'ExecutionMode', 'fixedRate', ...
-                    'BusyMode', 'drop', 'Period', round(1000 / opt.video_fps) / 1000, ...
+                    'BusyMode', 'drop', 'Period', obj.viewer_tick_s(video.fps), ...
                     'TimerFcn', @(tmr, ~) obj.viewer_step(fig, tmr));
                 setappdata(fig, 'reconstruction_video_timer', t);
                 obj.viewer_show_frame(fig, 1);
@@ -13475,7 +13507,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function viewer_step(obj, fig, tmr)
-            %VIEWER_STEP Timer tick: next frame, looping or stopping at the end
+            %VIEWER_STEP Timer tick: the frame the clock has reached, looping or stopping at the end
             if ~isgraphics(fig)
                 % The figure has gone: stop and remove this timer
                 if nargin >= 3 && ~isempty(tmr) && isvalid(tmr)
@@ -13486,18 +13518,33 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             end
             video = getappdata(fig, 'reconstruction_video');
             if isempty(video), return; end
-            i = video.frame + 1;
-            if i > video.n_frames
-                if get(video.controls.loop, 'Value')
-                    i = 1;
-                else
-                    t = getappdata(fig, 'reconstruction_video_timer');
-                    if ~isempty(t) && isvalid(t), stop(t); end
-                    set(video.controls.play, 'String', 'Play');
-                    return;
-                end
+            if ~isfield(video, 'play_t0'), video = obj.viewer_restart_clock(fig); end
+            [i, ended] = obj.viewer_frame_at(video.play_f0, toc(video.play_t0), video.fps, ...
+                video.n_frames, get(video.controls.loop, 'Value'));
+            if ended
+                % Stops on the last frame
+                if video.frame ~= i, obj.viewer_show_frame(fig, i); end
+                t = getappdata(fig, 'reconstruction_video_timer');
+                if ~isempty(t) && isvalid(t), stop(t); end
+                set(video.controls.play, 'String', 'Play');
+                return;
             end
+            if i ~= video.frame, obj.viewer_show_frame(fig, i); end
+        end
+
+        function video = viewer_restart_clock(~, fig)
+            %VIEWER_RESTART_CLOCK Play on from the frame shown, timed from now
+            video = getappdata(fig, 'reconstruction_video');
+            video.play_t0 = tic;
+            video.play_f0 = video.frame;
+            setappdata(fig, 'reconstruction_video', video);
+        end
+
+        function viewer_seek(obj, fig, i)
+            %VIEWER_SEEK Frame chosen on the slider; playing goes on from it
             obj.viewer_show_frame(fig, i);
+            if ~isgraphics(fig) || isempty(getappdata(fig, 'reconstruction_video')), return; end
+            obj.viewer_restart_clock(fig);
         end
 
         function viewer_toggle_play(obj, fig)
@@ -13512,25 +13559,28 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if video.frame >= video.n_frames
                     obj.viewer_show_frame(fig, 1);
                 end
+                obj.viewer_restart_clock(fig);
                 start(t);
                 set(video.controls.play, 'String', 'Pause');
             end
         end
 
         function viewer_set_fps(obj, fig, fps)
-            %VIEWER_SET_FPS Change the playback speed (1 to 60 frames per second)
+            %VIEWER_SET_FPS Change the playback speed (1 to the recording's frame rate)
             video = getappdata(fig, 'reconstruction_video');
             t = getappdata(fig, 'reconstruction_video_timer');
             if isempty(video) || isempty(t) || ~isvalid(t), return; end
             if ~isfinite(fps), fps = video.fps; end
-            fps = min(60, max(1, round(fps)));
+            fps = min(obj.viewer_fps_cap(video.record_fps), max(1, round(fps)));
             set(video.controls.fps, 'String', sprintf('%d', fps));
             running = strcmp(t.Running, 'on');
             if running, stop(t); end
-            t.Period = round(1000 / fps) / 1000;
-            if running, start(t); end
+            t.Period = obj.viewer_tick_s(fps);
             video.fps = fps;
             setappdata(fig, 'reconstruction_video', video);
+            % The new speed is timed from the frame shown now
+            obj.viewer_restart_clock(fig);
+            if running, start(t); end
             % The video caption names the playback speed
             obj.viewer_refresh_captions(fig);
         end
