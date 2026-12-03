@@ -224,14 +224,37 @@ classdef rabbit_reconstruction_tab < handle
 
     methods (Static)
         function s = file_signature(paths)
-            %% Modification times and sizes of files or folders ('' if none exists)
-            % A folder counts with its newest file (not its subfolders)
+            %% A signature of files or folders for the tab's caches ('' if none exists)
+            % A file up to 4 MB: its size and the CRC-32 of its content (a
+            % manifest rewritten within the same second at the same size,
+            % PENDING to RUNNING, must not look unchanged). A larger file:
+            % its size and modification time in milliseconds. A folder: its
+            % files' names, sizes and times in milliseconds (not subfolders).
             parts = {};
             for k = 1:numel(paths)
-                d = dir(paths{k});
-                d = d(~[d.isdir]);
-                if isempty(d), continue; end
-                parts{end + 1} = sprintf('%s:%.10f:%d:%d', paths{k}, max([d.datenum]), sum([d.bytes]), numel(d)); %#ok<AGROW>
+                p = paths{k};
+                if exist(p, 'file') == 2
+                    d = dir(p);
+                    jf = java.io.File(p);
+                    if d.bytes <= 4 * 2^20
+                        fid = fopen(p, 'r');
+                        if fid < 0, continue; end
+                        raw = fread(fid, inf, 'uint8=>int8');
+                        fclose(fid);
+                        crc = java.util.zip.CRC32();
+                        if ~isempty(raw), crc.update(raw); end
+                        parts{end + 1} = sprintf('%s:%d:c%d', p, d.bytes, crc.getValue()); %#ok<AGROW>
+                    else
+                        parts{end + 1} = sprintf('%s:%d:t%d', p, d.bytes, jf.lastModified()); %#ok<AGROW>
+                    end
+                elseif exist(p, 'dir') == 7
+                    d = dir(p);
+                    d = d(~[d.isdir]);
+                    if isempty(d), continue; end
+                    tms = arrayfun(@(x) java.io.File(fullfile(p, x.name)).lastModified(), d);
+                    parts{end + 1} = sprintf('%s:%d:%d:%d:%d', p, numel(d), sum([d.bytes]), max(tms), ...
+                        sum(mod(double(tms), 1e6))); %#ok<AGROW>
+                end
             end
             s = strjoin(parts, '|');
         end
@@ -3684,6 +3707,11 @@ classdef rabbit_reconstruction_tab < handle
                 if cache.Count > 32, remove(cache, keys(cache)); end
                 cache(key) = struct('sig', sig, 't', tic, 'r', r);
             end
+        end
+
+        function d = run_folder(obj, run_id)
+            %% The run's folder ('' if unknown), for the tab's caches
+            d = obj.run_dir_for(run_id);
         end
 
         function r = run_report_read(obj, run_id)
@@ -14266,7 +14294,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     % already says ("atria up (from the cameras)"), and
                     % without each line's full stop before the dot
                     nl = splitlines(obj.viewer_orientation_note(orient));
-                    if any(strcmp(orient.source, {'cameras', 'long_axis'})), nl = nl(2:end); end
+                    if any(strcmp(orient.source, {'cameras', 'long_axis', 'atria_cut'})), nl = nl(2:end); end
                     nl = nl(~startsWith(nl, 'Wider end of the'));   % on line 1
                     nl = regexprep(nl, '\.$', '');
                     if ~isempty(nl), parts{end + 1} = strjoin(nl, g.dot); end
@@ -15649,6 +15677,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         function txt = viewer_orientation_words(obj, orient)
             %% The header's words on the orientation
             switch orient.source
+                case 'atria_cut'
+                    txt = 'atria up (from the cut at the top of the OM data)';
                 case 'cameras'
                     txt = 'atria up (from the cameras)';
                     % "Wider end on top: yes" on line 1, with Panel details
@@ -15826,7 +15856,36 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % A saved camera is restored over the atria-up view only when it
             % carries this tag, so a saved camera without it does not
             % override that view.
-            tag = 'atria_up_v1';
+            tag = 'atria_up_v2';   % v2: up from the cut at the top of the OM data
+        end
+
+        function [up, n_rim] = mesh_cut_up(~, pts, faces)
+            %% The normal of a trimmed mesh's open rim, pointing away from the mesh ([] if none)
+            % The rim: the largest loop of boundary edges (edges of one
+            % face); at least 20 vertices. Its plane by SVD; the normal
+            % points from the mesh's centroid towards the rim.
+            up = []; n_rim = 0;
+            pts = double(pts); faces = double(faces);
+            if isempty(faces) || size(faces, 2) ~= 3, return; end
+            E = sort([faces(:, [1 2]); faces(:, [2 3]); faces(:, [3 1])], 2);
+            [u, ~, j] = unique(E, 'rows');
+            cnt = accumarray(j, 1);
+            b = u(cnt == 1, :);
+            if size(b, 1) < 20, return; end
+            g = graph(b(:, 1), b(:, 2));
+            comp = conncomp(g);
+            used = unique(b(:));
+            [~, big] = max(accumarray(comp(used)', 1));
+            rim = used(comp(used) == big);
+            n_rim = numel(rim);
+            if n_rim < 20, return; end
+            R = pts(rim, :);
+            c = mean(R, 1);
+            [~, ~, V] = svd(R - c, 'econ');
+            n = V(:, 3)';
+            mid = mean(pts(unique(faces(:)), :), 1);
+            if dot(n, c - mid) < 0, n = -n; end
+            up = n / norm(n);
         end
 
         function orient = viewer_orientation(obj, run_dir, all_panels)
@@ -15864,7 +15923,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'view_source', '', 'n_views', 0, 'per_view', struct([]), ...
                 'pca_axis', [], 'pca_source', '', 'pca_angle_deg', NaN, ...
                 'pca_elongation', NaN, 'wider_end_up', [], 'warning', '', 'notes', {{}}, ...
-                'model_dir', '', 'transform_path', '', 'roi_path', '');
+                'model_dir', '', 'transform_path', '', 'roi_path', '', ...
+                'camera_up', [], 'cut_angle_deg', NaN, 'n_cut', 0);
             cam = struct('up', [], 'view_dirs', zeros(0, 3), 'rows', []);
             names = {};
             pca_pts = [];
@@ -15917,6 +15977,35 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     obj.viewer_orientation_role(orient.pca_source));
             else
                 orient.warning = 'Neither cameras nor a model to orient the view; MATLAB''s default (z up) is used.';
+            end
+
+            % Atria up from the cut at the top of the OM data: the
+            % projection trims the mesh above the OM data (mesh-trimmed.ply),
+            % so its open rim is the base and the rim's plane normal points
+            % to the atria. The camera up is how the heart hung in the
+            % images; a heart hanging at an angle then lay sideways in the
+            % viewer (36 deg on the sinus run, owner 3 Dec 2026). The
+            % camera up stays the fallback, and picks the rim's side.
+            if ~isempty(run_dir)
+                trimmed = fullfile(run_dir, 'outputs', 'mesh-trimmed.ply');
+                if exist(trimmed, 'file') == 2
+                    try
+                        mt = rabbit_rhythm_reproject.read_ply_mesh(trimmed);
+                        [cut_up, n_cut] = obj.mesh_cut_up(mt.pts, mt.faces);
+                    catch
+                        cut_up = [];
+                        n_cut = 0;
+                    end
+                    if ~isempty(cut_up)
+                        orient.camera_up = orient.up;
+                        if strcmp(orient.source, 'cameras')
+                            orient.cut_angle_deg = acosd(max(-1, min(1, dot(cut_up, orient.up / norm(orient.up)))));
+                        end
+                        orient.up = cut_up;
+                        orient.source = 'atria_cut';
+                        orient.n_cut = n_cut;
+                    end
+                end
             end
 
             % View direction: horizontal, from the cameras where they allow
@@ -16236,6 +16325,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         function txt = viewer_orientation_note(obj, orient)
             %VIEWER_ORIENTATION_NOTE The figure's short note on the orientation
             switch orient.source
+                case 'atria_cut'
+                    lines = {sprintf('Atria up, from the cut at the top of the OM data (its rim, %d vertices).', orient.n_cut)};
+                    if isfinite(orient.cut_angle_deg)
+                        lines{end+1} = sprintf('The cameras'' up (how the heart hung in the images) is %.0f deg from it.', ...
+                            orient.cut_angle_deg);
+                    end
                 case 'cameras'
                     lines = {sprintf('Atria up, from the cameras (%d views).', orient.n_views)};
                     if ~isempty(orient.wider_end_up)
@@ -19537,7 +19632,34 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function [ok, err, info] = open_manifest(obj, manifest_path)
-            %OPEN_MANIFEST Validate a saved reconstruction run manifest
+            %% open_manifest_now, remembered for a few seconds per manifest
+            % Selecting a run opened every run's manifest 37 times, 20 s
+            % (3 Dec 2026). The result is reused while the manifest and the
+            % run's output and stage folders are unchanged, for 20 s.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            key = '';
+            if ischar(manifest_path) || isstring(manifest_path)
+                rd = fileparts(char(manifest_path));
+                key = rabbit_reconstruction_tab.file_signature({char(manifest_path), fullfile(rd, 'outputs'), ...
+                    fullfile(rd, 'outputs', 'reprojection'), fullfile(rd, '.lock')});
+            end
+            if ~isempty(key) && isKey(cache, key)
+                c = cache(key);
+                if toc(c.t) < 20
+                    ok = c.ok; err = c.err; info = c.info;
+                    return;
+                end
+            end
+            [ok, err, info] = obj.open_manifest_now(manifest_path);
+            if ~isempty(key)
+                if cache.Count > 64, remove(cache, keys(cache)); end
+                cache(key) = struct('t', tic, 'ok', ok, 'err', err, 'info', info);
+            end
+        end
+
+        function [ok, err, info] = open_manifest_now(obj, manifest_path)
+            %OPEN_MANIFEST_NOW Validate a saved reconstruction run manifest
             %and resolve the run it describes without changing anything
             %(read-only). The manifest and the source PLYs are
             %never rewritten; the caller registers the run in tab-state
@@ -22946,6 +23068,25 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function [txt, ok, err] = read_manifest_utf8_text(obj, path)
+            %% read_manifest_utf8_text_now, remembered while the file is unchanged
+            % Selecting a run read about 200 manifests, 8 s (3 Dec 2026).
+            % Keyed by path, modification time and size; the last 64 kept.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            key = rabbit_reconstruction_tab.file_signature({path});
+            if ~isempty(key) && isKey(cache, key)
+                c = cache(key);
+                txt = c.txt; ok = c.ok; err = c.err;
+                return;
+            end
+            [txt, ok, err] = obj.read_manifest_utf8_text_now(path);
+            if ~isempty(key) && ok
+                if cache.Count >= 64, remove(cache, keys(cache)); end
+                cache(key) = struct('txt', txt, 'ok', ok, 'err', err);
+            end
+        end
+
+        function [txt, ok, err] = read_manifest_utf8_text_now(obj, path)
             %% Read UTF-8 text
             % Read project JSON with an explicit UTF-8 decode and
             % complete-read check.
@@ -26649,7 +26790,24 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function h = sha256_file(obj, path)
-            %SHA256_FILE Compute the sha256 of a file (lowercase hex).
+            %SHA256_FILE sha256_file_now, remembered while the file's time and size are unchanged
+            % Selecting a run hashed about 560 files, 5 s (3 Dec 2026).
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'char'); end
+            key = rabbit_reconstruction_tab.file_signature({path});
+            if ~isempty(key) && isKey(cache, key)
+                h = cache(key);
+                return;
+            end
+            h = obj.sha256_file_now(path);
+            if ~isempty(key) && ~startsWith(h, 'size-')
+                if cache.Count >= 4096, remove(cache, keys(cache)); end
+                cache(key) = h;
+            end
+        end
+
+        function h = sha256_file_now(obj, path)
+            %SHA256_FILE_NOW Compute the sha256 of a file (lowercase hex).
             %Reads the file as uint8 and digests via Java MessageDigest.
             fid = fopen(path, 'rb');
             if fid < 0

@@ -2832,7 +2832,7 @@ classdef rabbit_rhythm_reproject < handle
             if isempty(cache), cache = struct('key', {}, 'mesh', {}); end
             d = dir(path);
             if numel(d) == 1 && ~d.isdir
-                key = sprintf('%s|%.10f|%d', path, d.datenum, d.bytes);
+                key = sprintf('%s|%d|%d', path, d.bytes, java.io.File(path).lastModified());
                 k = find(strcmp({cache.key}, key), 1);
                 if ~isempty(k)
                     mesh = cache(k).mesh;

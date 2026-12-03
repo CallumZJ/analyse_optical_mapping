@@ -6268,6 +6268,37 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function [ok, vis_present] = reconstruction_visualise_ready(obj, run_id)
+            %% reconstruction_visualise_ready_now, remembered for a few seconds per run
+            % Selecting a run asked 13 times, 20 s (3 Dec 2026). Asked again
+            % when the run's manifest or output folders change, or after 20 s.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            key = '';
+            try
+                run_dir = obj.reconstruction_tab.run_folder(run_id);
+                if ~isempty(run_dir)
+                    sig = rabbit_reconstruction_tab.file_signature({fullfile(run_dir, 'manifest.json'), ...
+                        fullfile(run_dir, 'outputs'), fullfile(run_dir, 'outputs', 'reprojection')});
+                    if ~isempty(sig), key = [char(run_id) '|' sig]; end
+                end
+            catch
+                key = '';
+            end
+            if ~isempty(key) && isKey(cache, key)
+                c = cache(key);
+                if toc(c.t) < 20
+                    ok = c.ok; vis_present = c.vis_present;
+                    return;
+                end
+            end
+            [ok, vis_present] = obj.reconstruction_visualise_ready_now(run_id);
+            if ~isempty(key)
+                if cache.Count > 64, remove(cache, keys(cache)); end
+                cache(key) = struct('t', tic, 'ok', ok, 'vis_present', vis_present);
+            end
+        end
+
+        function [ok, vis_present] = reconstruction_visualise_ready_now(obj, run_id)
             % Never throws: this runs on every repaint, so a malformed
             % artefact must degrade to "not ready", not to an error dialog.
             % All failures are caught below.
