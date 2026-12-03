@@ -504,6 +504,45 @@ import check), or in the calibration window's two fields, or set
 
     <python> -I setup/om_python_check.py --checkout <pyCamSet checkout>
 
+## Assembly tab (the rig with the vendors' CAD models)
+
+The rig published with the paper (the Zenodo package: an Autodesk Inventor
+assembly, its STEP file and the assembly guide) uses a stand-in for every
+bought part: a plain block with the part's outer size, because the vendors'
+CAD models may not be shared. The **Assembly** tab, right of
+Reconstruction/Reprojection, puts the models a user has downloaded into a
+copy of the rig:
+
+1. Unzip the rig package and choose its `inventor\<rig>.iam` in the tab.
+   The STEP file, the guide, the list of 40 bought parts and a new output
+   folder (beside the package) fill in.
+2. Download the models you want (Open download page; some vendors only
+   give their home page, so search there for the part number) and name each
+   file in the last column, or select rows and use Browse for selected.
+   Parts left empty stay stand-ins. The Note column carries the package's
+   notes (a discontinued part and its successor, numbers still to confirm).
+3. Choose a Python and press Check Python, then Copy and re-assemble. The
+   copy is made in the background (a few minutes; Cancel stops it). The new
+   assembly, its STEP file and the guide copy (its first page lists which
+   parts are vendor models) appear with Copy path buttons; warnings and
+   notes appear under them, the full record is `swap_result.json`, and
+   Open log shows `swap_log.txt`.
+
+Needs Windows, Autodesk Inventor (the release in the package's README or
+newer; it runs hidden, and an Inventor you have open is not touched) and a
+Python 3 with pywin32 and pymupdf. Without a Python: install Python 3 from
+python.org (for your user only), then `python -m pip install --user pywin32
+pymupdf`; the Python of File > Set up Python tools... also works once these
+two are added. Check Python on the tab tests the one you chose. The package itself is never changed, and the files you download are
+copied before Inventor opens them. The vendor models stay under their
+vendors' licences: keep the copy for your own use.
+
+The work is done by the package's `swap_vendor_parts.py` (it also runs on
+its own; see the package's README). The tab is `rig_assembly_tab.m`; its
+test is `tests/probe_rig_assembly_tab.m` (set `OM_RIG_PACKAGE` to the
+unzipped package; with `OM_RIG_PYTHON` and `OM_RIG_MODEL` it also makes a
+real copy and tests Cancel).
+
 ## Running the tests
 
 `tests/` holds headless MATLAB tests, one feature each (`probe_*.m`), and a
@@ -708,5 +747,6 @@ spread check (`simultaneous_check`), and the tab's controls and History text
 |---|---|---|
 | rabbit_recording_rhythm.m (840) | `% ---- The marker ----` ... `% ---- The app side ----` | File > Recording rhythm...: the marker, its words, the cautions, the Paced dialog |
 | rabbit_activation_zero.m (130) | `classdef rabbit_activation_zero` | what time 0 of an activation map is, recorded with the map and its projection, for the colour-bar label |
+| rig_assembly_tab.m (860) | `classdef rig_assembly_tab` | the Assembly tab: the vendor models a user names, swapped into a copy of the published rig by the package's swap_vendor_parts.py |
 | om_export.m (950) | `classdef om_export` | Save as PNG / JPG / PDF and Save data as CSV on the data axes of every app |
 | rabbit_stack_io.m (1,300) | `classdef rabbit_stack_io` | reading the stacks, the combined display and the region (ROI) JSON |
