@@ -1226,6 +1226,10 @@ classdef rabbit_rhythm_reproject < handle
             % rule to split the heart itself (the projection check then
             % fails on the reference rabbit data). After binning the frame
             % is binned the same way (imresize, bilinear, as Bin does).
+            % When that frame is missing or has NaN (a workspace load
+            % takes it from the segmented stack), frame 1 is read from the
+            % recording file and laid out as Regions does
+            % (first_frame_from_recording).
             % Mirror and Rotate move the pixels after the cut, so with
             % either in the history, or a frame of another size, the
             % image is the mean of the unnormalised stack (image_stack{1};
@@ -1242,6 +1246,12 @@ classdef rabbit_rhythm_reproject < handle
                 hist = '';
                 if isfield(app.history, 'current'), hist = char(app.history.current); end
                 moved = contains(hist, 'mirrored', 'IgnoreCase', true) || contains(hist, 'Rotate');
+                if ~moved && (isempty(raw) || ~all(isfinite(raw(:))))
+                    % A workspace load takes the first frame from the saved
+                    % (segmented) stack: read it from the recording instead
+                    rec = rabbit_rhythm_reproject.first_frame_from_recording(app);
+                    if ~isempty(rec), raw = rec; end
+                end
                 if ~isempty(raw) && ~moved && all(isfinite(raw(:)))
                     hw = size(stack, 1, 2);
                     b = 1;
@@ -1266,6 +1276,54 @@ classdef rabbit_rhythm_reproject < handle
                 end
             catch
                 img = [];
+            end
+        end
+
+        function frame = first_frame_from_recording(app)
+            %FIRST_FRAME_FROM_RECORDING Frame 1 of the recording file as Regions lays it out ([] if not possible)
+            % For four views (apply_regions' turns, views centred
+            % vertically, side by side), unbinned. A FITS file is read
+            % upside down, as the app loads it. [] when the file is not
+            % found, is not a FITS or TIFF file, or the bounds do not fit.
+            frame = [];
+            try
+                d = app.data;
+                if ~isfield(d, 'regions') || d.regions ~= 4 || ~isfield(d, 'region_bounds') || ...
+                        size(d.region_bounds, 1) ~= 4 || size(d.region_bounds, 2) < 6
+                    return;
+                end
+                f = fullfile(app.file_info.path, app.file_info.file);
+                [~, ~, ext] = fileparts(f);
+                if ~isfile(f) || ~any(strcmpi(ext, {'.fits', '.fit', '.tif', '.tiff'})), return; end
+                fr = double(rabbit_stack_io.first_frame(f));
+                fr = fr(:, :, 1);
+                if any(strcmpi(ext, {'.fits', '.fit'})), fr = flip(fr, 1); end
+                rb = double(d.region_bounds);
+                if any(rb(:, 3) > size(fr, 1)) || any(rb(:, 4) > size(fr, 2)), return; end
+                if isfield(d, 'rotation') && any(d.rotation == [0 2])
+                    th = rb(:, 5); tw = rb(:, 6);
+                else
+                    th = rb(:, 6); tw = rb(:, 5);
+                end
+                frame = nan(max(th), sum(tw));
+                start = 1;
+                for k = 1:4
+                    C = fr(rb(k, 1):rb(k, 3), rb(k, 2):rb(k, 4));
+                    switch k                          % as apply_regions turns four views
+                        case 1
+                            T = rot90(C);
+                        case 3
+                            T = fliplr(rot90(fliplr(C)));
+                        otherwise
+                            T = fliplr(rot90(C, 3));        % fliplr(rot90(fliplr(flipud(C))))
+                    end
+                    if ~isequal(size(T), [th(k) tw(k)]), frame = []; return; end
+                    frame(1 + floor((max(th) - th(k)) / 2) + (0:th(k) - 1), start:start + tw(k) - 1) = T;
+                    start = start + tw(k);
+                end
+                frame(~isfinite(frame)) = min(fr(:));  % the panel's empty strips, as apply_regions fills them
+            catch
+                frame = [];
             end
         end
 
