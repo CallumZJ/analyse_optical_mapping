@@ -1854,6 +1854,12 @@ classdef rabbit_reconstruction_ui < handle
                 'image_list', obj.ReconstructionImagesField.Value, ...
                 'roi_json', obj.ReconstructionRoiField.Value, ...
                 'dense', obj.ReconstructionDenseDropDown.Value);
+            % The answer, for Resume (pipeline.om_video)
+            if isempty(frames)
+                inputs.om_video = 'map_only';
+            else
+                inputs.om_video = 'map_and_video';
+            end
             if strcmp(source, 'built')
                 inputs.sparse_model_dir = '';
                 inputs.sparse_source = 'built';
@@ -2036,6 +2042,10 @@ classdef rabbit_reconstruction_ui < handle
             if ~go
                 return;
             end
+            [frames, fps, video_note, go] = obj.reconstruction_resume_video_choice(run_id, proj.first_resumable_stage);
+            if ~go
+                return;
+            end
             [ok, err] = obj.reconstruction_tab.resume_run(run_id);
             if ~ok
                 uialert(obj.host.opticalmappingUIFigure, err, 'Reconstruction resume');
@@ -2086,6 +2096,7 @@ classdef rabbit_reconstruction_ui < handle
                 'cv_parameters', obj.reconstruction_cv_parameters(), ...
                 'cv_pixel_um', obj.reconstruction_cv_pixel_um(), ...
                 'cv_settings_record', obj.reconstruction_cv_settings_record(), ...
+                'frames', frames, 'fps', fps, 'video_note', video_note, ...
                 'activation_source', 'app.processed_data.activation_map', ...
                 'analysis_parameters', struct('note', 'GUI settings at run time')));
             clear progress_cleanup;
@@ -7213,29 +7224,19 @@ classdef rabbit_reconstruction_ui < handle
             end
         end
 
-        function [frames, fps, video_note, go] = reconstruction_video_choice(obj, title)
+        function [frames, fps, video_note, go] = reconstruction_video_choice(obj, title, when)
             % Run's question about the OM video (as Reproject run asks):
             % with OM frames of the activation map's size loaded, "Map and
             % video" / "Map only" (default) / Cancel; without them, no
             % question and video_note says why (it is recorded with the
-            % reprojection step). go = false on Cancel.
+            % reprojection step). go = false on Cancel. when (optional)
+            % ends the note ('when the run started' by default).
+            if nargin < 3, when = 'when the run started'; end
             frames = [];
             fps = 1;
-            video_note = '';
             go = true;
-            try
-                stack = obj.host.processed_data.image_stack{obj.host.display.normalisation};
-            catch
-                stack = [];
-            end
+            [stack, video_note] = obj.reconstruction_video_stack(when);
             if isempty(stack)
-                video_note = 'no OM frames were loaded when the run started.';
-                return;
-            end
-            if ndims(stack) ~= 3 || size(stack, 1) ~= size(obj.host.processed_data.activation_map, 1) || ...
-                    size(stack, 2) ~= size(obj.host.processed_data.activation_map, 2)
-                video_note = sprintf(['the OM frames (%s) were not the size of the activation map (%s) when the ' ...
-                    'run started.'], mat2str(size(stack)), mat2str(size(obj.host.processed_data.activation_map)));
                 return;
             end
             obj.host.focus_main_window();   % the question in front, not behind another window
@@ -7251,7 +7252,78 @@ classdef rabbit_reconstruction_ui < handle
                 frames = stack;
                 fps = obj.host.data.fps;
             else
-                video_note = '"Map only" was chosen when the run started.';
+                video_note = sprintf('"Map only" was chosen %s.', when);
+            end
+        end
+
+        function [stack, video_note] = reconstruction_video_stack(obj, when)
+            % The OM frames shown now (current normalisation) when they are
+            % the activation map's size; else [] and video_note says why
+            video_note = '';
+            try
+                stack = obj.host.processed_data.image_stack{obj.host.display.normalisation};
+            catch
+                stack = [];
+            end
+            if isempty(stack)
+                video_note = sprintf('no OM frames were loaded %s.', when);
+                return;
+            end
+            if ndims(stack) ~= 3 || size(stack, 1) ~= size(obj.host.processed_data.activation_map, 1) || ...
+                    size(stack, 2) ~= size(obj.host.processed_data.activation_map, 2)
+                video_note = sprintf('the OM frames (%s) were not the size of the activation map (%s) %s.', ...
+                    mat2str(size(stack)), mat2str(size(obj.host.processed_data.activation_map)), when);
+                stack = [];
+            end
+        end
+
+        function [frames, fps, video_note, go] = reconstruction_resume_video_choice(obj, run_id, first_stage)
+            % The OM video of a resumed run's projection step, as chosen at
+            % Run (manifest pipeline.om_video): "Map and video" takes the OM
+            % frames shown now, "Map only" none. Asked again when the run
+            % recorded no choice, or chose the video and the frames shown
+            % now cannot be projected. go = false on Cancel.
+            frames = [];
+            fps = 1;
+            video_note = '';
+            go = true;
+            stages = obj.reconstruction_tab.stage_order_or_legacy(run_id);
+            k = find(strcmp(stages, first_stage), 1);
+            if ~isempty(k) && ~any(strcmp(stages(k:end), 'reprojection'))
+                return;   % the projection step does not run again
+            end
+            recorded = '';
+            try
+                [ds_root, ds_stem] = fileparts(obj.ReconstructionDatasetField.Value);
+                m = obj.reconstruction_tab.read_manifest(fullfile(ds_root, [ds_stem '.matom'], ...
+                    'reconstruction', 'runs', run_id));
+                if isfield(m, 'pipeline') && isstruct(m.pipeline) && isfield(m.pipeline, 'om_video') && ...
+                        ischar(m.pipeline.om_video)
+                    recorded = m.pipeline.om_video;
+                end
+            catch
+                recorded = '';
+            end
+            when = 'when the run was resumed';
+            switch recorded
+                case 'map_only'
+                    video_note = 'the run was started with "Map only".';
+                case 'map_and_video'
+                    [stack, why] = obj.reconstruction_video_stack(when);
+                    if ~isempty(stack)
+                        frames = stack;
+                        fps = obj.host.data.fps;
+                        return;
+                    end
+                    obj.host.focus_main_window();
+                    choice = uiconfirm(obj.host.opticalmappingUIFigure, sprintf(['Run %s was started with ' ...
+                        '"Map and video", but the OM video cannot be projected: %s'], run_id, why), ...
+                        'Reconstruction resume', 'Options', {'Map only', 'Cancel'}, ...
+                        'DefaultOption', 1, 'CancelOption', 2);
+                    go = strcmp(choice, 'Map only');
+                    video_note = why;
+                otherwise
+                    [frames, fps, video_note, go] = obj.reconstruction_video_choice('Reconstruction resume', when);
             end
         end
 

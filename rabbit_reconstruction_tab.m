@@ -30,7 +30,8 @@ classdef rabbit_reconstruction_tab < handle
     %   need its .vis to know which cameras see each point). The default
     %   is 'colmap' for a built run and 'both' on an existing sparse model
     %   (dense_default). A supplied run records manifest.pipeline only when
-    %   it leaves APDe-MVS out.
+    %   it leaves APDe-MVS out, or when the app records the run's OM video
+    %   choice (pipeline.om_video).
     %
     % Conventions
     %   - Methods that can fail return [ok, err, ...] and do not throw to
@@ -1955,7 +1956,9 @@ classdef rabbit_reconstruction_tab < handle
             %          dense cloud the mesh is made from; 'fused' leaves the
             %          APDe-MVS steps out of the run), dense ('colmap' |
             %          'both': the dense clouds; with it the steps
-            %          follow dense, and cloud_source is 'fused' for 'colmap').
+            %          follow dense, and cloud_source is 'fused' for 'colmap'),
+            %          om_video ('map_and_video' | 'map_only': the answer to
+            %          the OM video question at Run, kept for Resume).
             %   Returns ok=true + run_dir on success; ok=false + err on
             %   failure (overwrite, snapshot failure).
             %
@@ -2008,6 +2011,15 @@ classdef rabbit_reconstruction_tab < handle
                 end
                 if strcmp(dense, 'colmap')
                     cloud_source = 'fused';   % only the COLMAP cloud is made
+                end
+            end
+            om_video = '';
+            if isfield(inputs, 'om_video') && ~isempty(inputs.om_video)
+                om_video = char(inputs.om_video);
+                if ~any(strcmp(om_video, {'map_and_video', 'map_only'}))
+                    ok = false;
+                    err = sprintf('Unknown OM video choice ''%s'' (map_and_video or map_only).', om_video);
+                    return;
                 end
             end
             recon_dir = fullfile(obj.dataset_root, [obj.dataset_stem '.matom'], 'reconstruction');
@@ -2124,6 +2136,11 @@ classdef rabbit_reconstruction_tab < handle
                     [~, cal_id] = fileparts(inputs.calibration_dir);
                     pipeline.calibration = rabbit_calibration.run_record(cal_id, cal_sha, inputs);
                 end
+            end
+            % The OM video answer at Run, for Resume
+            if ~isempty(om_video)
+                if isempty(pipeline), pipeline = struct(); end
+                pipeline.om_video = om_video;
             end
             % Write the .lock file (PID + computer + timestamp).
             [ok, err] = obj.write_run_lock(run_dir, run_id);
@@ -9802,8 +9819,9 @@ classdef rabbit_reconstruction_tab < handle
             %   run_dir (optional): the new run's folder, whose inputs give
             %   the recorded FOV mapping and image discovery.
             %   pipeline (optional): struct written once as
-            %   manifest.pipeline (runs that build their sparse model); it
-            %   is never changed afterwards.
+            %   manifest.pipeline (runs that build their sparse model, or
+            %   that record their OM video choice); it is never changed
+            %   afterwards.
             if nargin < 4, run_dir = ''; end
             if nargin < 5, pipeline = []; end
             roi_json = '';
