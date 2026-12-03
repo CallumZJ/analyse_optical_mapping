@@ -40,7 +40,10 @@ function [V, F, report] = rabbit_membrane_fit(points, cams, opts)
 %      disc of its area; at least twice the support distance) is joined to the open edge: the
 %      supported faces on the shortest connections (at most twice the support distance longer)
 %      are cut too. A region further away is cut and leaves a hole, which M8 reports;
-%      no unsupported surface above cut_area_mm2 is ever kept. Why: a narrow strip of sparse
+%      no unsupported surface above cut_area_mm2 is ever kept. seal 1 (an addition, not in the
+%      original; default 0): nothing is cut and the closed surface is returned; the record
+%      says how much of it has no cloud point within support_mm (the projection then cuts the
+%      mesh above the OM data). Why: a narrow strip of sparse
 %      support (on the reference rabbit data, points the silhouette filter keeps in the field
 %      band) split the open base into two regions, and cutting both left a hole. Spanning the
 %      far regions instead kept up to 11 reference mm2 of surface with no cloud support, so far
@@ -105,7 +108,11 @@ time_fit = toc(t_fit);
 
 % Cut of unsupported regions, largest piece, rim smoothing
 t_cut = tic;
-[V, F, cut] = cut_unsupported(fit.vertices, fit.faces, points, cfg);
+if cfg.seal
+    [V, F, cut] = sealed_record(fit.vertices, fit.faces, points, cfg);
+else
+    [V, F, cut] = cut_unsupported(fit.vertices, fit.faces, points, cfg);
+end
 time_cut = toc(t_cut);
 
 % Output density: midpoint subdivision (no new geometry) up to the cloud's point count, so
@@ -183,6 +190,7 @@ cfg.rim_smooth_blend = 0.5;
 cfg.world_units_per_mm = 'auto';        % 'auto': mean ellipsoid radius / 3.475
 cfg.output_subdivisions = 'auto';       % not in the original: see the output density step
 cfg.single_open_edge = 0;               % not in the original: 1 = a region near the open edge joins it (step 3)
+cfg.seal = 0;                           % not in the original: 1 = nothing is cut, the surface stays closed (step 3)
 end
 
 
@@ -200,6 +208,9 @@ for k = 1:numel(names)
 end
 if islogical(cfg.single_open_edge) && isscalar(cfg.single_open_edge)
     cfg.single_open_edge = double(cfg.single_open_edge);
+end
+if islogical(cfg.seal) && isscalar(cfg.seal)
+    cfg.seal = double(cfg.seal);
 end
 check_ranges(cfg);
 radii = start_radii(points);
@@ -263,6 +274,7 @@ ranges = {
     'world_units_per_mm',     false, 0,   true,  1e9
     'output_subdivisions',    true,  0,   false, 3
     'single_open_edge',       true,  0,   false, 1
+    'seal',                   true,  0,   false, 1
     };
 for k = 1:size(ranges, 1)
     [name, is_int, low, low_open, high] = ranges{k, :};
@@ -750,6 +762,31 @@ if cfg.single_open_edge
     record.removed_supported_strip_mm2 = edge_record.strip_mm2;
     record.single_open_edge = edge_record;
 end
+end
+
+
+function [V, F, record] = sealed_record(X, F, points, cfg)
+% seal: nothing is cut. The record gives the surface with no point within support_mm of a face
+% centroid, as cut_unsupported finds it: its connected regions, their area and the area of the
+% regions larger than cut_area_mm2 (those cut_unsupported would cut).
+unit = cfg.world_units_per_mm;
+mm2 = unit * unit;
+centroids = (X(F(:, 1), :) + X(F(:, 2), :) + X(F(:, 3), :)) / 3;
+[~, dist] = knnsearch(points, centroids);
+unsupported = find(dist > cfg.support_mm * unit);
+areas = face_areas(X, F);
+region_areas = zeros(0, 1);
+if ~isempty(unsupported)
+    labels = conncomp(subgraph(face_adjacency(F), unsupported))';
+    region_areas = accumarray(labels, areas(unsupported)) / mm2;
+end
+V = X;
+large = region_areas > cfg.cut_area_mm2;
+record = struct('sealed', true, 'unsupported_regions', numel(region_areas), ...
+    'unsupported_mm2', sum(region_areas), 'large_regions', nnz(large), ...
+    'large_unsupported_mm2', sum(region_areas(large)), 'boundary_edges', 0, ...
+    'area_unit', 'reference mm^2 (world_units_per_mm squared)', ...
+    'note', 'sealed: nothing is cut; the projection cuts the mesh above the OM data');
 end
 
 

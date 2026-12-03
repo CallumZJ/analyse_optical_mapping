@@ -17,6 +17,11 @@ function probe_atria_trim
 %   T5 without a turning heart's frames (one frame per view) nothing is cut
 %   T6 the app's projection button (run_from_app) cuts as many faces as the
 %      Reconstruction tab's path and projects onto the cut mesh
+%   T7 a closed (sealed) mesh: the base is the end with the longer stretch
+%      past the data (+z here); the surface above the data that holds the
+%      highest face is cut, leaving one open edge; the apex stays and no
+%      face with OM data loses its value
+%   T8 a closed mesh without OM data stays closed
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -94,6 +99,27 @@ if isstruct(ra) && isfield(ra, 'mesh_trim') && isfield(ra.mesh_trim, 'faces_trim
 end
 check('T6 the app''s projection cuts the same faces', ok6, detail6);
 delete(close_fig);
+
+[cp, cf] = icosphere(4);
+cp = 20 * cp;
+scc = make_scene(root, 'closed', cp, cf, 8, w, act);
+argsc = {'ColmapDir', scc.colmap_dir, 'ViewCameras', scc.view_cameras, 'UnitScale', 1};
+[mc, recc] = rabbit_rhythm_reproject.atria_trim(scc.canvas, scc.json_path, scc.mesh_path, ...
+    fullfile(root, 'mesh-trimmed-closed.ply'), argsc{:});
+mmc = rabbit_rhythm_reproject.read_ply_mesh(mc);
+czc = (mmc.pts(mmc.faces(:, 1), 3) + mmc.pts(mmc.faces(:, 2), 3) + mmc.pts(mmc.faces(:, 3), 3)) / 3;
+rc_all = rabbit_rhythm_reproject.run(scc.canvas, scc.json_path, argsc{:}, 'MeshFile', scc.mesh_path);
+rc_cut = rabbit_rhythm_reproject.run(scc.canvas, scc.json_path, argsc{:}, 'MeshFile', mc);
+check('T7 closed mesh: the top above the data is cut, one open edge', recc.applied && recc.closed && ...
+    recc.m8.pass && recc.m8.measured.n_loops == 1 && max(czc) <= 5 + edge && min(czc) < -15 && ...
+    recc.faces_over_data_trimmed == 0 && nnz(rc_cut.mask) == nnz(rc_all.mask), ...
+    sprintf('applied %d, loops %d, z %.1f..%.1f, assigned %d vs %d', recc.applied, ...
+    recc.m8.measured.n_loops, min(czc), max(czc), nnz(rc_cut.mask), nnz(rc_all.mask)));
+out_c2 = fullfile(root, 'mesh-trimmed-closed-none.ply');
+[mc2, recc2] = rabbit_rhythm_reproject.atria_trim(nan(size(scc.canvas)), scc.json_path, scc.mesh_path, ...
+    out_c2, argsc{:});
+check('T8 closed mesh without OM data stays closed', ~recc2.applied && strcmp(mc2, scc.mesh_path) && ...
+    exist(out_c2, 'file') ~= 2, recc2.reason);
 
 out2 = fullfile(root, 'mesh-trimmed-none.ply');
 [mesh2, rec2] = rabbit_rhythm_reproject.atria_trim(nan(size(sc.canvas)), sc.json_path, sc.mesh_path, out2, args{:});

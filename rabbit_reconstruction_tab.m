@@ -6997,8 +6997,9 @@ classdef rabbit_reconstruction_tab < handle
                     % folder written next to the dataset. A built run also
                     % filters the fused cloud by those silhouettes and
                     % uses the recipe's silhouette frames (the rabbit SfM
-                    % study's mesh recipe), its view vote, its field band and
-                    % its one-open-edge cut (0 for a recipe written before each setting,
+                    % study's mesh recipe), its view vote, its field band,
+                    % its one-open-edge cut and its sealed membrane (0 for a
+                    % recipe written before each setting,
                     % so such a run's mesh is made as it was). The cap is 1
                     % unless the recipe turns it off, for the same reason.
                     sil_filter = 0;
@@ -7006,6 +7007,7 @@ classdef rabbit_reconstruction_tab < handle
                     sil_frames = 0;
                     band_px = 0;
                     one_edge = 0;
+                    sealed = 0;
                     sil_cap = 1;
                     R_mesh = obj.run_sfm_recipe(run_dir);
                     built_masks = fullfile(run_dir, 'stages', 'sparse_build', 'score_masks');
@@ -7018,6 +7020,7 @@ classdef rabbit_reconstruction_tab < handle
                         sil_frames = R_mesh.mesh.silhouette_frames;
                         if isfield(R_mesh.mesh, 'field_band_px'), band_px = R_mesh.mesh.field_band_px; end
                         if isfield(R_mesh.mesh, 'single_open_edge'), one_edge = double(R_mesh.mesh.single_open_edge); end
+                        if isfield(R_mesh.mesh, 'sealed_membrane'), sealed = double(R_mesh.mesh.sealed_membrane); end
                         if isfield(R_mesh.mesh, 'silhouette_cap'), sil_cap = double(R_mesh.mesh.silhouette_cap); end
                     elseif isstruct(R_mesh)
                         % A built run without score masks (a recipe with
@@ -7034,6 +7037,7 @@ classdef rabbit_reconstruction_tab < handle
                     sil_frames = obj.opt_num(opts, 'silhouette_frames', sil_frames);
                     band_px = obj.opt_num(opts, 'field_band_px', band_px);
                     one_edge = double(obj.opt_num(opts, 'single_open_edge', one_edge));
+                    sealed = double(obj.opt_num(opts, 'sealed_membrane', sealed));
                     sil_cap = double(obj.opt_num(opts, 'silhouette_cap', sil_cap));
                     if strcmp(mesh_method, 'alpha')
                         mesh_key = 'alphashape';
@@ -7054,6 +7058,7 @@ classdef rabbit_reconstruction_tab < handle
                         'silhouette_frames', sil_frames, ...
                         'field_band_px', band_px, ...
                         'single_open_edge', one_edge, ...
+                        'sealed_membrane', sealed, ...
                         'silhouette_cap', sil_cap, ...
                         'k_nn', 16, 'z_thresh', 3.0, ...
                         'alpha_percentiles', [50 60 70 80 90 95], ...
@@ -7262,6 +7267,7 @@ classdef rabbit_reconstruction_tab < handle
                         'silhouette_frames', meta.settings_resolved.silhouette_frames, ...
                         'field_band_px', obj.opt_num(meta.settings_resolved, 'field_band_px', 0), ...
                         'single_open_edge', obj.opt_num(meta.settings_resolved, 'single_open_edge', 0), ...
+                        'sealed_membrane', obj.opt_num(meta.settings_resolved, 'sealed_membrane', 0), ...
                         'silhouette_cap', obj.opt_num(meta.settings_resolved, 'silhouette_cap', 1)));
                     % Say in the step log how many fused points the
                     % silhouette filter kept

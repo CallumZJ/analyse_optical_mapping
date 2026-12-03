@@ -977,6 +977,7 @@ classdef rabbit_rhythm_reproject < handle
             % a turning heart's frames)
             mesh_use = fullfile(mp, mf);
             trim_msg = '';
+            if ~isfolder(outdir), mkdir(outdir); end   % free_output_folder may name a new folder
             try
                 [mesh_use, trim_rec] = rabbit_rhythm_reproject.atria_trim(map, json_path, mesh_use, ...
                     fullfile(outdir, 'mesh-trimmed.ply'), 'ColmapDir', cdir, ...
@@ -1355,11 +1356,17 @@ classdef rabbit_rhythm_reproject < handle
             % (within the projection's depth tolerance), facing the camera
             % or not: the faces that make up the views' z-buffers and edge
             % weights over the data stay. Their neighbours are kept too. About
-            % the turntable axis (turntable_axis, pointing to the open
-            % edge), per sector of TRIM_SECTOR_DEG the top is the highest
-            % face over OM data; the other faces above it plus
-            % TRIM_MARGIN_MM are cut where they reach the open edge, so no
-            % hole is made. Pieces left with no OM data
+            % the turntable axis (turntable_axis), pointing to the base, per
+            % sector of TRIM_SECTOR_DEG the top is the highest face over OM
+            % data; the other faces above it plus TRIM_MARGIN_MM are cut
+            % where they connect to the base end. A closed (sealed) mesh:
+            % the base is the end of the axis with the longer stretch of
+            % surface past the OM data (the apex has OM data close to its
+            % tip, the base has the atria above the data), and the cut is
+            % the connected surface above the OM data that holds the
+            % highest face, so it makes one open edge. An open mesh: the
+            % base is the side of its open edge, and the cut is the surface
+            % above the OM data that reaches that edge, so no hole is made. Pieces left with no OM data
             % are dropped, and the new part of the rim is smoothed as the
             % membrane fit smooths its rim (30 passes, blend 0.5), except
             % at the vertices of faces over OM data. A face over OM data is
@@ -1370,14 +1377,15 @@ classdef rabbit_rhythm_reproject < handle
             % boundary_gate) and the source mesh's sha256. keep: the source
             % faces kept, in the cut mesh's order ([] when nothing is cut).
             % Skipped (mesh_file kept) without OM data, without a turning
-            % heart's frames or without an open edge.
+            % heart's frames, or with no face over OM data; a sealed mesh
+            % then stays closed.
             mesh_out = mesh_file;
             keep = [];
             rec = struct('applied', false, 'reason', '', ...
                 'sector_deg', rabbit_rhythm_reproject.TRIM_SECTOR_DEG, ...
                 'margin_mm', rabbit_rhythm_reproject.TRIM_MARGIN_MM, ...
                 'faces_before', 0, 'faces_trimmed', 0, 'area_before_mm2', 0, 'area_trimmed_mm2', 0, ...
-                'faces_over_data_trimmed', 0, 'pieces_dropped', 0, 'm8', [], ...
+                'faces_over_data_trimmed', 0, 'pieces_dropped', 0, 'closed', false, 'base', '', 'm8', [], ...
                 'source', mesh_file, 'source_sha256', '', 'file', '');
             if isempty(map) || ~any(isfinite(map(:)))
                 rec.reason = 'no OM data';
@@ -1418,13 +1426,22 @@ classdef rabbit_rhythm_reproject < handle
             [ue, ~, eid] = unique(edges, 'rows');
             cnt = accumarray(eid, 1);
             bv = unique(ue(cnt == 1, :));
-            if isempty(bv)
-                rec.reason = 'no open edge';
+            cen = mean(P, 1);
+            C = (P(F(:, 1), :) + P(F(:, 2), :) + P(F(:, 3), :)) / 3;
+            rec.closed = isempty(bv);
+            if ~any(over)
+                rec.reason = 'no face over OM data';
                 return;
             end
-            cen = mean(P, 1);
-            if (mean(P(bv, :), 1) - cen) * ax(:) < 0, ax = -ax; end
-            C = (P(F(:, 1), :) + P(F(:, 2), :) + P(F(:, 3), :)) / 3;
+            if rec.closed
+                hv = P * ax(:);
+                hd = C(over, :) * ax(:);
+                if max(hv) - max(hd) < min(hd) - min(hv), ax = -ax; end
+                rec.base = 'the end of the axis with the longer stretch of surface past the OM data';
+            else
+                if (mean(P(bv, :), 1) - cen) * ax(:) < 0, ax = -ax; end
+                rec.base = 'the side of the open edge';
+            end
             h = C * ax(:);
             [~, k] = min(abs(ax));
             e = zeros(1, 3);
@@ -1452,7 +1469,13 @@ classdef rabbit_rhythm_reproject < handle
             G = G | G';
             near = over | any(G(:, over), 2);       % over OM data, or next to a face that is
             cand = ~near & h > top(sec) + rec.margin_mm;
-            touch = any(ismember(F, bv), 2);
+            if rec.closed
+                [~, top_face] = max(h);
+                touch = false(nF, 1);
+                touch(top_face) = true;             % the surface connected to the highest face
+            else
+                touch = any(ismember(F, bv), 2);    % the surface connected to the open edge
+            end
             trim = false(nF, 1);
             idx = find(cand);
             if ~isempty(idx)

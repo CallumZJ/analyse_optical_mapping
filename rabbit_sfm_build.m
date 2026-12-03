@@ -354,9 +354,16 @@ classdef rabbit_sfm_build
                     % than silhouette_filter_min_inside of its images). 0 =
                     % the rule over all images together, which recipes
                     % written before this setting mean.
+                    % sealed_membrane: the membrane fit cuts nothing and the
+                    % mesh stays closed; the projection cuts it above the
+                    % OM data (rabbit_rhythm_reproject.atria_trim), so that
+                    % is the only cut. false = the fit cuts the surface
+                    % without cloud support, which recipes written before
+                    % this setting mean.
                     R.mesh = struct('silhouette_filter_min_inside', 0.9, 'silhouette_filter_min_views', 2, ...
                         'silhouette_frames', 4, ...
-                        'field_band_px', 32, 'single_open_edge', true, 'silhouette_cap', false);
+                        'field_band_px', 32, 'single_open_edge', true, 'silhouette_cap', false, ...
+                        'sealed_membrane', true);
                     R.acceptance = struct( ...
                         'fail_registered_fraction', 0.3, ...
                         'warn_registered_fraction', 0.8, ...
@@ -625,6 +632,11 @@ classdef rabbit_sfm_build
                     ~any(double(R.mesh.single_open_edge) == [0 1]))
                 err = 'mesh.single_open_edge must be true or false.'; return;
             end
+            if isfield(R.mesh, 'sealed_membrane') && (~isscalar(R.mesh.sealed_membrane) || ...
+                    ~(islogical(R.mesh.sealed_membrane) || isnumeric(R.mesh.sealed_membrane)) || ...
+                    ~any(double(R.mesh.sealed_membrane) == [0 1]))
+                err = 'mesh.sealed_membrane must be true or false.'; return;
+            end
             if isfield(R.mesh, 'silhouette_cap') && (~isscalar(R.mesh.silhouette_cap) || ...
                     ~(islogical(R.mesh.silhouette_cap) || isnumeric(R.mesh.silhouette_cap)) || ...
                     ~any(double(R.mesh.silhouette_cap) == [0 1]))
@@ -765,6 +777,9 @@ classdef rabbit_sfm_build
                 lines{end+1} = sprintf(['Mesh: keep fused points inside the tissue silhouette in at least %g %% of ' ...
                     'the images they land in; %d silhouette frames x 4 views: %s'], ...
                     100 * R.mesh.silhouette_filter_min_inside, R.mesh.silhouette_frames, cap_text);
+            end
+            if isfield(R.mesh, 'sealed_membrane') && logical(R.mesh.sealed_membrane)
+                lines{end+1} = 'Membrane: sealed (nothing cut); the projection cuts it above the OM data';
             end
             band = 0;
             if isfield(R.mesh, 'field_band_px'), band = R.mesh.field_band_px; end

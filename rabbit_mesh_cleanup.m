@@ -81,6 +81,12 @@ classdef rabbit_mesh_cleanup
     %                single_open_edge); a region further away is cut on its
     %                own and shows as a hole (M8); 0 (default) = every large
     %                unsupported region is cut on its own
+    %   sealed_membrane  (membrane method) 1: nothing is cut, the mesh stays
+    %                closed (rabbit_membrane_fit, seal); the projection cuts
+    %                it above the OM data. M7 is then measured on the surface
+    %                with cloud support (the regions the cut would remove are
+    %                left out and recorded as unsupported_kept); 0 (default)
+    %                = the cut
     %
     % The method that ran is recorded in the gates JSON (mesh_method,
     % cloud_source). Both methods write the same outputs.
@@ -444,6 +450,10 @@ classdef rabbit_mesh_cleanup
             if single_edge
                 membrane_opts.single_open_edge = 1;
             end
+            sealed = rabbit_mesh_cleanup.opt_num(opts, 'sealed_membrane', 0) ~= 0;
+            if sealed
+                membrane_opts.seal = 1;
+            end
             cloud_ply = fused_ply;
             if strcmp(cloud_source, 'apd')
                 cloud_ply = apd_ply;
@@ -717,8 +727,25 @@ classdef rabbit_mesh_cleanup
             % The face-centre sample measure of the alpha shape is kept in
             % the record (centre_samples); the verdict uses the distances
             % to the surface (membrane_surface_distances, membrane_verdicts)
-            m7_meas = rabbit_mesh_cleanup.membrane_surface_distances(work, V, faces6, s50, support);
-            [m7c_pass, m7_meas.centre_samples] = rabbit_mesh_cleanup.membrane_deviation_gate(work, V, faces6, s50, sample_n, seed);
+            % A sealed membrane keeps the surface with no cloud under it;
+            % M7 measures the rest (the regions the cut would remove are
+            % left out and recorded)
+            m7_V = V;
+            m7_faces = faces6;
+            unsup_rec = [];
+            if sealed
+                [unsup, unsup_rec] = rabbit_mesh_cleanup.unsupported_faces(V, faces6, work, support, ...
+                    rep.settings.cut_area_mm2 * rep.settings.world_units_per_mm ^ 2, ...
+                    rep.settings.world_units_per_mm);
+                [m7_V, m7_faces] = rabbit_mesh_cleanup.sub_mesh(V, faces6(~unsup, :));
+            end
+            m7_meas = rabbit_mesh_cleanup.membrane_surface_distances(work, m7_V, m7_faces, s50, support);
+            [m7c_pass, m7_meas.centre_samples] = rabbit_mesh_cleanup.membrane_deviation_gate(work, m7_V, m7_faces, s50, sample_n, seed);
+            if sealed
+                m7_meas.on = sprintf(['the surface with cloud support: %d of %d faces (%d faces, %.1f reference ' ...
+                    'mm2 without a cloud point within the support distance left out)'], size(m7_faces, 1), ...
+                    size(faces6, 1), unsup_rec.faces, unsup_rec.area_ref_mm2);
+            end
             m7_meas.centre_samples.alpha_shape_rule_pass = m7c_pass;
             r.gates.M7 = struct('pass', false, 'measured', m7_meas);
             [m8_pass, m8_meas] = rabbit_mesh_cleanup.boundary_gate(faces6, V);
@@ -786,7 +813,11 @@ classdef rabbit_mesh_cleanup
                 'silhouette_filter_min_views', sil_views, ...
                 'silhouette_frames', rabbit_mesh_cleanup.opt_num(opts, 'silhouette_frames', 0), ...
                 'silhouette_cap', double(sil_cap), ...
-                'field_band_px', band_px, 'single_open_edge', single_edge);
+                'field_band_px', band_px, 'single_open_edge', single_edge, ...
+                'sealed_membrane', double(sealed));
+            if sealed
+                gates_json.unsupported_kept = unsup_rec;
+            end
             if band_px > 0
                 % Where the band acts (still field edges per view and side) and
                 % how much of the mesh rests on it
@@ -1823,6 +1854,45 @@ classdef rabbit_mesh_cleanup
             stats = struct('n_regions', numel(unique(comps(comps > 0))), ...
                 'n_faces', size(faces, 1), 'volume', 0, ...
                 'n_tetrahedra', nt, 'n_kept', n_keep, 'alpha', alpha);
+        end
+
+        function [unsup, rec] = unsupported_faces(V, F, cloud, support, min_area, unit)
+            %UNSUPPORTED_FACES Faces of a sealed membrane the cut would remove:
+            %no cloud point within support of the face centroid, in a
+            %connected region larger than min_area (model units squared;
+            %rabbit_membrane_fit's cut_area_mm2). unit: model units per
+            %reference mm, for the record.
+            c = (V(F(:, 1), :) + V(F(:, 2), :) + V(F(:, 3), :)) / 3;
+            [~, d] = knnsearch(cloud, c);
+            far = d > support;
+            a = 0.5 * sqrt(sum(cross(V(F(:, 2), :) - V(F(:, 1), :), V(F(:, 3), :) - V(F(:, 1), :), 2) .^ 2, 2));
+            unsup = false(size(F, 1), 1);
+            idx = find(far);
+            if ~isempty(idx)
+                e = sort([F(idx, [1 2]); F(idx, [2 3]); F(idx, [3 1])], 2);
+                [~, ~, eid] = unique(e, 'rows');
+                n = numel(idx);
+                fi = repmat((1:n)', 3, 1);
+                [es, o] = sort(eid);
+                same = find(es(1:end - 1) == es(2:end));
+                G = graph(fi(o(same)), fi(o(same + 1)), [], n);
+                lab = conncomp(G)';
+                area = accumarray(lab, a(idx));
+                unsup(idx(area(lab) > min_area)) = true;
+            end
+            rec = struct('faces', nnz(unsup), 'area', sum(a(unsup)), 'area_ref_mm2', sum(a(unsup)) / unit ^ 2, ...
+                'faces_without_support', nnz(far), 'area_without_support', sum(a(far)), ...
+                'rule', ['faces with no cloud point within the support distance of their centroid, in ' ...
+                'connected regions larger than cut_area_mm2 (area in model units squared)']);
+        end
+
+        function [Vs, Fs] = sub_mesh(V, F)
+            %SUB_MESH The vertices the faces use, the faces renumbered
+            used = unique(F(:));
+            remap = zeros(size(V, 1), 1);
+            remap(used) = 1:numel(used);
+            Vs = V(used, :);
+            Fs = reshape(remap(F), [], 3);
         end
 
         function comps = face_components(faces, n)
