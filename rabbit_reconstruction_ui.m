@@ -96,6 +96,7 @@ classdef rabbit_reconstruction_ui < handle
     %     bind_reconstruction_tab_for_test,
     %     reconstruction_assert_no_active_run, reconstruction_edit_refresh,
     %     reconstruction_edit_reset_state, reconstruction_fill_from_cut,
+    %     reconstruction_host_changed (after the activation map changes),
     %     reconstruction_maybe_show_first_run, reconstruction_refresh,
     %     reconstruction_rhythm_refresh (through rabbit_recording_rhythm.mark).
     %   and sets or reads these properties (startupFcn, close request):
@@ -6827,6 +6828,14 @@ classdef rabbit_reconstruction_ui < handle
             end
         end
 
+        function reconstruction_host_changed(obj)
+            % The app's activation map or rhythm marker changed: the journey
+            % and the gated controls again (the tab state is not reloaded)
+            obj.reconstruction_update_journey();
+            obj.reconstruction_update_enablement();
+            obj.reconstruction_show_cv_scale();
+        end
+
         function [root, recording, folder] = reconstruction_dataset_names(obj)
             % The bound dataset as parts: its root, the recording it belongs
             % to, and the folder name without .matom. Empty when no
@@ -7258,6 +7267,7 @@ classdef rabbit_reconstruction_ui < handle
                 fld.Value = '';
                 fld.Editable = 'off';
                 fld.Placeholder = 'no cycle';
+                obj.reconstruction_host_changed();
                 return;
             end
             fld.Editable = 'on';
@@ -7267,6 +7277,7 @@ classdef rabbit_reconstruction_ui < handle
             else
                 fld.Value = '';
             end
+            obj.reconstruction_host_changed();
         end
 
         function s = reconstruction_loaded_recording(obj)
@@ -7431,11 +7442,8 @@ classdef rabbit_reconstruction_ui < handle
             if nargin < 3 || numel(row_views) ~= 4, row_views = 1:4; end
             if nargin < 4, run_dir = ''; end
             lines = {};
-            try
-                fc = m.result.reprojection.frame_check;
-            catch
-                return;
-            end
+            if isempty(obj.reconstruction_tab), return; end
+            fc = obj.reconstruction_tab.report_frame_check(m);
             if ~isstruct(fc) || ~isfield(fc, 'summary') || isempty(fc.summary), return; end
             smry = char(fc.summary);
             if ~all(isfield(fc, {'frame', 'pose_iou', 'om_covered'})) || isempty(fc.pose_iou) || isempty(fc.om_covered)
@@ -9893,6 +9901,7 @@ classdef rabbit_reconstruction_ui < handle
                 obj.ReconstructionHelpFreshShownThisSelection = false;
                 return;
             end
+            obj.reconstruction_host_changed();   % the map may have changed on another tab
             if ~obj.ReconstructionHelpStartupComplete, return; end
             if obj.ReconstructionHelpProgrammaticSelectionDepth > 0, return; end
             if obj.ReconstructionHelpFreshShownThisSelection, return; end

@@ -3283,7 +3283,8 @@ classdef rabbit_reconstruction_tab < handle
             if isfield(next, 'result') && isstruct(next.result) && isfield(next.result, 'reprojection')
                 old_result = next.result.reprojection;
             end
-            next.result.reprojection = struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0);
+            next.result.reprojection = struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0, ...
+                'frame_check', []);
             hist = {};
             if isfield(next, 'redone_reprojections') && ~isempty(next.redone_reprojections)
                 hist = next.redone_reprojections;
@@ -4732,11 +4733,11 @@ classdef rabbit_reconstruction_tab < handle
         function fc = report_frame_check(~, m)
             %% The projection's frame check from the manifest ([] when there is none)
             fc = [];
-            try
+            if isstruct(m) && isscalar(m) && isfield(m, 'result') && isstruct(m.result) && isscalar(m.result) && ...
+                    isfield(m.result, 'reprojection') && isstruct(m.result.reprojection) && ...
+                    isscalar(m.result.reprojection) && isfield(m.result.reprojection, 'frame_check') && ...
+                    isstruct(m.result.reprojection.frame_check)
                 fc = m.result.reprojection.frame_check;
-                if ~isstruct(fc), fc = []; end
-            catch
-                fc = [];
             end
         end
 
@@ -9838,7 +9839,8 @@ classdef rabbit_reconstruction_tab < handle
             manifest.resource_checks = struct('at', {}, 'ram_free_gb', {}, 'cpu_pct', {}, 'gpu_mem_pct', {});
             manifest.citations = obj.citations();
             manifest.result = struct('status', 'CREATED', 'canonical_output', '', ...
-                'reprojection', struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0));
+                'reprojection', struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0, ...
+                'frame_check', []));
         end
 
         function write_matlab_stage_log(obj, run_dir, stage, status, err)
