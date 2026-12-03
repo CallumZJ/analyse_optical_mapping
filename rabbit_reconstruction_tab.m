@@ -12048,6 +12048,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             header = findall(fig, 'Tag', 'ReconstructionHeader');
             set(header, 'String', sprintf('Run %s%s%s%s%s', panels(1).run_id, g.dot, ...
                 obj.viewer_header_units(orient_run_dir, units), g.dot, obj.viewer_orientation_words(orient)));
+            % Zero at lower limit, on by default
+            obj.viewer_set_relative(fig, true);
             obj.viewer_refresh_captions(fig);
 
             restore_wire = obj.vis_field(vis, 'camera_state', []);
@@ -13016,15 +13018,13 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     'Callback', @(src, ~) obj.viewer_set_limits(fig, 'activation', get(src, 'String')));
                 obj.viewer_place(fig, h, 'projected', 90, 0);
                 obj.viewer_place(fig, obj.viewer_label(fig, 'ms', 'left'), 'projected', 24, -4);
-                % Times relative to the earliest
-                % 1 % of the faces, off by default (viewer_set_relative)
-                h = uicontrol(fig, 'Style', 'checkbox', 'String', 'Relative to earliest (1st percentile)', 'Value', 0, ...
+                % Times from the lower end of the colour range, on by
+                % default (viewer_set_relative)
+                h = uicontrol(fig, 'Style', 'checkbox', 'String', 'Zero at lower limit', 'Value', 1, ...
                     'BackgroundColor', bg, 'Tag', 'ReconstructionActivationRelative', ...
-                    'TooltipString', ['Show each activation time minus the 1st percentile of the assigned faces'' ' ...
-                    'times (0 = the earliest 1 % of faces). A typed range moves with the zero. Display only: ' ...
-                    'the saved files and Results keep the times as projected.'], ...
+                    'TooltipString', 'Times from the lower end of the range (0 = lower limit). Display only.', ...
                     'Callback', @(src, ~) obj.viewer_set_relative(fig, logical(get(src, 'Value'))));
-                obj.viewer_place(fig, h, 'projected', 210, 0);
+                obj.viewer_place(fig, h, 'projected', 130, 0);
             end
             cv = getappdata(fig, 'reconstruction_cv');
             if isstruct(cv) && isfield(cv, 'handle')
@@ -13042,40 +13042,29 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function viewer_set_relative(obj, fig, on)
-            %% Activation times relative to the earliest 1 % of faces (on), or as projected (off)
-            % Off by
-            % default. On: every drawn time minus the 1st percentile of the
-            % assigned faces' values (every class; viewer_face_data), so 0
-            % is the earliest 1 % of faces; the automatic range, the colour
-            % bar ("activation (ms, 0 = earliest 1 % of faces)") and the
-            % caption ("0 = earliest 1 % of faces") follow. A typed or
-            % recorded range is shifted by the zero too, and the shifted
-            % values are written into the Range box, so it keeps colouring
-            % the same faces (kept in absolute ms, a range blacked out 66 %
-            % of the 2 Hz paced heart in the reference rabbit data); the
-            % caption then says "range shifted with the zero". Display only.
+            %% Activation times from the lower end of the colour range (on), or as projected (off)
+            % On by default. The Range box keeps the times as projected:
+            % on, every drawn time less the range's lower end (typed,
+            % recorded or auto), so the colour bar runs from 0; a range
+            % typed while on moves the zero with it (viewer_set_limits).
+            % The colour bar ("activation (ms, 0 = lower limit)") and the
+            % caption ("0 = lower limit (<lo> ms as projected)") follow.
+            % Display only: the saved files keep the times as projected.
             d = getappdata(fig, 'reconstruction_activation');
             if isempty(d) || ~isfield(d, 'handle') || ~isgraphics(d.handle), return; end
             prev = 0;
-            if isfield(d, 'offset'), prev = d.offset; end
-            off = 0;
-            if on
-                fd = obj.viewer_face_entry(fig, 'projected');
-                v = [];
-                if ~isempty(fd.values), v = double(fd.values(fd.assigned(:) & isfinite(fd.values(:)))); end
-                if isempty(v), v = double(d.values(isfinite(d.values(:, 1)), 1)); end
-                if ~isempty(v), off = prctile(v, 1); end
-            end
-            d.values = d.values + prev - off;
-            d.auto = d.auto + prev - off;
-            d.offset = off;
+            if isfield(d, 'offset') && ~isempty(d.offset), prev = d.offset; end
+            % Back to the times as projected; viewer_set_limits sets the zero
+            d.values = d.values + prev;
+            d.auto = d.auto + prev;
+            d.offset = 0;
             d.relative = logical(on);
             setappdata(fig, 'reconstruction_activation', d);
             cb = [];
             if isprop(d.ax, 'Colorbar'), cb = d.ax.Colorbar; end   % the panel's colour bar as drawn now
             if ~isempty(cb) && isgraphics(cb) && isfield(d, 'labelled') && d.labelled
                 if on
-                    ylabel(cb, 'activation (ms, 0 = earliest 1 % of faces)', 'Interpreter', 'none');
+                    ylabel(cb, 'activation (ms, 0 = lower limit)', 'Interpreter', 'none');
                 else
                     ylabel(cb, rabbit_activation_zero.label(d.zero), 'Interpreter', 'none');
                 end
@@ -13083,28 +13072,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             lim_box = findobj(fig, 'Tag', 'ReconstructionActivationLimits');
             txt = 'auto';
             if ~isempty(lim_box), txt = get(lim_box(1), 'String'); end
-            % A fixed range moves with the zero, written back into the
-            % box to 0.01 ms. Ticked off while the box still shows the
-            % shifted range, the text as it was before comes back exactly.
-            lim = obj.viewer_limits(txt);
-            if ~isempty(lim)
-                if ~on && isfield(d, 'shifted_range') && isequal(lim, d.shifted_range) && ...
-                        isfield(d, 'unshifted_text') && ~isempty(d.unshifted_text)
-                    new_txt = d.unshifted_text;
-                else
-                    new_txt = obj.viewer_limit_text(round(lim + prev - off, 2));
-                end
-                d.unshifted_text = '';
-                if on, d.unshifted_text = txt; end
-                txt = new_txt;
-                if ~isempty(lim_box), set(lim_box(1), 'String', txt); end
-                lim = obj.viewer_limits(txt);
-            end
-            % The caption names the shift while the range is the shifted one
-            d.shifted_range = [];
-            if on && ~isempty(lim), d.shifted_range = lim; end
-            setappdata(fig, 'reconstruction_activation', d);
+            % Where the range comes from does not change with the zero
+            src = getappdata(fig, 'reconstruction_range_source');
             obj.viewer_set_limits(fig, 'activation', txt);
+            if isstruct(src), setappdata(fig, 'reconstruction_range_source', src); obj.viewer_range_captions(fig); end
         end
 
         function h = viewer_label(~, fig, txt, align)
@@ -13701,6 +13672,18 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             key = ['reconstruction_' which];
             d = getappdata(fig, key);
             if isempty(d) || ~isfield(d, 'handle') || ~isgraphics(d.handle), return; end
+            if strcmp(which, 'activation') && isfield(d, 'relative') && d.relative
+                % Zero at lower limit: the range (as projected) moves the zero
+                % to its lower end, and the colours run from 0
+                off = 0;
+                if isfield(d, 'offset') && ~isempty(d.offset), off = d.offset; end
+                if isempty(lim), lim = d.auto + off; end
+                d.values = d.values + off - lim(1);
+                d.auto = d.auto + off - lim(1);
+                d.offset = lim(1);
+                setappdata(fig, key, d);
+                lim = lim - lim(1);
+            end
             if isempty(lim), lim = d.auto; end
             clim(d.ax, lim);
             if strcmp(which, 'video')
@@ -14411,14 +14394,15 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             caveats{end + 1} = obj.viewer_range_caveat(fig, 'projected', ' ms');
             % What white is, and a wider range to type for those faces
             lim = clim(findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected'));
-            later = fd.values(shown & isfinite(fd.values(:)) & fd.values(:) > lim(2));
-            if isfield(d, 'offset'), later = later - d.offset; end
+            off = 0;
+            if isfield(d, 'offset') && ~isempty(d.offset), off = d.offset; end
+            later = fd.values(shown & isfinite(fd.values(:)) & fd.values(:) - off > lim(2));
             if ~isempty(later)
                 % The example is the 5th-95th
-                % percentile of the faces shown (as drawn, with the zero),
-                % not the latest face, which a few scattered faces decide
+                % percentile of the faces shown, as projected (the Range
+                % box's times), not the latest face, which a few scattered
+                % faces decide
                 vs = fd.values(shown & isfinite(fd.values(:)));
-                if isfield(d, 'offset'), vs = vs - d.offset; end
                 pq = prctile(vs, [5 95]);
                 caveats{end + 1} = sprintf(['white = later than the colour range; type a wider Range ' ...
                     '(e.g. %d %d) or clear it for auto'], floor(pq(1)), ceil(pq(2)));
@@ -14430,13 +14414,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 sim2 = rabbit_reconstruction_tab.simultaneous_2d_words(rsp);
                 if ~isempty(sim2), caveats{end + 1} = sim2; end
             end
-            % Relative to the earliest faces
-            if isfield(d, 'relative') && d.relative, caveats{end + 1} = '0 = earliest 1 % of faces'; end
-            % A typed or recorded range moved with that zero; a range
-            % typed afterwards is the user's own and is not named
-            if isfield(d, 'relative') && d.relative && isfield(d, 'shifted_range') && ~isempty(d.shifted_range) && ...
-                    max(abs(lim - d.shifted_range)) < 1e-9
-                caveats{end + 1} = 'range shifted with the zero';
+            % Zero at lower limit
+            if isfield(d, 'relative') && d.relative
+                caveats{end + 1} = sprintf('0 = lower limit (%s ms as projected)', obj.viewer_number(off));
             end
             % The recording's rhythm as marked, and the mismatch caution
             caveats{end + 1} = rabbit_recording_rhythm.line_of(rr);
@@ -15183,7 +15163,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %% Activation faces shown outside lim, by their own values as drawn now
             % As viewer_cv_face_outside: the faces the caption's line 1
             % counts as shown (viewer_faces_shown), their values less the
-            % Relative to earliest offset when it is on. fallback is kept
+            % Zero at lower limit offset when it is on. fallback is kept
             % when the face values are not there.
             [n_above, n_below, n_out, unit, n_drawn] = fallback{:};
             fd = obj.viewer_face_entry(fig, 'projected');
@@ -16077,8 +16057,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %   cv_class, cv_views   the same for the CV (cv_confidence.mat): the CV map has its own
             %                        holes, so a face's CV class and views can differ from its
             %                        activation's
-            % Values of faces with no value are empty. The activation is
-            % written as projected, also while Relative to earliest is on.
+            %   activation_shown_ms  the activation as shown: less the lower limit while Zero at
+            %                        lower limit is on, else as projected
+            % Values of faces with no value are empty. activation_ms is
+            % written as projected, also while Zero at lower limit is on.
             % Errors (shown by the Save... dialog): no panel with face data,
             % or the panels on meshes of different face counts.
             fa = obj.viewer_face_entry(fig, 'projected');
@@ -16114,9 +16096,15 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             rv = obj.run_row_views(run_dir);       % ROI rows named View1-View4 through the regions file
             [a_class, a_views] = obj.viewer_face_class_views(n, rv, fa.cls, fullfile(folder_of('projected'), 'activation_confidence.mat'));
             [c_class, c_views] = obj.viewer_face_class_views(n, rv, fc.cls, fullfile(folder_of('cv'), 'cv_confidence.mat'));
+            % The activation as shown (Zero at lower limit)
+            shown = act;
+            d = getappdata(fig, 'reconstruction_activation');
+            if isstruct(d) && isfield(d, 'relative') && d.relative && isfield(d, 'offset') && ~isempty(d.offset)
+                shown = act - d.offset;
+            end
             om_export.write_table(path, {'face', 'activation_ms', 'cv_image_plane_m_s', 'cv_surface_m_s', ...
-                'activation_class', 'activation_views', 'cv_class', 'cv_views'}, ...
-                {(1:n)', act, cv, sur, a_class, a_views, c_class, c_views});
+                'activation_class', 'activation_views', 'cv_class', 'cv_views', 'activation_shown_ms'}, ...
+                {(1:n)', act, cv, sur, a_class, a_views, c_class, c_views, shown});
         end
 
         function [klass, views] = viewer_face_class_views(~, n, rv, cls, f)

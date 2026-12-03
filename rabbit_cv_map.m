@@ -371,6 +371,30 @@ classdef rabbit_cv_map
             h = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'))', 1, []));
         end
 
+        function c = current(app)
+            %% True when there is a CV map made from the activation map shown now
+            c = false;
+            try
+                s = app.processed_data.CV_settings;
+                c = isstruct(s) && isfield(s, 'activation_sha256') && ~isempty(s.activation_sha256) && ...
+                    isempty(rabbit_cv_map.stale(app));
+            catch
+            end
+        end
+
+        function after_new_zero(app, was_current, v)
+            %% New zero (v ms) does not change the CV map: one current before it stays current
+            % Its activation map's hash is taken again, and its activation
+            % cut moves with the times.
+            if ~was_current, return; end
+            s = app.processed_data.CV_settings;
+            s.activation_sha256 = rabbit_cv_map.map_hash(app.processed_data.activation_map);
+            if isfield(s, 'activation_cut_ms') && isscalar(s.activation_cut_ms) && isfinite(s.activation_cut_ms)
+                s.activation_cut_ms = s.activation_cut_ms - v;
+            end
+            app.processed_data.CV_settings = s;
+        end
+
         function why = stale(app)
             %% '' when the CV map was made from the activation map shown now (or that is not known); else why not
             % Generate map, a filter, New zero or Undo filtering after the

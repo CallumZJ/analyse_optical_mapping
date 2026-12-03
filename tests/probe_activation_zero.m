@@ -18,6 +18,7 @@ function probe_activation_zero
 %       (activation_zero), and Visualise labels the activation colour bar
 %       from it: df/dt "activation (ms from start of averaged window)";
 %       after New zero, and for cross-correlation, "activation (ms)"
+% (Z3 reads the label with Visualise's Zero at lower limit off.)
 % Generate map itself sets the record (the .mlapp); it is run on real data
 % by a check on a real run outside the repository, not here.
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM and
@@ -132,6 +133,9 @@ for k = 1:3
     if isfield(pm, 'activation_zero'), recs{k} = rabbit_activation_zero.check(pm.activation_zero); end
     [v_ok, v_err, fig] = tab.visualise_artifacts(run_id);
     assert(v_ok, v_err);
+    % The record's label shows with "Zero at lower limit" off (it is on by default)
+    zb = findobj(fig, 'Tag', 'ReconstructionActivationRelative');
+    if isscalar(zb), set(zb, 'Value', 0); zb.Callback(zb, []); end
     % The activation panel's colour bar: the one whose label starts "activation"
     cbs = findall(fig, 'Type', 'ColorBar');
     labs = arrayfun(@(c) char(string(c.Label.String)), cbs, 'UniformOutput', false);
