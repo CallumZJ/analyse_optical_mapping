@@ -42,10 +42,11 @@ parts = rig_assembly_tab.read_parts(fullfile(package_folder, 'vendor_parts.csv')
 t = readtable(fullfile(package_folder, 'vendor_parts.csv'), 'TextType', 'char', 'VariableNamingRule', 'preserve');
 has_note = ~cellfun(@isempty, {parts.note});
 home = cellfun(@rig_assembly_tab.is_home_page, {parts.download});
-n_fail = n_fail + check('A1', numel(parts) == height(t) && all(cellfun(@isempty, {parts.path})) ...
+n_rows = nnz(~cellfun(@isempty, cellstr(string(t.standin))));   % the rows this assembly has
+n_fail = n_fail + check('A1', numel(parts) == n_rows && all(cellfun(@isempty, {parts.path})) ...
     && all(has_note(home)) && rig_assembly_tab.is_home_page('https://www.newport.com/') ...
     && ~rig_assembly_tab.is_home_page('https://www.thorlabs.com/thorproduct.cfm?partnumber=TR150/M'), ...
-    sprintf('%d rows of %d; %d with a home-page link', numel(parts), height(t), nnz(home)));
+    sprintf('%d rows of %d; %d with a home-page link', numel(parts), n_rows, nnz(home)));
 
 %% A2 the package
 [found_package, step_file, guide_file] = rig_assembly_tab.find_package(iam);

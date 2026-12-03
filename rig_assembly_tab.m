@@ -754,13 +754,18 @@ classdef rig_assembly_tab < handle
         end
 
         function parts = read_parts(csv_file)
-            %% vendor_parts.csv -> the bought parts: file, vendor, part_number, item, note, download, path = ''
+            %% vendor_parts.csv -> the bought parts of this assembly: file, vendor, part_number, item, note,
+            % download, path = ''
             t = readtable(csv_file, 'TextType', 'char', 'Delimiter', ',', 'VariableNamingRule', 'preserve');
             column = @(name) rig_assembly_tab.text_column(t, name);
             parts = struct('file', column('file'), 'vendor', column('vendor'), 'part_number', column('part_number'), ...
                 'item', column('item'), 'note', column('note'), 'download', column('download'), ...
                 'path', repmat({''}, height(t), 1));
             parts = parts(:)';
+            % A row with an empty stand-in is a bought part this assembly does not have
+            if ismember('standin', t.Properties.VariableNames)
+                parts = parts(~cellfun(@isempty, column('standin'))');
+            end
             % Some vendors give only their home page: say so in the note
             for i = 1:numel(parts)
                 if rig_assembly_tab.is_home_page(parts(i).download)
