@@ -1801,10 +1801,6 @@ classdef rabbit_reconstruction_ui < handle
                     uialert(obj.host.opticalmappingUIFigure, r_err, 'Sparse model recipe');
                     return;
                 end
-                % Ticked in the segmentation window: the run uses its own
-                % tissue masks; the segmentation is recorded with the run
-                [recipe, seg_record] = rabbit_reconstruction_ui.segmentation_for_run(recipe, ...
-                    obj.reconstruction_segmentation_choice(), obj.host.processed_data);
                 [fit_ok, fit_err] = rabbit_sfm_build.resolve(recipe, struct( ...
                     'images_dir', obj.ReconstructionImagesField.Value, ...
                     'roi_json', obj.ReconstructionRoiField.Value));
@@ -1862,9 +1858,6 @@ classdef rabbit_reconstruction_ui < handle
                 inputs.sparse_source = 'built';
                 inputs.sfm_recipe = recipe;
                 inputs.cloud_source = obj.ReconstructionCloudSourceDropDown.Value;
-                if ~isempty(seg_record)
-                    inputs.segmentation = seg_record;
-                end
                 obj.host.history_field.Value{end+1,1} = sprintf('Run %s: the run''s own masks (recipe: %s)', ...
                     run_id, obj.reconstruction_mask_words(recipe));
                 [cal_dir, cal_go, cal_note, cal_differs] = obj.reconstruction_calibration_for_run();
@@ -7200,18 +7193,6 @@ classdef rabbit_reconstruction_ui < handle
                 tf = ~isempty(v) && islogical(v) && v;
             end
         end
-        function s = reconstruction_segmentation_choice(obj)
-            % The segmentation settings a Run applies to the reconstruction
-            % images: [] unless the segmentation window's checkbox was
-            % ticked at Confirm area
-            s = [];
-            pd = obj.host.processed_data;
-            if isfield(pd, 'reconstruction_segmentation') && isstruct(pd.reconstruction_segmentation) && ...
-                    pd.reconstruction_segmentation.apply && isfield(pd, 'segmented') && pd.segmented
-                s = pd.reconstruction_segmentation;
-            end
-        end
-
         function w = reconstruction_mask_words(~, recipe)
             % The recipe's masks in words, for the history
             if ~logical(recipe.masks.use)
@@ -9978,30 +9959,6 @@ classdef rabbit_reconstruction_ui < handle
             else
                 system(sprintf('xdg-open "%s" &', folder));
             end
-        end
-    end
-
-    methods (Static)
-        function [recipe, record] = segmentation_for_run(recipe, seg, pd)
-            %% With the segmentation window's checkbox ticked: the run's own masks, the segmentation recorded
-            % The threshold was set on the optical mapping frames, whose
-            % intensities differ from the reconstruction images', and the
-            % outline is one view of a heart the reconstruction sees from
-            % other angles too, so neither limits the run's masks: the run
-            % makes its own tissue masks (log Otsu) and keeps the threshold,
-            % smoothen and outline in its inputs, marked as not applied.
-            % record: [] when not ticked.
-            record = [];
-            if isempty(seg), return; end
-            recipe.masks.use = true;
-            recipe.masks.source = 'log_otsu';
-            outline = {};
-            if isstruct(pd) && isfield(pd, 'keep_area_poly_vertices') && iscell(pd.keep_area_poly_vertices)
-                outline = pd.keep_area_poly_vertices;
-            end
-            record = struct('threshold', seg.threshold, 'sigma_gauss', seg.sigma_gauss, ...
-                'outline_vertices', {outline}, 'outline_frame', 'the optical mapping views panel (binned as shown)', ...
-                'applied_to_reconstruction_images', false);
         end
     end
 end

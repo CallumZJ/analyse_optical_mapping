@@ -602,9 +602,9 @@ end
 function confirm_segmentation(t, ~)
 % Presses Confirm area in the assisted segmentation window, as a user
 % keeping the default values would, once the window has finished starting
-% (its reconstruction checkbox is made at the end of its start-up), then
+% (its Clear frame button is made at the end of its start-up), then
 % stops its timer
-ready = findall(groot, 'Type', 'uicheckbox', 'Text', 'Apply these settings to the reconstruction images');
+ready = findall(groot, 'Type', 'uibutton', 'Text', 'Clear frame');
 if isempty(ready), return; end
 b = findall(ancestor(ready(1), 'figure'), 'Type', 'uibutton');
 b = b(startsWith(string(get(b, {'Text'})), 'Confirm area'));   % its text ends with an icon

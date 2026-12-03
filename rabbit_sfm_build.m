@@ -712,7 +712,7 @@ classdef rabbit_sfm_build
                 rabbit_sfm_build.pick(rabbit_sfm_build.reuses_turns(R), 'yes', 'no'));
             if logical(R.masks.use)
                 if strcmp(R.masks.source, 'folder')
-                    lines{end+1} = 'Masks: given per image (inputs/masks; from the assisted area segmentation when its checkbox was ticked)';
+                    lines{end+1} = 'Masks: given per image (inputs/masks)';
                 else
                     lines{end+1} = sprintf('Masks: the run''s own tissue masks (%s, Gaussian sigma %g px, dilated %d px for the features)', ...
                         R.masks.source, R.masks.gauss_sigma, R.masks.dilate_px);

@@ -11,7 +11,8 @@ function probe_segmentation_window
 %       and is the same frame the normalisation of the whole recording
 %       gave (saturation 5)
 %   W2  outlines are drawn, and are drawn again after Threshold
-%   W3  the reconstruction checkbox exists (the window finished starting)
+%   W3  the window finished starting (its last control, Clear frame,
+%       exists) and has no checkbox
 %   W4  the keep area is one frame's size (height x width) while the
 %       window is open, not a copy of the whole recording; Confirm area
 %       leaves it so (NaN outside), and the stack keeps its size
@@ -34,8 +35,8 @@ function probe_segmentation_window
 %   W11 Full stack when the recording cannot be read (out of memory, or
 %       another error): an alert, the choice, image and mask as they were,
 %       and the window still works
-%   W12 switching keeps the sliders, threshold, smoothing, saturation and
-%       checkbox; the mask and outlines too while frame 1 stays the source
+%   W12 switching keeps the sliders, threshold, smoothing and saturation;
+%       the mask and outlines too while frame 1 stays the source
 %   W13 on a recording whose mean and frame 1 differ, Z-stack finds the
 %       mean's area, and Confirm area records the choice with the mask
 % The full stack, on a recording whose bright area moves:
@@ -101,7 +102,7 @@ clear old
 
 %% W1-W4: the window opened by its button, inspected by a timer while the app waits for it
 setappdata(groot, 'seg_probe', struct('done', false, 'cdata_size', [0 0], 'nnz', 0, 'n_nan', 0, 'max_diff', Inf, ...
-    'identical', false, 'lines_before', 0, 'checkbox', false, 'lines_after', 0, 'polygons_after', 0, ...
+    'identical', false, 'lines_before', 0, 'no_checkbox', false, 'lines_after', 0, 'polygons_after', 0, ...
     'keep_while_open', [0 0]));
 tm = timer('ExecutionMode', 'fixedSpacing', 'Period', 0.5, 'StartDelay', 1, 'TasksToExecute', 240, ...
     'TimerFcn', @(tt, ~) inspect_and_confirm(tt, a));
@@ -120,7 +121,7 @@ record('W1 the image is the recording''s frame 1, its size, not empty', ok1 && r
     threw, mat2str(r.cdata_size), r.nnz, r.n_nan, r.max_diff, r.identical));
 record('W2 outlines drawn, and drawn again after Threshold', r.done && r.lines_before > 0 && r.lines_after > 0 && ...
     r.polygons_after > 0, sprintf('lines %d before, %d after; polygons %d', r.lines_before, r.lines_after, r.polygons_after));
-record('W3 the reconstruction checkbox exists', r.done && r.checkbox, '');
+record('W3 the window finished starting and has no checkbox', r.done && r.no_checkbox, '');
 kp = a.processed_data.keep_area_poly;
 record('W4 a height x width keep area while the window is open and after Confirm area; the stack keeps its size', ...
     isequal(r.keep_while_open, [H W]) && isequal(size(kp), [H W]) && any(isnan(kp(:))) && any(kp(:) == 1) && ...
@@ -211,7 +212,6 @@ record('W8 the default is Single frame: the same pixels, I0 and mask as before',
 th = s.threshold_slider; th.Value = 0.6; feval(th.ValueChangedFcn, th, struct('Value', 0.6));
 sm = s.smoothen_slider; sm.Value = 2; feval(sm.ValueChangedFcn, sm, struct('Value', 2));
 sat = s.ImagesaturationauEditField; sat.Value = 3; feval(sat.ValueChangedFcn, sat, struct('Value', 3));
-s.ApplyToReconstructionCheckBox.Value = true;
 user0 = user_settings_of(s);
 
 % W9: Z-stack, read 7 frames at a time; the outlines are found on the mean
@@ -279,7 +279,7 @@ choose(dd, 'single');
 user_single = user_settings_of(s);
 back = isequal(s.image_handle.CData, 3 * (f1_today ./ max(f1_today(:)))) && isequal(size(s.stack), [H W]);
 same_mask = isequaln(settings_of(s), full_state);
-record('W12 switching keeps the sliders, threshold, smoothing, saturation and checkbox; mask and outlines while frame 1 stays', ...
+record('W12 switching keeps the sliders, threshold, smoothing and saturation; mask and outlines while frame 1 stays', ...
     isequaln(user_z, user0) && isequaln(user_full, user0) && isequaln(user_single, user0) && same_mask && back, ...
     sprintf(['user settings same after Z-stack %d, Full stack %d, Single frame %d; Full to Single keeps mask and ' ...
     'outlines %d; single frame back %d'], isequaln(user_z, user0), isequaln(user_full, user0), ...
@@ -556,7 +556,7 @@ end
         % Once the window has finished starting: its image and outlines,
         % Threshold, then Confirm area
         try
-            cb = findall(groot, 'Type', 'uicheckbox', 'Text', 'Apply these settings to the reconstruction images');
+            cb = findall(groot, 'Type', 'uibutton', 'Text', 'Clear frame');
             if isempty(cb), return; end   % made last in the window's start-up
             stop(tt);
             fig = ancestor(cb(1), 'figure');
@@ -565,7 +565,7 @@ end
             c = im(1).CData;
             q = struct('done', true, 'cdata_size', size(c), 'nnz', nnz(c), 'n_nan', nnz(isnan(c)), ...
                 'max_diff', max(abs(c(:) - want(:))), 'identical', isequal(c, want), ...
-                'lines_before', numel(findobj(ax, 'Type', 'line')), 'checkbox', true, ...
+                'lines_before', numel(findobj(ax, 'Type', 'line')), 'no_checkbox', isempty(findall(fig, 'Type', 'uicheckbox')), ...
                 'keep_while_open', size(app.processed_data.keep_area_poly));
             sl = findall(fig, 'Type', 'uislider');
             sl = sl(arrayfun(@(x) isequal(x.Limits, [0.2 1]), sl));   % Threshold
@@ -631,7 +631,7 @@ function q = user_settings_of(s)
 % What the user has set in the window
 q = struct('threshold_slider', s.threshold_slider.Value, 'threshold', s.threshold, ...
     'smoothen_slider', s.smoothen_slider.Value, 'sigma', s.sigma_gauss, ...
-    'saturation', s.ImagesaturationauEditField.Value, 'checkbox', s.ApplyToReconstructionCheckBox.Value);
+    'saturation', s.ImagesaturationauEditField.Value);
 end
 
 function q = settings_of(s)
@@ -641,7 +641,7 @@ polys = findall(ax, 'Type', 'images.roi.polygon');
 q = struct('threshold_slider', s.threshold_slider.Value, 'threshold', s.threshold, ...
     'smoothen_slider', s.smoothen_slider.Value, 'sigma', s.sigma_gauss, ...
     'saturation', s.ImagesaturationauEditField.Value, 'shrink', s.shrink_expand_slider.Value, ...
-    'checkbox', s.ApplyToReconstructionCheckBox.Value, 'mask', s.I_thr, ...
+    'mask', s.I_thr, ...
     'outlines', numel(findobj(ax, 'Type', 'line')), 'polygons', {arrayfun(@(p) p.Position, polys, 'UniformOutput', false)});
 end
 

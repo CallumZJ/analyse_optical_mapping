@@ -100,8 +100,9 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   reprojection of optical mapping data from Uniklinik FReiburg;
   `rabbit_rhythm_reproject.m`; its lineage is RHYTHM, see "Credits and
   sources") and shown in Visualise.
-- **Segmentation**: the masks for the reconstruction use the threshold of
-  segmentationAssist (`rabbit_segmentation_core.m`, `_masks.m`, `_preview.m`).
+- **Segmentation**: segmentationAssist sets the keep area of the optical
+  mapping frames (`rabbit_segmentation_core.m`); a reconstruction run makes its
+  own tissue masks (log Otsu).
 - **Confidence of the projection**: each projected face has a class (1 direct,
   2 overlap, 3 edge at the default 0.55, 4 low confidence, 5 unassigned), saved
   next to the projection. Visualise's "Low-confidence fills" checkbox shows or
