@@ -11730,9 +11730,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             opt.cv_limits = obj.viewer_limits(obj.vis_field(vis, 'cv_limits', []));
             % Where each colour range comes from, for the captions: given
             % here ('typed'), recorded from the app ('app') or 'auto'
-            opt.range_source = struct('activation', 'auto', 'cv', 'auto', 'video', 'auto');
+            opt.range_source = struct('activation', 'auto', 'cv', 'auto', 'video', 'auto', 'apd_map', 'auto');
             if ~isempty(opt.activation_limits), opt.range_source.activation = 'typed'; end
             if ~isempty(opt.cv_limits), opt.range_source.cv = 'typed'; end
+            % The APD panel: typed (apd_limits), else auto
+            opt.apd_limits = obj.viewer_limits(obj.vis_field(vis, 'apd_limits', []));
+            if ~isempty(opt.apd_limits), opt.range_source.apd_map = 'typed'; end
             % Without limits given here, the colour ranges the projection
             % recorded from the app (display_limits) are the default
             if isempty(opt.activation_limits)
@@ -11777,7 +11780,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
             % Panels in display order; the APDe panel says so when APDe-MVS
             % was not run
-            order = {'sparse', 'fused', 'apd', 'rebuilt', 'projected', 'video', 'cv'};
+            order = {'sparse', 'fused', 'apd', 'rebuilt', 'video', 'projected', 'apd_map', 'cv'};
             all_panels = [panels(1:3), extra];
             role_ids = {all_panels.role_id};
 
@@ -11789,7 +11792,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             valid_pts = {};
             robust = false;
             pct = [0.5 99.5];
-            for r = {'rebuilt', 'projected', 'video'}
+            for r = {'rebuilt', 'projected', 'video', 'apd_map'}
                 p = all_panels(strcmp(role_ids, r{1}));
                 if strcmp(p.render_status, 'READY') && isfield(p.info, 'pts') && ~isempty(p.info.pts)
                     valid_pts{end+1} = p.info.pts; %#ok<AGROW>
@@ -11835,7 +11838,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % At most the screen less room for the title bar and the task
             % bar, so the control rows under the panels stay on screen at
             % 1280 x 800
-            fig_w = min(1500, screen_sz(3) - 40); fig_h = min(900, screen_sz(4) - 110);
+            fig_w = min(1800, screen_sz(3) - 40); fig_h = min(900, screen_sz(4) - 110);
             fig_x = max(20, (screen_sz(3) - fig_w) / 2);
             fig_y = max(50, (screen_sz(4) - fig_h) / 2);
             % No MATLAB menu bar or toolbar: their Save writes a .fig, next
@@ -11948,6 +11951,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             video = obj.viewer_draw_video(ax, v, opt.video_limits);
                             video.fps = min(opt.video_fps, obj.viewer_fps_cap(video.record_fps));
                             lights(end+1) = camlight(ax, 'headlight'); %#ok<AGROW>
+                        case 'apd_map'
+                            [h, apd_state] = obj.viewer_draw_apd(ax, v, p, opt.apd_limits);
+                            if isfield(apd_state, 'handle'), setappdata(fig, 'reconstruction_apd_map', apd_state); end
+                            if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                         case 'cv'
                             [h, cv_state] = obj.viewer_draw_cv(ax, v, opt.cv_limits);
                             if isfield(cv_state, 'handle'), setappdata(fig, 'reconstruction_cv', cv_state); end
@@ -12191,7 +12198,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             base.info = struct();
             base.stats = struct();
             base.activation_semantics = 'NONE';
-            extra = repmat(base, 1, 4);
+            extra = repmat(base, 1, 5);
             extra(1).role_id = 'sparse';
             extra(1).role_label = 'Sparse points';
             extra(1).role_description = 'Sparse points from COLMAP structure from motion';
@@ -12204,6 +12211,25 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             extra(4).role_id = 'cv';
             extra(4).role_label = 'Conduction velocity on the mesh';
             extra(4).role_description = 'Conduction velocity (speed) projected onto the mesh';
+            extra(5).role_id = 'apd_map';
+            extra(5).role_label = 'APD on the mesh';
+            extra(5).role_description = 'Action potential duration projected onto the mesh';
+            % ---- APD on the mesh ----
+            [extra(5), p_apd] = obj.viewer_source(extra(5), ...
+                {fullfile(run_dir, 'outputs', 'reprojection', 'apd_projected.ply')}, run_dir);
+            if ~isempty(p_apd)
+                [extra(5), ~] = obj.viewer_load_ply(extra(5), p_apd);
+                mesh = panels(2);
+                if strcmp(extra(5).render_status, 'READY') && strcmp(mesh.render_status, 'READY') && ...
+                        (~isequal(size(mesh.info.faces), size(extra(5).info.faces)) || ...
+                        ~isequal(mesh.info.faces, extra(5).info.faces))
+                    extra(5).render_status = 'INCOMPATIBLE';
+                    extra(5).render_detail = 'The APD was projected onto a different mesh than the one in the mesh panel. Reproject to update it.';
+                end
+            elseif strcmp(extra(5).render_status, 'MISSING')
+                extra(5).render_status = 'NOT_YET_PRODUCED';
+                extra(5).render_detail = 'No APD map projected. Make one (Activation Map tab, Type APD), then Redo projection.';
+            end
             % ---- conduction velocity on the mesh ----
             [extra(4), p_cv] = obj.viewer_source(extra(4), ...
                 {fullfile(run_dir, 'outputs', 'reprojection', 'cv_projected.ply')}, run_dir);
@@ -12534,6 +12560,66 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'zero', zero, 'labelled', any(strcmp(panel.activation_semantics, {'CANONICAL', 'LEGACY_ZERO_AMBIGUOUS'})));
         end
 
+        function [h, st] = viewer_draw_apd(obj, ax, v, panel, limits)
+            %% APD on the mesh: turbo, auto 1st to 99th percentile or limits ([lo hi] ms)
+            % Vertices without a value are neutral grey; values outside the
+            % range take the outside colours (viewer_out_colours). Matte,
+            % as the activation panel.
+            h = [];
+            st = struct();
+            has_faces = v.has_faces && ~isempty(v.faces);
+            s = [];
+            if isfield(v, 'scalar'), s = double(v.scalar(:)); end
+            ok = isfinite(s);
+            if ~any(ok)
+                if has_faces
+                    h = patch(ax, 'Faces', v.faces, 'Vertices', v.pts, 'FaceColor', [0.75 0.75 0.75], ...
+                        'EdgeColor', 'none', 'FaceLighting', 'gouraud', 'SpecularStrength', 0);
+                else
+                    scatter3(ax, v.pts(:, 1), v.pts(:, 2), v.pts(:, 3), 1, [0.75 0.75 0.75], '.');
+                end
+                return;
+            end
+            auto = double(prctile(s(ok), [1 99]));
+            auto = auto(:)';
+            if auto(1) >= auto(2), auto = auto(1) + [-1 1]; end
+            lim = auto;
+            if ~isempty(limits), lim = limits; end
+            cmap = turbo(256);
+            out = obj.viewer_out_colours('apd_map');
+            col = obj.viewer_colours(s, lim, cmap, out);
+            if has_faces
+                h = patch(ax, 'Faces', v.faces, 'Vertices', v.pts, 'FaceVertexCData', col, 'FaceColor', 'interp', ...
+                    'EdgeColor', 'none', 'FaceLighting', 'gouraud', 'SpecularStrength', 0);
+            else
+                h = scatter3(ax, v.pts(:, 1), v.pts(:, 2), v.pts(:, 3), 1, col, '.');
+            end
+            colormap(ax, cmap);
+            clim(ax, lim);
+            cb = colorbar(ax, 'Location', 'eastoutside');
+            ylabel(cb, sprintf('%s (ms)', obj.viewer_apd_name(panel)), 'Interpreter', 'none');
+            st = struct('handle', h, 'values', s, 'auto', auto, 'cmap', cmap, 'ax', ax, 'out', out);
+        end
+
+        function name = viewer_apd_name(obj, x)
+            %% "APD80" from the APD projection's record (apd_percent); "APD" without one
+            % x: the APD panel, or the viewer window (its APD panel)
+            name = 'APD';
+            p = x;
+            if ~isstruct(x)
+                panels = getappdata(x, 'reconstruction_viewer_panels');
+                if ~isstruct(panels), return; end
+                p = panels(strcmp({panels.role_id}, 'apd_map'));
+                if isempty(p), return; end
+                p = p(1);
+            end
+            if ~isfield(p, 'source_path') || isempty(p.source_path), return; end
+            [j, ok] = obj.viewer_json(fullfile(fileparts(char(p.source_path)), 'apd_reprojection_manifest.json'));
+            if ok && isstruct(j) && isfield(j, 'apd_percent') && isnumeric(j.apd_percent) && isscalar(j.apd_percent)
+                name = sprintf('APD%d', round(j.apd_percent));
+            end
+        end
+
         function z = viewer_activation_zero(~, panel)
             %% The activation projection's recorded zero (reprojection_manifest.json activation_zero), [] without one
             % Read from the record in
@@ -12610,13 +12696,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             states = struct('role', {}, 'n_low', {}, 'all', {}, 'hidden', {});
             have_panel = false;
             missing = false;
-            for role = {'projected', 'video', 'cv'}
+            for role = {'projected', 'video', 'cv', 'apd_map'}
                 k = find(strcmp(role_ids, role{1}), 1);
                 if isempty(k) || ~strcmp(all_panels(k).render_status, 'READY'), continue; end
                 have_panel = true;
                 pnl = all_panels(k);
                 stem = 'activation';
                 if strcmp(role{1}, 'cv'), stem = 'cv'; end
+                if strcmp(role{1}, 'apd_map'), stem = 'apd'; end
                 cls = obj.viewer_read_class(fullfile(fileparts(pnl.source_path), [stem '_confidence.mat']), ...
                     size(pnl.info.faces, 1));
                 if isempty(cls)
@@ -12638,6 +12725,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             if ~isfield(cv_state, 'values') || numel(fv) ~= numel(cls), continue; end
                             st.all = cv_state.values;
                             st.hidden = obj.viewer_hide_low(cv_state.values, faces, fv, cls);
+                        case 'apd_map'
+                            d = getappdata(fig, 'reconstruction_apd_map');
+                            fv = obj.viewer_read_cdf(fullfile(fileparts(pnl.source_path), 'apd_projected.cdf'));
+                            if isempty(d) || ~isfield(d, 'values') || numel(fv) ~= numel(cls), continue; end
+                            st.all = d.values;
+                            st.hidden = obj.viewer_hide_low(d.values, faces, fv, cls);
                         case 'video'
                             d = getappdata(fig, 'reconstruction_video');
                             try
@@ -12690,6 +12783,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 switch st.role
                     case 'projected', key = 'reconstruction_activation';
                     case 'cv', key = 'reconstruction_cv';
+                    case 'apd_map', key = 'reconstruction_apd_map';
                     otherwise, key = 'reconstruction_video';
                 end
                 d = getappdata(fig, key);
@@ -13130,7 +13224,18 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     'BackgroundColor', bg, 'Tag', 'ReconstructionActivationRelative', ...
                     'TooltipString', 'Times from the lower end of the range (0 = lower limit). Display only.', ...
                     'Callback', @(src, ~) obj.viewer_set_relative(fig, logical(get(src, 'Value'))));
-                obj.viewer_place(fig, h, 'projected', 130, 0);
+                obj.viewer_place(fig, h, 'projected2', 130, 0);
+            end
+            apd = getappdata(fig, 'reconstruction_apd_map');
+            if isstruct(apd) && isfield(apd, 'handle')
+                % The APD's colour range, under its panel
+                obj.viewer_place(fig, obj.viewer_label(fig, 'Range', 'right'), 'apd_map', 40, -4);
+                h = uicontrol(fig, 'Style', 'edit', 'String', obj.viewer_limit_text(opt.apd_limits), ...
+                    'Tag', 'ReconstructionApdLimits', ...
+                    'TooltipString', 'Colour scale of the APD in ms: auto, or low and high values.', ...
+                    'Callback', @(src, ~) obj.viewer_set_limits(fig, 'apd_map', get(src, 'String')));
+                obj.viewer_place(fig, h, 'apd_map', 90, 0);
+                obj.viewer_place(fig, obj.viewer_label(fig, 'ms', 'left'), 'apd_map', 24, -4);
             end
             cv = getappdata(fig, 'reconstruction_cv');
             if isstruct(cv) && isfield(cv, 'handle')
@@ -13192,9 +13297,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function viewer_place(~, fig, h, slot, width, dy)
             %% Register a control for viewer_layout
-            % slot: 'global' (the row under everything), 'projected' or
-            % 'cv' (the row under that panel), 'video1' and 'video2' (the
-            % two rows under the OM video), 'info_<tile>' (a panel's (i)).
+            % slot: 'global' (the row under everything), a role ('projected',
+            % 'apd_map', 'cv': the row under that panel), '<role>2' (a second
+            % row under it, e.g. 'video2', 'projected2'), 'video1' (the
+            % video's first row), 'info_<tile>' (a panel's (i)).
             % width: pixels (Inf fills the rest of the row); dy: a vertical
             % shift in pixels (text labels sit a little lower).
             items = getappdata(fig, 'reconstruction_layout');
@@ -13321,13 +13427,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 switch slot
                     case 'global'
                         x0 = 8; avail = W - 16; yy = y.global;
-                    case 'video2'
-                        t = find(strcmp(order, 'video'), 1);
-                        x0 = cells(t, 1) * W + 6; avail = cells(t, 3) * W - 12; yy = y.video2;
                     otherwise
+                        % Under the panel: its first row, or its second
+                        % ('<role>2', lower down)
                         role = strrep(slot, 'video1', 'video');
+                        yy = y.panel;
+                        if endsWith(role, '2'), role = role(1:end - 1); yy = y.video2; end
                         t = find(strcmp(order, role), 1);
-                        x0 = cells(t, 1) * W + 6; avail = cells(t, 3) * W - 12; yy = y.panel;
+                        x0 = cells(t, 1) * W + 6; avail = cells(t, 3) * W - 12;
                 end
                 widths = [items(in).width];
                 fill = isinf(widths);
@@ -13409,13 +13516,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             end
         end
 
-        function name = viewer_export_name(obj, fig, role) %#ok<INUSL>
+        function name = viewer_export_name(obj, fig, role)
             %% Default file name of a saved panel or window: <run id>_<panel>
             % role '' is the whole window (<run id>_visualise)
             words = struct('sparse', 'sparse', 'fused', 'dense_colmap', 'apd', 'dense_apde', ...
-                'rebuilt', 'mesh', 'projected', 'activation', 'video', 'video', 'cv', 'cv');
+                'rebuilt', 'mesh', 'projected', 'activation', 'video', 'video', 'cv', 'cv', 'apd_map', 'apd');
             word = 'visualise';
             if ~isempty(role) && isfield(words, role), word = words.(role); end
+            if strcmp(role, 'apd_map'), word = lower(obj.viewer_apd_name(fig)); end   % e.g. apd80
             ud = get(fig, 'UserData');
             run_id = '';
             if isstruct(ud) && isfield(ud, 'run_id'), run_id = char(ud.run_id); end
@@ -13544,11 +13652,11 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 end
             end
             if isempty(role)
-                roles = {'projected', 'cv', 'video'};
+                roles = {'projected', 'apd_map', 'cv', 'video'};
             else
                 roles = {role};
             end
-            names = struct('projected', 'activation', 'cv', 'CV', 'video', 'video');
+            names = struct('projected', 'activation', 'apd_map', 'APD', 'cv', 'CV', 'video', 'video');
             cols = {};
             for k = 1:numel(roles)
                 c = obj.viewer_export_colours(fig, roles{k});
@@ -13643,8 +13751,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %% "<lo>-<hi> <unit> (auto|typed)" of a map panel shown, '' otherwise
             txt = '';
             keys = struct('projected', 'reconstruction_activation', 'cv', 'reconstruction_cv', ...
-                'video', 'reconstruction_video');
-            units = struct('projected', ' ms', 'cv', ' m/s', 'video', '');
+                'video', 'reconstruction_video', 'apd_map', 'reconstruction_apd_map');
+            units = struct('projected', ' ms', 'cv', ' m/s', 'video', '', 'apd_map', ' ms');
             if ~isfield(keys, role), return; end   % a panel without colours
             d = getappdata(fig, keys.(role));
             if ~isstruct(d) || ~isfield(d, 'handle') || ~isgraphics(d.handle), return; end
@@ -14320,6 +14428,16 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     end
                 case 'cv'
                     [line1, caveats] = obj.viewer_cv_caption(fig, p);
+                case 'apd_map'
+                    % Faces shown, then the colour range
+                    fda = obj.viewer_face_entry(fig, 'apd_map');
+                    line1 = sprintf('%s on the mesh', obj.viewer_apd_name(fig));
+                    if ~isempty(fda.assigned)
+                        shown = obj.viewer_faces_shown(fig, fda);
+                        line1 = sprintf('%s%s%s of mesh faces shown; grey = no data', line1, g.dot, ...
+                            obj.viewer_percent(100 * nnz(shown) / max(1, numel(shown))));
+                    end
+                    caveats = {obj.viewer_range_caveat(fig, 'apd_map', ' ms')};
                 otherwise
                     line1 = p.role_description;
             end
@@ -14773,6 +14891,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             full = sprintf('%s (%s)', range, obj.viewer_range_how(how, role));
             key = 'reconstruction_activation';
             if strcmp(role, 'cv'), key = 'reconstruction_cv'; end
+            if strcmp(role, 'apd_map'), key = 'reconstruction_apd_map'; end
             [n_above, n_below, n_out, unit, n_drawn] = obj.viewer_outside_counts(getappdata(fig, key), lim);
             % CV: counted on the faces shown by their own values, the basis
             % of its colour range (viewer_cv_face_range)
@@ -15178,7 +15297,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % or less is no value, as viewer_draw_cv); the video counts its
             % vertices and takes the activation's classes.
             fd = struct();
-            for role = {'projected', 'video', 'cv'}
+            for role = {'projected', 'video', 'cv', 'apd_map'}
                 k = find(strcmp({all_panels.role_id}, role{1}), 1);
                 if isempty(k) || ~strcmp(all_panels(k).render_status, 'READY'), continue; end
                 p = all_panels(k);
@@ -15187,6 +15306,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 n_faces = size(p.info.faces, 1);
                 stem = 'activation';
                 if strcmp(role{1}, 'cv'), stem = 'cv'; end
+                if strcmp(role{1}, 'apd_map'), stem = 'apd'; end
                 if n_faces > 0
                     e.cls = obj.viewer_read_class(fullfile(folder, [stem '_confidence.mat']), n_faces);
                 end
@@ -15210,6 +15330,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             e.values = fv;
                             e.assigned = isfinite(fv) & fv > 0;
                             if ~isempty(e.cls), e.assigned = e.assigned & e.cls <= 4; end
+                        end
+                    case 'apd_map'
+                        fv = obj.viewer_read_cdf(fullfile(folder, 'apd_projected.cdf'));
+                        if n_faces > 0 && numel(fv) == n_faces
+                            e.values = fv;
+                            % 0 means unassigned in the projection's files
+                            if isempty(e.cls), e.assigned = isfinite(fv) & fv ~= 0;
+                            else, e.assigned = e.cls >= 1 & e.cls <= 4; end
                         end
                 end
                 fd.(role{1}) = e;
@@ -16102,7 +16230,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % line then says where the file went.
             filters = {'*.png', 'PNG image (*.png)'; '*.jpg', 'JPEG image (*.jpg)'; ...
                 '*.pdf', 'PDF (image, 300 dpi) (*.pdf)'; ...
-                '*.csv', 'Per-face data: activation, CV, their classes and views (*.csv)'};
+                '*.csv', 'Per-face data: activation, CV, APD, their classes and views (*.csv)'};
             path = '';
             suggestion = [obj.viewer_export_name(fig, '') '.png'];
             start = obj.viewer_export_folder(fig);
@@ -16165,19 +16293,26 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %                        activation's
             %   activation_shown_ms  the activation as shown: less the lower limit while Zero at
             %                        lower limit is on, else as projected
+            %   apd_ms, apd_class, apd_views  the APD (apd_projected.cdf) and its class and views
+            %                        (apd_confidence.mat); empty without an APD projection
             % Values of faces with no value are empty. activation_ms is
             % written as projected, also while Zero at lower limit is on.
             % Errors (shown by the Save... dialog): no panel with face data,
             % or the panels on meshes of different face counts.
             fa = obj.viewer_face_entry(fig, 'projected');
             fc = obj.viewer_face_entry(fig, 'cv');
-            n = max(numel(fa.values), numel(fc.values));
+            fp = obj.viewer_face_entry(fig, 'apd_map');
+            n = max([numel(fa.values), numel(fc.values), numel(fp.values)]);
             if n == 0
                 error('analyse_om:Visualise:NoFaceData', 'This window shows no projection with values per face.');
             end
             if ~isempty(fa.values) && ~isempty(fc.values) && numel(fa.values) ~= numel(fc.values)
                 error('analyse_om:Visualise:FaceCounts', ['The activation (%d faces) and the CV (%d faces) are on ' ...
                     'different meshes.'], numel(fa.values), numel(fc.values));
+            end
+            if ~isempty(fp.values) && numel(fp.values) ~= n
+                error('analyse_om:Visualise:FaceCounts', 'The APD (%d faces) is on another mesh (%d faces).', ...
+                    numel(fp.values), n);
             end
             panels = getappdata(fig, 'reconstruction_viewer_panels');
             folder_of = @(role) obj.viewer_panel_folder(panels, role);
@@ -16202,6 +16337,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             rv = obj.run_row_views(run_dir);       % ROI rows named View1-View4 through the regions file
             [a_class, a_views] = obj.viewer_face_class_views(n, rv, fa.cls, fullfile(folder_of('projected'), 'activation_confidence.mat'));
             [c_class, c_views] = obj.viewer_face_class_views(n, rv, fc.cls, fullfile(folder_of('cv'), 'cv_confidence.mat'));
+            apd = nan(n, 1);
+            if ~isempty(fp.values)
+                apd = double(fp.values(:));
+                apd(~fp.assigned(:)) = NaN;
+            end
+            [p_class, p_views] = obj.viewer_face_class_views(n, rv, fp.cls, fullfile(folder_of('apd_map'), 'apd_confidence.mat'));
             % The activation as shown (Zero at lower limit)
             shown = act;
             d = getappdata(fig, 'reconstruction_activation');
@@ -16209,8 +16350,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 shown = act - d.offset;
             end
             om_export.write_table(path, {'face', 'activation_ms', 'cv_image_plane_m_s', 'cv_surface_m_s', ...
-                'activation_class', 'activation_views', 'cv_class', 'cv_views', 'activation_shown_ms'}, ...
-                {(1:n)', act, cv, sur, a_class, a_views, c_class, c_views, shown});
+                'activation_class', 'activation_views', 'cv_class', 'cv_views', 'activation_shown_ms', ...
+                'apd_ms', 'apd_class', 'apd_views'}, ...
+                {(1:n)', act, cv, sur, a_class, a_views, c_class, c_views, shown, apd, p_class, p_views});
         end
 
         function [klass, views] = viewer_face_class_views(~, n, rv, cls, f)
@@ -16382,6 +16524,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     t = 'Optical mapping video';
                 case 'cv'
                     t = 'Conduction velocity (m/s)';
+                case 'apd_map'
+                    t = sprintf('%s (ms)', obj.viewer_apd_name(p));
                 otherwise
                     t = p.role_label;
             end
@@ -16544,6 +16688,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     lines = obj.viewer_activation_subtitle(p);
                 case 'cv'
                     lines = obj.viewer_cv_subtitle(p);
+                case 'apd_map'
+                    lines = {sprintf('%s projected onto the mesh', obj.viewer_apd_name(p))};
                 case 'video'
                     s = p.stats;
                     % Faces, as the caption counts them, and the colour range

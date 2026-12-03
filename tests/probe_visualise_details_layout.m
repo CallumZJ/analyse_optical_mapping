@@ -10,7 +10,7 @@ function probe_visualise_details_layout
 % are cut with "(more in (i))" and the details box scrolls. Driven through
 % Redo projection (map, video and CV, edge weight 0.30 for the long
 % captions), headless, on a copy of a completed run.
-% At 1500 x 900 and 1920 x 1080, Panel details on:
+% At 1280 x 800, 1500 x 900 and 1920 x 1080 (D50: eight panels), Panel details on:
 %   L1  live window: every panel's axes at least 50 % of its cell height
 %   L2  live window: each title and caption inside its own cell, clear of
 %       every other panel's title, caption and details box
@@ -28,7 +28,7 @@ function probe_visualise_details_layout
 %   L6  every details box shown opens at its first line (they
 %       opened scrolled to the middle): a list at ListboxTop 1
 %       with nothing selected
-% Panel details off, at both sizes:
+% Panel details off, at each size:
 %   L7  every panel's axes at least 50 % of its cell height
 %   L8  every live caption at most CAPTION_SHORT_LINES (4) lines
 %   L9  titles and captions clear of each other and of every panel's
@@ -80,6 +80,7 @@ app.first_processed_frame = om_image;
 app.data.fps = 500;
 app.processed_data.CV_map = cat(3, speed * 0.6, speed * 0.8, speed);
 app.CV_method.Value = app.CV_method.Items{1};
+rabbit_apd_map.store(app, 150 + 40 * rand(size(map)), 80, 'df/dt', 'Pre');   % the APD panel too
 app.recon.ReconstructionEdgeWeightField.Value = 0.3;
 app.recon.reconstruction_update_run_list();
 items = app.recon.ReconstructionRunList.Items;
@@ -94,7 +95,7 @@ pd = findobj(fig, 'Tag', 'ReconstructionPanelDetails');
 assert(isscalar(pd), 'No Panel details checkbox.');
 order = getappdata(fig, 'reconstruction_viewer_order');
 
-sizes = [1500 900; 1920 1080];
+sizes = [1280 800; 1500 900; 1920 1080];
 cut_seen = false;
 top_ok = true;
 top_why = {};
@@ -142,7 +143,7 @@ for z = 1:size(sizes, 1)
     %% L4: Save panel... (om_export.save_to of the panel's axes) and the copied figure
     ok4 = true;
     why4 = {};
-    for role = {'projected', 'video', 'cv'}
+    for role = {'video', 'projected', 'apd_map', 'cv'}
         ax = findobj(fig, 'Type', 'axes', 'Tag', ['panel_' role{1}]);
         if isempty(ax), continue; end
         for e = {'.png', '.jpg', '.pdf'}
