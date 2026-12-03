@@ -2824,7 +2824,32 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function mesh = read_ply_mesh(path)
-            %READ_PLY_MESH Read a PLY mesh. Supports ascii and
+            %READ_PLY_MESH read_ply_mesh_file, remembered while the file is unchanged
+            % The Reconstruction tab reads the same PLYs many times when a
+            % run is selected (24 reads, 23 s, 3 Dec 2026). The last 8 files
+            % read are kept, keyed by path, modification time and size.
+            persistent cache
+            if isempty(cache), cache = struct('key', {}, 'mesh', {}); end
+            d = dir(path);
+            if numel(d) == 1 && ~d.isdir
+                key = sprintf('%s|%.10f|%d', path, d.datenum, d.bytes);
+                k = find(strcmp({cache.key}, key), 1);
+                if ~isempty(k)
+                    mesh = cache(k).mesh;
+                    return;
+                end
+            else
+                key = '';
+            end
+            mesh = rabbit_rhythm_reproject.read_ply_mesh_file(path);
+            if ~isempty(key)
+                cache(end + 1) = struct('key', key, 'mesh', mesh);
+                if numel(cache) > 8, cache = cache(end - 7:end); end
+            end
+        end
+
+        function mesh = read_ply_mesh_file(path)
+            %READ_PLY_MESH_FILE Read a PLY mesh. Supports ascii and
             %binary_little_endian, element vertex/face; other elements
             %are skipped. Returns struct: pts (Vx3), faces (Fx3,
             %triangles, 1-based), has_faces (logical).

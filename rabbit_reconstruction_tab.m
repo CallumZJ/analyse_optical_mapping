@@ -223,6 +223,19 @@ classdef rabbit_reconstruction_tab < handle
     end
 
     methods (Static)
+        function s = file_signature(paths)
+            %% Modification times and sizes of files or folders ('' if none exists)
+            % A folder counts with its newest file (not its subfolders)
+            parts = {};
+            for k = 1:numel(paths)
+                d = dir(paths{k});
+                d = d(~[d.isdir]);
+                if isempty(d), continue; end
+                parts{end + 1} = sprintf('%s:%.10f:%d:%d', paths{k}, max([d.datenum]), sum([d.bytes]), numel(d)); %#ok<AGROW>
+            end
+            s = strjoin(parts, '|');
+        end
+
         function name = this_computer()
             %% Name of this computer, as written into a run lock
             % '' when it cannot be found; a lock naming a computer is then
@@ -3644,6 +3657,36 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function r = run_report(obj, run_id)
+            %% run_report_read, remembered for a few seconds per run and record
+            % Selecting a run asks for its report several times (headers,
+            % Steps, Results, the enablement); each read opens every PLY the
+            % report counts, about 25 s on a 4-view run (3 Dec 2026). The
+            % report is read again when the run's manifest or its projection
+            % folder changes, or after 20 s.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            run_dir = obj.run_dir_for(run_id);
+            sig = '';
+            if ~isempty(run_dir)
+                sig = rabbit_reconstruction_tab.file_signature({fullfile(run_dir, 'manifest.json'), ...
+                    fullfile(run_dir, 'outputs', 'reprojection')});
+            end
+            key = [char(run_id) '|' char(run_dir)];
+            if ~isempty(sig) && isKey(cache, key)
+                c = cache(key);
+                if strcmp(c.sig, sig) && toc(c.t) < 20
+                    r = c.r;
+                    return;
+                end
+            end
+            r = obj.run_report_read(run_id);
+            if ~isempty(sig)
+                if cache.Count > 32, remove(cache, keys(cache)); end
+                cache(key) = struct('sig', sig, 't', tic, 'r', r);
+            end
+        end
+
+        function r = run_report_read(obj, run_id)
             %% What the run's record says, for the tab's headers and its Steps and Results boxes
             % Every number is read from the run's own record: the manifest
             % (step statuses and warnings, the projection's frame check),
@@ -12962,7 +13005,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         st.lim = lim;
                         st.status = 'READY';
                         st.tip = ['Arrows: the conduction velocity direction projected onto the surface ' ...
-                            '(approximate); ' obj.viewer_arrow_length_words() '; no arrow outside the colour range.'];
+                            '(approximate); ' obj.viewer_arrow_length_words() '; outside the colour range at the end length.'];
                     end
                 else
                     st.status = 'MISMATCH';
@@ -12985,9 +13028,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % Length = spacing x (0.4 + 0.6 x (v - lo) / (hi - lo)) over the
             % colour range [lo hi] (auto: the 1st to 99th percentile), so
             % 0.4 to 1 x the spacing: every direction can be read, and no
-            % arrow is a dot. No arrow on a face outside the colour range
-            % (its colour already marks it)
-            idx = idx(st.S(idx) >= st.lim(1) & st.S(idx) <= st.lim(2));
+            % arrow is a dot. Faces outside the colour range keep their
+            % arrow at the end length (0.4 or 1 x the spacing), as their
+            % colour is the end colour
+            idx = idx(isfinite(st.S(idx)));
             frac = (st.S(idx) - st.lim(1)) / max(st.lim(2) - st.lim(1), eps);
             len = r * min(max(0.4 + 0.6 * frac, 0.4), 1);
             base = st.C(idx, :) + 0.1 * r * st.N(idx, :);
@@ -13104,13 +13148,13 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function txt = viewer_arrows_line(~)
-            %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; every arrow within the colour range"
+            %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; outside the colour range at the end length"
             % One Arrows line, the same in the
             % caption and in the details, so a saved footer has it once
-            % (viewer_unique_lines). The arrows are drawn only on faces
-            % inside the CV colour range (viewer_cv_arrows_build).
+            % (viewer_unique_lines). Faces outside the CV colour range keep
+            % their arrows at the end length (viewer_cv_arrows_build).
             txt = sprintf(['Arrows: direction lifted onto the surface (approximate); length 0.4%s1 %s spacing; ' ...
-                'every arrow within the colour range'], char(8211), char(215));
+                'outside the colour range at the end length'], char(8211), char(215));
         end
 
         function txt = viewer_arrow_length_words(~, over)
@@ -14628,8 +14672,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 % faces decide
                 vs = fd.values(shown & isfinite(fd.values(:)));
                 pq = prctile(vs, [5 95]);
-                caveats{end + 1} = sprintf(['white = later than the colour range; type a wider Range ' ...
-                    '(e.g. %d %d) or clear it for auto'], floor(pq(1)), ceil(pq(2)));
+                [~, nm] = obj.viewer_out_colours('projected');
+                caveats{end + 1} = sprintf(['%s = later than the colour range too; type a wider Range ' ...
+                    '(e.g. %d %d) or clear it for auto'], nm{2}, floor(pq(1)), ceil(pq(2)));
             end
             % Activation nearly simultaneous in the 2-D maps while the 3-D
             % spread warns: the spread comes from the
@@ -14935,7 +14980,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if ~isempty(act_side), full = [full ': ' act_side]; end
             elseif strcmp(role, 'cv') && strcmp(unit, 'faces') && n_drawn > 0 && n_out > 0
                 % CV: the faces and their share, and what each colour means,
-                % "<n> faces (<x> %) outside: white = faster, black = slower"
+                % "<n> faces (<x> %) outside: the top colour = faster, the bottom colour = slower"
                 % (the colours are viewer_out_colours')
                 [~, names] = obj.viewer_out_colours(role);
                 share = obj.viewer_percent(100 * n_out / n_drawn);
@@ -16987,12 +17032,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [out, names] = viewer_out_colours(~, role)
             %VIEWER_OUT_COLOURS Colours of the values below and above the colour range
-            % Activation (turbo or parula): black below, white above. CV
-            % (parula, dark blue to yellow, with magenta arrows): the same
-            % (red would also read as the colour of a fast patch); its auto
-            % range is the 1st-99th percentile. out: [below; above] RGB; names: their words.
-            out = [0 0 0; 1 1 1];
-            names = {'black', 'white'};
+            % Every panel: the end colours of its scale, as the 2-D maps of
+            % the app. White above (H4-b) read as "no data" on the shaded
+            % mesh, next to the grey of the faces without data, and a narrow
+            % range then looked like a failed projection (owner, 3 Dec 2026).
+            % The captions count the faces outside. out: [] (the end
+            % colours); names: their words.
+            out = [];
+            names = {'the bottom colour', 'the top colour'};
         end
 
         function s = format_count(obj, n) %#ok<INUSL>
@@ -22787,8 +22834,25 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % filesystem call. A lexical fallback is unsafe:
             % junctions/symlinks can make a path that looks in-run resolve
             % outside the run, so failure returns an empty result.
+            % A resolved path is remembered for 30 s: selecting a run
+            % resolved over 100,000 paths, 12 s (3 Dec 2026).
+            persistent seen
             c = '';
             if isempty(p) || ~ischar(p), return; end
+            if isempty(seen) || toc(seen.t) > 30
+                seen = struct('t', tic, 'map', containers.Map('KeyType', 'char', 'ValueType', 'char'));
+            end
+            if isKey(seen.map, p)
+                c = seen.map(p);
+                return;
+            end
+            c = obj.canonical_manifest_path_now(p);
+            if ~isempty(c), seen.map(p) = c; end
+        end
+
+        function c = canonical_manifest_path_now(~, p)
+            %% The canonical path, resolved now ('' on failure)
+            c = '';
             try
                 c = char(java.io.File(p).getCanonicalPath());
                 c = strrep(c, '\', '/');

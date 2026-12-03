@@ -1818,7 +1818,7 @@ classdef rabbit_sfm_build
             Rr = ctx.Rr;
             P = struct('turns', turns, 'rig', use_rig, 'rig_used', false, 'registered_per_view', zeros(1, 4), ...
                 'multi_view_points', 0, 'accepted', false, 'trials', struct('pass', {}, 'seed', {}, ...
-                'near_side_fraction', {}, 'n_models', {}, 'n_images', {}, 'n_points', {}, 'accepted', {}), ...
+                'near_side_fraction', {}, 'n_models', {}, 'n_images', {}, 'n_points', {}, 'accepted', {}, 'mirrored_from', {}), ...
                 'model_dir', '', 'pass1', []);
             paths = struct('db', fullfile(bdir, 'database.db'), 'images', fullfile(bdir, 'images'), ...
                 'masks', fullfile(bdir, 'masks'), 'lists', fullfile(ctx.prep_dir, 'lists'), ...
@@ -1923,7 +1923,7 @@ classdef rabbit_sfm_build
             G = Rr.guard;
             acc = [];
             trials = struct('pass', {}, 'seed', {}, 'near_side_fraction', {}, 'n_models', {}, ...
-                'n_images', {}, 'n_points', {}, 'accepted', {});
+                'n_images', {}, 'n_points', {}, 'accepted', {}, 'mirrored_from', {});
             seeds = G.seeds;
             if ~logical(G.use), seeds = seeds(1); end
             for s = seeds
@@ -1946,6 +1946,26 @@ classdef rabbit_sfm_build
                 end
                 few = m.n_models > 0 && m.n_images < min_images;
                 tr.accepted = tr.accepted && ~few;
+                % A model seen from the far side (the depth-reversed twin a
+                % near-orthographic camera cannot tell from the right one;
+                % fraction below 1 - the guard) is mirrored back and bundle
+                % adjusted, instead of left for the next seed: which twin the
+                % mapper lands in depends on GPU matching and is not
+                % repeatable (sparse_repeatability_fix.md)
+                if logical(G.use) && ~tr.accepted && ~few && m.n_models > 0 && ...
+                        isfinite(m.near_side_fraction) && m.near_side_fraction <= 1 - G.min_near_side_fraction
+                    [m2, r, note] = rabbit_sfm_build.mirror_recover(ctx, r, m, out);
+                    if ~isempty(r.err), return; end
+                    ctx.note(note);
+                    if ~isempty(m2) && isfinite(m2.near_side_fraction) && ...
+                            round(m2.near_side_fraction, 3) >= G.min_near_side_fraction && m2.n_images >= m.n_images
+                        tr.mirrored_from = m.near_side_fraction;
+                        tr.near_side_fraction = m2.near_side_fraction;
+                        tr.accepted = true;
+                        m = m2;
+                    end
+                end
+                if ~isfield(tr, 'mirrored_from'), tr.mirrored_from = NaN; end
                 trials(end+1) = tr; %#ok<AGROW>
                 why = '';
                 if few, why = sprintf(' (fewer than the %d images of the first pass)', min_images); end
@@ -1957,6 +1977,172 @@ classdef rabbit_sfm_build
                     return;
                 end
             end
+        end
+
+        function [m2, r, note] = mirror_recover(ctx, r, m, out)
+            %% The depth-reversed twin of a mapper model, bundle adjusted
+            % Under a near-orthographic camera (long focal length, small
+            % field) a model and its mirror image reproject the images
+            % equally well. The twin: X' = 2c - X (c the median point); each
+            % camera R' = diag(-1,-1,1) R, t'(xy) = t(xy) + 2 R(xy) c,
+            % t'(z) = t(z). Only models whose rigs have one sensor each
+            % (the mapper pass without the rig); others are left alone.
+            % COLMAP's bundle adjuster then refines it with the mapper's
+            % fixed intrinsics. m2: largest_model of the result ([] when
+            % not made); note: one line for the stage log.
+            m2 = [];
+            src = m.model_dir;
+            base = [out '_mirror'];
+            txt_in = fullfile(base, 'txt');
+            txt_out = fullfile(base, 'twin');
+            ba = fullfile(base, '0');
+            cellfun(@(d) mkdir(d), {txt_in, txt_out, ba});
+            q = @(s) ['"' s '"'];
+            exe = q(ctx.colmap_exe);
+            r = rabbit_sfm_build.run_one(ctx, r, sprintf('%s model_converter --input_path %s --output_path %s --output_type TXT', ...
+                exe, q(src), q(txt_in)), 600, 'Mirror: model to text');
+            if ~isempty(r.err), note = ''; return; end
+            [ok, why] = rabbit_sfm_build.write_mirror_twin(txt_in, txt_out);
+            if ~ok
+                note = sprintf('mirror: not tried (%s)', why);
+                return;
+            end
+            Rr = ctx.Rr;
+            r = rabbit_sfm_build.run_one(ctx, r, sprintf(['%s bundle_adjuster --input_path %s --output_path %s ' ...
+                '--BundleAdjustment.refine_focal_length %d --BundleAdjustment.refine_principal_point %d ' ...
+                '--BundleAdjustment.refine_extra_params %d --log_target stderr --log_color 0 --default_random_seed %d'], ...
+                exe, q(txt_out), q(ba), logical(Rr.camera.refine_focal), logical(Rr.camera.refine_pp), ...
+                logical(Rr.camera.refine_extra), Rr.random_seed), 3600, 'Mirror: bundle adjustment of the twin');
+            if ~isempty(r.err), note = ''; return; end
+            m2 = rabbit_sfm_build.largest_model(base, ctx.reader, rabbit_sfm_build.min_points_per_image(Rr));
+            if m2.n_models == 0
+                m2 = [];
+                note = 'mirror: the bundle adjuster wrote no model';
+                return;
+            end
+            note = sprintf('mirror: near-side fraction %.3f -> %.3f after mirroring and bundle adjustment (%d images, %d points)', ...
+                m.near_side_fraction, m2.near_side_fraction, m2.n_images, m2.n_points);
+        end
+
+        function [ok, why] = write_mirror_twin(src, dst)
+            %% Write the mirror twin of a COLMAP text model (see mirror_recover)
+            ok = false; why = '';
+            rig_lines = rabbit_sfm_build.data_lines(fullfile(src, 'rigs.txt'));
+            for k = 1:numel(rig_lines)
+                a = strsplit(strtrim(rig_lines{k}));
+                if numel(a) < 2 || str2double(a{2}) ~= 1
+                    why = 'a rig with more than one sensor';
+                    return;
+                end
+            end
+            % points: X' = 2c - X
+            [ph, pl] = rabbit_sfm_build.split_header(fullfile(src, 'points3D.txt'));
+            X = zeros(numel(pl), 3);
+            for k = 1:numel(pl)
+                v = sscanf(pl{k}, '%f', 4);
+                X(k, :) = v(2:4)';
+            end
+            if size(X, 1) < 10, why = 'fewer than 10 points'; return; end
+            c = median(X, 1);
+            for k = 1:numel(pl)
+                a = strsplit(strtrim(pl{k}));
+                a(2:4) = arrayfun(@(x) sprintf('%.17g', x), 2 * c - X(k, :), 'UniformOutput', false);
+                pl{k} = strjoin(a, ' ');
+            end
+            rabbit_sfm_build.write_lines(fullfile(dst, 'points3D.txt'), [ph, pl]);
+            % images: two lines each; the pose on the first
+            [ih, il] = rabbit_sfm_build.split_header(fullfile(src, 'images.txt'), true);
+            pose = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            for k = 1:2:numel(il)
+                a = strsplit(strtrim(il{k}));
+                [qn, tn] = rabbit_sfm_build.mirror_pose(str2double(a(2:5)), str2double(a(6:8)), c);
+                a(2:5) = arrayfun(@(x) sprintf('%.17g', x), qn, 'UniformOutput', false);
+                a(6:8) = arrayfun(@(x) sprintf('%.17g', x), tn, 'UniformOutput', false);
+                il{k} = strjoin(a, ' ');
+                pose(a{1}) = [qn(:); tn(:)];
+            end
+            rabbit_sfm_build.write_lines(fullfile(dst, 'images.txt'), [ih, il]);
+            % frames (COLMAP 4): rig_from_world of the one-sensor frames
+            if exist(fullfile(src, 'frames.txt'), 'file') == 2
+                [fh, fl] = rabbit_sfm_build.split_header(fullfile(src, 'frames.txt'));
+                for k = 1:numel(fl)
+                    a = strsplit(strtrim(fl{k}));
+                    if numel(a) < 13 || str2double(a{10}) ~= 1 || ~isKey(pose, a{end})
+                        why = 'a frame with more than one image';
+                        return;
+                    end
+                    p = pose(a{end});
+                    a(3:9) = arrayfun(@(x) sprintf('%.17g', x), p', 'UniformOutput', false);
+                    fl{k} = strjoin(a, ' ');
+                end
+                rabbit_sfm_build.write_lines(fullfile(dst, 'frames.txt'), [fh, fl]);
+            end
+            for f = {'cameras.txt', 'rigs.txt'}
+                if exist(fullfile(src, f{1}), 'file') == 2
+                    copyfile(fullfile(src, f{1}), fullfile(dst, f{1}));
+                end
+            end
+            ok = true;
+        end
+
+        function [qn, tn] = mirror_pose(qv, tv, c)
+            %% The twin's pose of one camera: R' = diag(-1,-1,1) R, t'(xy) = t(xy) + 2 R(xy) c
+            R = rabbit_sfm_build.qvec2rot(qv);
+            tn = tv(:);
+            tn(1:2) = tn(1:2) + 2 * R(1:2, :) * c(:);
+            qn = rabbit_sfm_build.rot2qvec(diag([-1 -1 1]) * R);
+        end
+
+        function q = rot2qvec(R)
+            %% Rotation matrix -> COLMAP quaternion (w, x, y, z), w >= 0
+            tr = trace(R);
+            if tr > 0
+                s = 0.5 / sqrt(tr + 1);
+                q = [0.25 / s, (R(3,2) - R(2,3)) * s, (R(1,3) - R(3,1)) * s, (R(2,1) - R(1,2)) * s];
+            else
+                [~, i] = max(diag(R));
+                switch i
+                    case 1
+                        s = 2 * sqrt(1 + R(1,1) - R(2,2) - R(3,3));
+                        q = [(R(3,2) - R(2,3)) / s, 0.25 * s, (R(1,2) + R(2,1)) / s, (R(1,3) + R(3,1)) / s];
+                    case 2
+                        s = 2 * sqrt(1 + R(2,2) - R(1,1) - R(3,3));
+                        q = [(R(1,3) - R(3,1)) / s, (R(1,2) + R(2,1)) / s, 0.25 * s, (R(2,3) + R(3,2)) / s];
+                    otherwise
+                        s = 2 * sqrt(1 + R(3,3) - R(1,1) - R(2,2));
+                        q = [(R(2,1) - R(1,2)) / s, (R(1,3) + R(3,1)) / s, (R(2,3) + R(3,2)) / s, 0.25 * s];
+                end
+            end
+            q = q / norm(q);
+            if q(1) < 0, q = -q; end
+        end
+
+        function L = data_lines(path)
+            %% Non-comment, non-empty lines of a text file ({} if missing)
+            L = {};
+            if exist(path, 'file') ~= 2, return; end
+            [~, L] = rabbit_sfm_build.split_header(path);
+        end
+
+        function [hdr, body] = split_header(path, keep_empty)
+            %% Comment lines and data lines of a COLMAP text file
+            % keep_empty: keep empty data lines (an image with no points
+            % has an empty second line in images.txt)
+            if nargin < 2, keep_empty = false; end
+            L = splitlines(fileread(path))';
+            if ~isempty(L) && isempty(L{end}), L(end) = []; end
+            isc = startsWith(L, '#');
+            hdr = L(isc);
+            body = L(~isc);
+            if ~keep_empty, body = body(~cellfun(@(s) isempty(strtrim(s)), body)); end
+        end
+
+        function write_lines(path, L)
+            %% Write lines with LF endings
+            fid = fopen(path, 'w');
+            if fid < 0, error('analyse_om:SparseModel:Write', 'Cannot write %s.', path); end
+            fprintf(fid, '%s\n', L{:});
+            fclose(fid);
         end
 
         function acc = best_trial_model(ctx, trials, bdir)
