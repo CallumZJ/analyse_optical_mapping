@@ -38,3 +38,6 @@ third_party/** -text
 
 ## Windows batch files keep CRLF in the working copy, so cmd.exe runs them
 *.bat text eol=crlf
+
+## Shell scripts keep LF in every working copy, so bash runs them
+*.sh text eol=lf

@@ -666,10 +666,8 @@ classdef rabbit_cut_tiffs
                         || bounds(k, 1) > bounds(k, 3) || bounds(k, 2) > bounds(k, 4)
                     rabbit_cut_tiffs.alert(app, ...
                         sprintf(['Refusing to cut the %s images: ROI %d lies outside the ' ...
-                        '%dx%d image (bounds %d %d %d %d there). The ROIs were defined on the ' ...
-                        'optical-mapping image and must fit the source; when the camera''s area ' ...
-                        'of interest differed, keep every box inside the part both recordings ' ...
-                        'show (the ROI editor outlines it).'], ...
+                        '%dx%d image (bounds %d %d %d %d there). Keep every box inside the ' ...
+                        'outline the ROI editor shows.'], ...
                         dataset, k, H, W, bounds(k, 1), bounds(k, 2), bounds(k, 3), bounds(k, 4)));
                     out_root = '';
                     return;
@@ -769,6 +767,7 @@ classdef rabbit_cut_tiffs
 
         function report_folders(app)
             %% Tell the user which folders the cut made
+            rabbit_cut_tiffs.raise_window(app);
             made = {};
             if isfield(app.data, 'cut_folders_made')
                 fields = fieldnames(app.data.cut_folders_made);
@@ -786,7 +785,9 @@ classdef rabbit_cut_tiffs
             end
             if ~isempty(app) && isprop(app, 'opticalmappingUIFigure') ...
                     && ~isempty(app.opticalmappingUIFigure)
-                uialert(app.opticalmappingUIFigure, msg, 'TIFF copies made', 'Icon', 'success');
+                % Wait for OK so the next dialog does not cover this one
+                uiconfirm(app.opticalmappingUIFigure, msg, 'TIFF copies made', 'Options', {'OK'}, ...
+                    'DefaultOption', 1, 'CancelOption', 1, 'Icon', 'success');
             else
                 fprintf('CUT_DONE: %s\n', msg);
             end
@@ -1060,12 +1061,24 @@ classdef rabbit_cut_tiffs
             end
             folder = uigetdir(start, ...
                 'Choose the folder for the TIFF copies (a cut_tiffs_... folder is made inside it)');
+            % The folder dialog can leave the app's window behind others
+            rabbit_cut_tiffs.raise_window(app);
             if isequal(folder, 0) || isempty(folder)
                 ok = false;
                 return;
             end
             app.data.cut_output_root = char(folder);
             ok = true;
+        end
+
+        function raise_window(app)
+            %% Bring the app's window to the front
+            % Only if visible: raising a hidden one (scripts, tests) shows it
+            try
+                if strcmp(char(app.opticalmappingUIFigure.Visible), 'on'), figure(app.opticalmappingUIFigure); end
+            catch
+                % a test double without a window
+            end
         end
 
         function names = cut_folder_names(app)

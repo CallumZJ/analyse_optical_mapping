@@ -4,26 +4,31 @@ function probe_edge_threshold
 % 20.11.2026
 % The apex of the July heart stays grey: it is on the rim of all four
 % views, so no camera sees it directly, and RHYTHM's EDGE rule (minimum edge
-% weight 0.55, dataProjection02 minedgeEDGE) keeps most of it out. Step 4
+% weight 0.55, RHYTHM's minedgeEDGE) keeps most of it out. Step 4
 % now has "Edge faces: minimum edge weight" (default 0.55). Driven through
 % the app's Reproject run button, headless, on a copy of a completed run.
-%   E1  0.55: the projected .cdf (but for its date line) and .ply are byte
-%       for byte those of the code before the setting, and the video holds the same values
-%       (OM_EDGE_BASELINE)
+%   E1  0.55: a WEIFR projection (method 'weifr') with its video and face
+%       values, kept as the reference for E5
+%   E1b 0.55: its .cdf (but for its date line) and .ply are byte for byte,
+%       and its video values the same as, those of the WEIFR baseline
+%       (OM_EDGE_BASELINE_WEIFR); not run, and said so, without that
+%       variable; with it, a folder without the baseline's files fails
 %   E2  0.30: more faces are assigned and none of the 0.55 faces is lost
 %   E3  0.30: the run manifest and reprojection_manifest.json record the
-%       deviation (old 0.55, new 0.30, why), the step warns, and the copy of
-%       dataProjection02 is named; the vendored file is unchanged
+%       deviation (old 0.55, new 0.30, why) and the step warns
 %   E4  the viewer's captions name the threshold and the edge faces
 %   E5  Redo projection at 0.55 again: no deviation is left, and the
-%       results are those of E1
+%       .cdf (but for its date line), the .ply and the video are byte for
+%       byte those of E1
 %   E6  a value outside 0.1-0.9 is refused
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder and:
 %   OM_REDO_DS, OM_REDO_STEM, OM_REDO_RUN  as probe_reproject_redo (a copy
 %                 of a COMPLETED run; it is copied once more and that is used)
-%   OM_EDGE_BASELINE  folder of a projection made by the code before the
-%                 setting with this probe's map and frames (OM_EDGE_MODE=
-%                 baseline writes it, run with that code on the path)
+%   OM_EDGE_BASELINE_WEIFR  folder of a WEIFR projection of this probe's
+%                 map and frames at 0.55 (OM_EDGE_MODE=baseline writes it,
+%                 tests/helpers/make_weifr_edge_baseline.m). The earlier
+%                 OM_EDGE_BASELINE (made by the code before WEIFR) is no
+%                 longer read
 %   OM_EDGE_REPO  optional: the app folder to run (default: this probe's)
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_edge_threshold" -noFigureWindows
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
@@ -34,7 +39,7 @@ addpath(repo);
 addpath(fullfile(repo, 'tests', 'helpers'));
 addpath(fullfile(repo, 'tests', 'helpers', 'headless'));
 baseline_mode = strcmp(getenv('OM_EDGE_MODE'), 'baseline');
-base_dir = getenv('OM_EDGE_BASELINE');
+base_dir = getenv('OM_EDGE_BASELINE_WEIFR');
 stem = getenv('OM_REDO_STEM');
 run_id = getenv('OM_REDO_RUN');
 [root, cleanup] = om_redo_copy('probe_edge_threshold', 'OM_REDO_DS', stem, run_id); %#ok<ASGLU>
@@ -73,6 +78,8 @@ select_run(app, run_id);
 out_dir = fullfile(run_dir, 'outputs', 'reprojection');
 
 if baseline_mode
+    assert(~isempty(base_dir), 'Set OM_EDGE_BASELINE_WEIFR to the folder to write the baseline to.');
+    app.recon.ReconstructionEdgeWeightField.Value = 0.55;
     redo(app, 'Map and video');
     assert(isfile(fullfile(out_dir, 'om_video_projected.mat')), 'The baseline projection failed.');
     if ~isfolder(base_dir), mkdir(base_dir); end
@@ -80,18 +87,34 @@ if baseline_mode
     fprintf('\nPROBE_EDGE_THRESHOLD BASELINE written to %s\n', base_dir);
     return;
 end
-vendored = which('dataProjection02');
-vendored_hash = file_hash(vendored);
-
 %% E1
 app.recon.ReconstructionEdgeWeightField.Value = 0.55;
 redo(app, 'Map and video');
-same = cmp_outputs(out_dir, base_dir);
 mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 proj55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
-results = add(results, 'E1 0.55: .cdf and .ply byte for byte as before, same video values', ...
-    same.cdf && same.ply && same.video && strcmp(mj55.rhythm.function, 'dataProjection02 (vendored, unmodified)'), ...
-    sprintf('cdf %d ply %d video %d | %s', same.cdf, same.ply, same.video, mj55.rhythm.function));
+% The 0.55 projection is the reference for E5 (WEIFR's, not an earlier method's)
+e1_dir = tempname;
+mkdir(e1_dir);
+e1_cleanup = onCleanup(@() rmdir(e1_dir, 's'));
+copyfile(fullfile(out_dir, '*'), e1_dir);
+has_video = isfile(fullfile(out_dir, 'om_video_projected.mat'));
+results = add(results, 'E1 0.55: a WEIFR projection with its video', ...
+    strcmp(mj55.method, 'weifr') && has_video && nnz(proj55) > 0, ...
+    sprintf('method %s, video %d, %d faces with a value', mj55.method, has_video, nnz(proj55)));
+% E1b, the byte-for-byte comparison with the WEIFR baseline: not run (and
+% said so) when OM_EDGE_BASELINE_WEIFR is not set; once it is set it always
+% runs, and a folder without the baseline's files fails it
+if isempty(base_dir)
+    fprintf(['NOT RUN E1b: OM_EDGE_BASELINE_WEIFR is not set (the WEIFR baseline folder; ' ...
+        'tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
+else
+    [have, missing] = baseline_files(base_dir);
+    same = struct('cdf', false, 'ply', false, 'video', false);
+    if have, same = cmp_outputs(out_dir, base_dir); end
+    results = add(results, 'E1b 0.55: .cdf and .ply byte for byte as the WEIFR baseline, same video values', ...
+        have && same.cdf && same.ply && same.video, ...
+        sprintf('%s | missing %s | cdf %d ply %d video %d', base_dir, missing, same.cdf, same.ply, same.video));
+end
 
 %% E2
 app.recon.ReconstructionEdgeWeightField.Value = 0.30;
@@ -112,18 +135,17 @@ k = find(strcmp({dev.parameter}, 'minedgeEDGE'));
 st = m.stages(strcmp({m.stages.name}, 'reprojection'));
 warn_txt = strjoin(cellstr(string(st.warnings)), ' ');
 md = mj30.deviations;
-results = add(results, 'E3 0.30 recorded as a deviation in both manifests, warned, copy named', ...
+results = add(results, 'E3 0.30 recorded as a deviation in both manifests, warned', ...
     isscalar(k) && dev(k).old == 0.55 && dev(k).new == 0.30 && contains(dev(k).rationale, 'apex') && ...
     m.result.reprojection.min_edge_edge == 0.30 && md(1).new == 0.30 && mj30.edge_thresholds.min_edge_edge == 0.30 && ...
-    contains(warn_txt, 'Edge threshold 0.30 (RHYTHM 0.55)') && contains(mj30.rhythm.function, 'minedgeEDGE = 0.30') && ...
-    strcmp(file_hash(vendored), vendored_hash), ...
-    sprintf('%s | %s', warn_txt, mj30.rhythm.function));
+    contains(warn_txt, 'Edge threshold 0.30 (default 0.55)'), ...
+    warn_txt);
 
 %% E4
 pv = struct('source_path', fullfile(out_dir, 'activation_projected.ply'));
 line_a = tab.viewer_edge_line(pv);
 results = add(results, 'E4 the captions name the threshold and the edge faces', ...
-    contains(line_a, 'edge weight 0.30 (RHYTHM default 0.55)') && contains(line_a, 'Direct / overlap / edge faces'), line_a);   % one name for the setting
+    contains(line_a, 'edge weight 0.30 (default 0.55)') && contains(line_a, 'Direct / overlap / edge faces'), line_a);   % one name for the setting
 
 %% E5
 app.recon.ReconstructionEdgeWeightField.Value = 0.55;
@@ -132,7 +154,7 @@ m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
 dev = m.deviations;
 if iscell(dev), dev = [dev{:}]; end
 left = ~isempty(dev) && any(strcmp({dev.parameter}, 'minedgeEDGE'));
-same = cmp_outputs(out_dir, base_dir);
+same = cmp_outputs(out_dir, e1_dir);
 line_b = tab.viewer_edge_line(pv);
 results = add(results, 'E5 back at 0.55: no deviation left, results as E1', ...
     ~left && same.cdf && same.ply && same.video && ~contains(line_b, 'edge threshold'), ...
@@ -222,3 +244,13 @@ end
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);
 end
+
+function [ok, missing] = baseline_files(d)
+% The baseline folder holds the three files E1b/C1b compare with
+need = {'activation_projected.cdf', 'activation_projected.ply', 'om_video_projected.mat'};
+there = cellfun(@(f) isfile(fullfile(d, f)), need);
+ok = all(there);
+missing = strjoin(need(~there), ', ');
+if isempty(missing), missing = 'none'; end
+end
+

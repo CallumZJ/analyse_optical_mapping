@@ -96,12 +96,14 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   History, the Results box and the Visualise CV caption warn that CV there is
   an apparent speed.
 - **Reprojection**: the activation map, the frames and the conduction velocity
-  of the Analysis tabs are put onto the mesh with RHYTHM
-  (`rabbit_rhythm_reproject.m`) and shown in Visualise.
+  of the Analysis tabs are put onto the mesh with WEIFR (WEIghted
+  reprojection of optical mapping data from Uniklinik FReiburg;
+  `rabbit_rhythm_reproject.m`; its lineage is RHYTHM, see "Credits and
+  sources") and shown in Visualise.
 - **Segmentation**: the masks for the reconstruction use the threshold of
   segmentationAssist (`rabbit_segmentation_core.m`, `_masks.m`, `_preview.m`).
 - **Confidence of the projection**: each projected face has a class (1 direct,
-  2 overlap, 3 edge at RHYTHM's 0.55, 4 low confidence, 5 unassigned), saved
+  2 overlap, 3 edge at the default 0.55, 4 low confidence, 5 unassigned), saved
   next to the projection. Visualise's "Low-confidence fills" checkbox shows or
   greys out class 4; it starts unticked when the edge weight is below 0.55.
 - **Conduction velocity direction**: the CV vectors of each view are lifted onto
@@ -254,19 +256,18 @@ Code and methods by others that these additions use, adapt or follow:
   Ambiguity-Resilient Multi-View Stereo via Adaptive Patch Deformation,
   Pattern Recognition 112593. https://github.com/whoiszzj/APDe-MVS. It is run
   as an outside program.
-- **RHYTHM 2.0**, for projecting the optical mapping data onto the mesh.
+- WEIFR: Collin Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg; following the projection approach of RHYTHM (Gloschat et al. 2018) and Laughner et al. (2012).
+  The projection of the optical mapping data onto the mesh
+  (`rabbit_rhythm_reproject.m`, `rabbit_multiview_projection.m`).
+- **RHYTHM 2.0**, the lineage of the projection; its cone filter is adapted
+  in `rabbit_mesh_cleanup.conefilt`.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
   Panoramic Optical Mapping, Sci Rep 8:2921 (PMID 29440763), Efimov Lab, MIT
   licence. The software lineage is Laughner J.I. et al. (2012) Am J Physiol
-  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). Nine files are copied
-  unchanged in `third_party/RHYTHM`; `NOTICE.md` there lists them with their
-  hashes. https://github.com/optocardiography/RHYTHM-2.0
-  RHYTHM's own files build on others' work: imdist.m on Janne Heikkilä's
-  camera model (Heikkilä J. (2000) Geometric Camera Calibration Using Circular
-  Control Points, IEEE TPAMI 22(10):1066-1077); pred.m and dataProjection02.m
-  on code by Matt W. Kay (about 2002-2004, as their headers say);
-  convex_intersect.m on the algorithm in J. O'Rourke, Computational Geometry
-  in C, Cambridge University Press (its header gives 1996).
+  Heart Circ Physiol 303(7):H753-65 (PMID 22821993). No RHYTHM source is
+  shipped; `third_party/RHYTHM` keeps its licence and a `NOTICE.md` on the
+  lineage and the adapted cone filter.
+  https://github.com/optocardiography/RHYTHM-2.0
 - **pyCamSet**, for the rig calibration. Robin Laven and contributors,
   https://github.com/rlav440/pyCamSet, Apache-2.0 licence. It is run as an
   outside Python package. Its closed-form seed follows Zhang Z. (2000) A
@@ -336,9 +337,8 @@ Do not use `addpath(genpath(...))`: `tests/helpers/headless` holds stand-ins
 for `uialert`, `uiconfirm`, `uigetfile`, `inputdlg` and other dialogs, and
 on the path they replace MATLAB's own.
 
-The app adds its two shipped folders when it needs them: `third_party/FilterM`
-when no FiltFiltM is found (`om_require_function.m`), and `third_party/RHYTHM`
-at the first projection (`rabbit_rhythm_reproject.ensure_rhythm_path`).
+The app adds its shipped folder `third_party/FilterM` when no FiltFiltM is
+found (`om_require_function.m`).
 
 `OM_APP_HEADLESS=1` hides the windows and the questions, for scripts and
 tests. Leave it unset for normal use.
@@ -368,7 +368,7 @@ calibration window for pyCamSet) and then remembered.
 | APDe-MVS (`APD.exe` and `run.py`), optional | the "APDe-MVS + COLMAP" dense cloud | `APD.exe --help` runs (it needs its OpenCV, Boost and CUDA DLLs next to it or on the PATH); `<python> run.py --help` exits 0 |
 | Python for APDe-MVS | `run.py` | `<python> -c "import sys; print(sys.version)"` runs |
 | An NVIDIA GPU and driver | `patch_match_stereo`, `apde_run`, GPU SfM recipes | `nvidia-smi` answers and the GPU has at least 1024 MiB free (without `nvidia-smi`, MATLAB's `gpuDevice` is asked instead) |
-| pyCamSet checkout and a Python with its packages (numpy included) | rig calibration (Step 2, Calibrate...) | the calibration job runs `rabbit_pycamset_calibrate.py` with that Python and checkout |
+| pyCamSet checkout and a Python with its packages (numpy included); see "Python tools" | rig calibration (Step 2, Calibrate...) | the calibration job runs `rabbit_pycamset_calibrate.py` with that Python and checkout; Check tools offers the Python set-up when neither is usable |
 
 The outside programs run through `job_wrapper.ps1` (Windows PowerShell, a
 Job Object), so Cancel stops the whole tool. These steps therefore run on
@@ -420,6 +420,85 @@ The run's step records and the Results box use these codes
 M1-M10 are measured in `rabbit_mesh_cleanup.m`, A1-A6 in
 `rabbit_mesh_alignment.m`. Each gives PASS, WARN or FAIL; a FAIL stops the
 run.
+
+## Python tools
+
+The rig calibration (Step 2, Calibrate..., Open in pyCamSet... and Link
+camera set...) runs pyCamSet with a Python of its own. One command makes it,
+in a conda environment that touches no other Python on the computer, from
+the repository folder:
+
+| System | Command |
+|---|---|
+| Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File setup\setup_python.ps1` |
+| macOS, Linux | `bash setup/setup_python.sh` |
+
+Or, in the app, File > Set up Python tools (calibration and
+reconstruction)..., which runs the same script with a progress window and a
+log (in `prefdir`), and fills in the pyCamSet Python and checkout. When
+Calibrate... or Check tools finds no working pyCamSet Python, its message
+offers the same. COLMAP and APDe-MVS are not included (see "Reconstruction
+tab setup").
+
+What the script does (about 5-15 minutes, internet needed):
+
+1. finds conda or mamba: `-Conda`/`--conda`, else `CONDA_EXE`, the PATH,
+   then the usual install folders (`miniforge3`, `mambaforge`, `miniconda3`,
+   `anaconda3` in the home folder and the system's program-data folders).
+   With none, it downloads the Miniforge installer for this system from
+   conda-forge's GitHub releases, checks its published SHA-256 and installs
+   it for this user only (`~/miniforge3`), without administrator rights and
+   without changing the PATH or the shell's start-up files;
+2. makes the environment `om-analysis` from `environment.yml` (Python 3.11
+   and pyCamSet's packages, conda-forge only), or brings it up to date when
+   it is there. It never changes base, nor an environment it did not make
+   (it marks its own with a `.om-python-setup` file in `<environment>-tools`);
+3. clones pyCamSet into `<environment>-tools/pyCamSet` (with git, or the
+   GitHub archive when git is missing, its commit then in
+   `PYCAMSET_COMMIT.txt`) and installs it with `pip install -e`; installs
+   PuzzleBoard (the PuzzleBoardCube detector) at a pinned commit;
+4. checks that pyCamSet and the key packages import from that folder
+   (`setup/om_python_check.py`) and ends with one line a program can read:
+   `OM_PYTHON_SETUP_RESULT {"ok": true, "python": "...", "pycamset": "...", ...}`.
+
+The app's "pyCamSet checkout" is the cloned folder: the calibration puts it
+first on Python's path and needs its `pyCamSet` package folder, as with a
+checkout made by hand. Running the script again updates the environment and
+the checkout (a checkout with local changes is left alone and reported).
+
+Options (PowerShell / bash):
+
+| Option | What it does |
+|---|---|
+| `-Name` / `--name <env>` | another environment name |
+| `-Prefix` / `--prefix <folder>` | an environment at that path instead |
+| `-Locked` / `--locked` | the exact versions of `environment.lock.yml` (Python 3.12.9; the versions of an existing pyCamSet environment) |
+| `-Conda` / `--conda <path>` | the conda (or mamba) to use |
+| `-NoDownload` / `--no-download` | fail instead of downloading Miniforge |
+| `-PycamsetRef` / `--pycamset-ref <commit or branch>`, or `OM_PYCAMSET_REF` | the pyCamSet version (default: the `development` branch) |
+| `-PycamsetSource` / `--pycamset-source <folder>`, or `OM_PYCAMSET_SOURCE` | install an existing pyCamSet tree with `pip install -e` instead of cloning; that folder becomes the checkout |
+| `-PycamsetRepo` / `--pycamset-repo <url>`, or `OM_PYCAMSET_REPO` | the repository to clone (default `https://github.com/rlav440/pyCamSet`) |
+
+The default pyCamSet is the `development` branch of `rlav440/pyCamSet`. The
+app was developed and tested against commit
+`2914e5a7a230b78cdbac358739e1eb927807cc96` on the `development` branch of the
+`ColDSnit/pyCamSet` fork. To install that commit instead, set before running
+the script:
+
+    OM_PYCAMSET_REPO=https://github.com/ColDSnit/pyCamSet  OM_PYCAMSET_REF=2914e5a7a230b78cdbac358739e1eb927807cc96
+
+(or `-PycamsetRepo` / `--pycamset-repo` with `-PycamsetRef` /
+`--pycamset-ref`). On the reference rabbit data's cube recording, a
+calibration with the default calibrates within 0.08 % of the tested commit's
+scale.
+
+Using your own environment: any Python with the packages of
+`environment.yml`, PuzzleBoard and a pyCamSet source tree works. Choose it in
+File > Set up Python tools... > Use my own Python... (the app runs the same
+import check), or in the calibration window's two fields, or set
+`OM_PYCAMSET_PYTHON` and `OM_PYCAMSET_CHECKOUT`. The check by hand:
+
+    <python> -I setup/om_python_check.py --checkout <pyCamSet checkout>
 
 ## Running the tests
 
@@ -486,7 +565,8 @@ checks that need no data still run. Their variables:
 | Variables | Probes | Data |
 |---|---|---|
 | `OM_REDO_DS`, `OM_REDO_STEM`, `OM_REDO_RUN` | probe_activation_relative, probe_activation_zero, probe_confidence_classes, probe_cv_arrow_gradient, probe_cv_arrows, probe_cv_projection, probe_cv_range, probe_cv_surface_speed, probe_edge_threshold, probe_export_visuals (X6), probe_reproject_redo, probe_results_box, probe_rhythm_marker (R3b), probe_saved_warnings, probe_view_orientation, probe_visualise_details_layout, probe_visualise_face_csv, probe_visualise_live_captions | a copy of `<stem>.matom` with a COMPLETED run: `<dataset folder>`, the stem, and the run id. A probe that changes it works on its own copy under `tempdir` (`tests/helpers/om_redo_copy.m`), removed afterwards; one that only reads it reads it in place and reports any change (`SHARED_COPY_CHANGED`) |
-| `OM_EDGE_BASELINE`, `OM_EDGE_MODE`, `OM_EDGE_REPO` | probe_edge_threshold (all three), probe_cv_projection (`OM_EDGE_BASELINE`) | a projection made by an earlier version of the code, to compare with |
+| `OM_EDGE_BASELINE_WEIFR` | probe_edge_threshold (E1b), probe_cv_projection (C1b) | the WEIFR baseline: a projection of those probes' map and frames at edge weight 0.55, made by `tests/helpers/make_weifr_edge_baseline.m` from the code to compare with (its `provenance.txt` names the commit and the filter variant); unset, E1b and C1b are reported as not run |
+| `OM_EDGE_MODE`, `OM_EDGE_REPO` | probe_edge_threshold | `OM_EDGE_MODE=baseline` writes the WEIFR baseline to `OM_EDGE_BASELINE_WEIFR` (the helper above sets both); `OM_EDGE_REPO` runs another app folder |
 | `OM_TEST_SPREAD_DS`, optional | probe_results_box, probe_visualise_live_captions | a dataset copy whose activation spreads more than 80 ms |
 | `OM_ALIGN_OM`, `OM_ALIGN_REC`, `OM_ALIGN_ROI`, `OM_ALIGN_RUN` | probe_om_alignment_image | a dataset copy whose run stopped at the projection check |
 | `OM_FOV_PROBE_SMALL`, `OM_FOV_PROBE_LARGE` | probe_fov_measure | two recordings of one camera with different areas of interest |
@@ -592,8 +672,8 @@ Where a run's state lives, and which copy wins (also in the header of
 | COLMAP readers | `% 3. COLMAP readers` |
 | PLY reader | `% 4. PLY mesh reader` |
 | Mesh topology | `% 5. Mesh topology` |
-| The projection (shipped RHYTHM code); CV direction lift | `% 6. The projection` |
-| MATLAB transcription of `dataProjection02` (fallback) | `% 6a. FALLBACK` |
+| Conduction velocity on the mesh (CV direction lift), settings | `% 6. Conduction velocity on the mesh` |
+| WEIFR, the default projection (`rabbit_multiview_projection.m`) | `% 6b. WEIFR` |
 | Exports (CDF, PLY, video, confidence, manifest) | `% 7. Exports` |
 
 ### rabbit_cv_map.m (about 930 lines): the Conduction Velocity tab's methods

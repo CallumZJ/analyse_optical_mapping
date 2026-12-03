@@ -53,7 +53,8 @@ results = struct('id', {}, 'ok', {}, 'detail', {});
 %% U1 pinhole camera, tilted plane
 f_px = 2000; cx = 320; cy = 240; tz = 100;
 cm = struct('id', 1, 'model', 'PINHOLE', 'width', 640, 'height', 480, 'params', [f_px f_px cx cy]);
-[par, pos] = rabbit_rhythm_reproject.colmap_to_rhythm(cm, [1 0 0 0], [0 0 tz], 1);
+% WEIFR's camera (the projection the values and the CV direction use)
+c1 = rabbit_multiview_projection.camera_from_colmap(cm, [1 0 0 0], [0 0 tz], 1, [0 0], [1 1]);
 n = [0 sind(50) -cosd(50)];
 t1 = [1 0 0];
 t2 = cross(n, t1); t2 = t2 / norm(t2);
@@ -72,7 +73,7 @@ for i = 1:numel(ang)
     J = Jp(i);
     v(i, :) = ((J * [t1' t2'])' \ [T(i, :) * t1'; T(i, :) * t2'])';
 end
-[Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian(C, par, pos, [0 0], [1 1], 1e-4);
+[Jx, Jy] = rabbit_multiview_projection.jacobian(c1, C, 1e-4);
 d = rabbit_rhythm_reproject.lift_direction(Jx, Jy, repmat(n, numel(ang), 1), v);
 err1 = max(acosd(min(1, sum(d .* T, 2))));
 tan1 = max(abs(d * n'));
@@ -82,9 +83,9 @@ results = add(results, 'U1 pinhole, plane tilted 50 deg: lifted = true direction
 %% U2 distortion, shift and unequal scales; edge-on plane
 cm2 = struct('id', 1, 'model', 'OPENCV', 'width', 640, 'height', 480, ...
     'params', [f_px f_px cx cy -0.2 0.05 1e-3 -1e-3]);
-[par2, pos2] = rabbit_rhythm_reproject.colmap_to_rhythm(cm2, [0.98 0.1 -0.15 0.05] / norm([0.98 0.1 -0.15 0.05]), ...
-    [2 -3 tz], 1);
 sh = [5 -7]; sc = [1.3 0.8];
+c2 = rabbit_multiview_projection.camera_from_colmap(cm2, [0.98 0.1 -0.15 0.05] / norm([0.98 0.1 -0.15 0.05]), ...
+    [2 -3 tz], 1, sh, sc);
 eps_ = 1e-6;
 % The Jacobian of the projection itself by central differences (the lifting's
 % own is computed apart), then the gradient as in U1
@@ -93,17 +94,17 @@ for i = 1:numel(ang)
     J = zeros(2, 3);
     for a = 1:3
         e3 = zeros(1, 3); e3(a) = eps_;
-        [xp, yp] = rabbit_rhythm_reproject.rhythm_pred(C(i, :) + e3, par2, pos2, sh, sc);
-        [xm, ym] = rabbit_rhythm_reproject.rhythm_pred(C(i, :) - e3, par2, pos2, sh, sc);
+        [xp, yp] = rabbit_multiview_projection.project(c2, C(i, :) + e3);
+        [xm, ym] = rabbit_multiview_projection.project(c2, C(i, :) - e3);
         J(:, a) = [xp - xm; yp - ym] / (2 * eps_);
     end
     v2(i, :) = ((J * [t1' t2'])' \ [T(i, :) * t1'; T(i, :) * t2'])';
 end
-[Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian(C, par2, pos2, sh, sc, 1e-4);
+[Jx, Jy] = rabbit_multiview_projection.jacobian(c2, C, 1e-4);
 d2 = rabbit_rhythm_reproject.lift_direction(Jx, Jy, repmat(n, numel(ang), 1), v2);
 err2 = max(acosd(min(1, sum(d2 .* T, 2))));
 % The plane x = 0 holds the ray from the camera (0, 0, -100) to the origin
-[Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian([0 0 0], par, pos, [0 0], [1 1], 1e-4);
+[Jx, Jy] = rabbit_multiview_projection.jacobian(c1, [0 0 0], 1e-4);
 d_edge = rabbit_rhythm_reproject.lift_direction(Jx, Jy, [1 0 0], [0 1]);
 results = add(results, 'U2 distortion, shift, unequal scales: recovered; edge-on plane: none', ...
     err2 < 0.05 && all(isnan(d_edge)), sprintf('max angle %.2g deg, edge-on %s', err2, mat2str(d_edge, 3)));
@@ -242,10 +243,9 @@ e = vecnorm(mesh.pts(cells(:, 1), :) - mesh.pts(cells(:, 2), :), 2, 2);
 for k = 1:4
     f = find(has & vw(:, k) > 0.999);
     if isempty(f), continue; end
-    [p_k, q_k] = rabbit_rhythm_reproject.colmap_to_rhythm(rabbit_rhythm_reproject.find_camera(cam, vcam{k}), ...
-        vcam{k}.qvec, vcam{k}.tvec, 1);
-    [Jx, Jy] = rabbit_rhythm_reproject.projection_jacobian(cen(f, :), p_k, q_k, shifts(k, :), [1 1], ...
-        1e-3 * median(e));
+    c_k = rabbit_multiview_projection.camera_from_colmap(rabbit_rhythm_reproject.find_camera(cam, vcam{k}), ...
+        vcam{k}.qvec, vcam{k}.tvec, 1, shifts(k, :), [1 1]);
+    [Jx, Jy] = rabbit_multiview_projection.jacobian(c_k, cen(f, :), 1e-3 * median(e));
     % the view's vector is an image gradient; on the face it
     % pulls back to the in-plane part of vx * Jx + vy * Jy, which the
     % lifted direction must follow

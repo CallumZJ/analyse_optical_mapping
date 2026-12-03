@@ -95,8 +95,7 @@ classdef rabbit_calibration_dialog < handle
                 'Tooltip', {'Type in where the selected recording''s frame sits in the reconstruction frame.'});
             obj.PreprocessBox = uicheckbox(b1, 'Text', 'Sauvola for Ccube', 'Value', true, ...
                 'Tooltip', {['Binarise Ccube recordings before the cube is found: Sauvola (window 7 px, ' ...
-                'k 0; Sauvola and Pietikainen 2000). On by default: on the rabbit ccube1 recordings it ' ...
-                'was the only setting tried with which all three calibrated. Other targets are not changed.']});
+                'k 0; Sauvola and Pietikainen 2000). On by default. Other targets are not changed.']});
             uilabel(b1, 'Text', 'Focal length (px)', 'HorizontalAlignment', 'right');
             obj.FocalField = uieditfield(b1, 'numeric', 'Value', focal_px, 'Editable', 'off', ...
                 'Tooltip', {'The sparse model recipe''s focal length. Both rigs must use the same one.'});
@@ -177,8 +176,8 @@ classdef rabbit_calibration_dialog < handle
             [~, nm, ex] = fileparts(path);
             prompts = rabbit_fov_position.shift_prompts([nm ex], 'reconstruction');
             if ~same_size
-                prompts{1} = [sprintf(['%s%s is a different size from the reconstruction recording, and the two look ' ...
-                    'too different for the app to line them up itself. '], nm, ex) prompts{1}];
+                prompts{1} = [sprintf(['%s%s is a different size from the reconstruction recording and was not ' ...
+                    'lined up automatically. '], nm, ex) prompts{1}];
             end
             prefill = {'', ''};
             if ~isempty(off), prefill = {num2str(off(1)), num2str(off(2))}; end
@@ -366,6 +365,13 @@ classdef rabbit_calibration_dialog < handle
                 saved = {};
                 if ~isempty(cal_dir), saved = rabbit_calibration.saved_lines(cal_dir); end
                 obj.ResultsArea.Value = [{err}; saved(:)];
+                % No working pyCamSet Python: offer the set-up
+                log_file = '';
+                if ~isempty(cal_dir), log_file = fullfile(cal_dir, 'calibration.log'); end
+                why = om_python_setup.pycamset_problem(obj.PythonField.Value, obj.CheckoutField.Value, log_file);
+                if ~isempty(why)
+                    om_python_setup.offer(obj.Figure, why, tab, obj);
+                end
             end
             obj.OnDone();
         end

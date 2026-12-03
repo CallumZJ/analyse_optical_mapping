@@ -1,0 +1,51 @@
+# Python for the Reconstruction tab's rig calibration (pyCamSet) and the
+# pyCamSet GUI: rabbit_pycamset_calibrate.py, rabbit_pycamset_import.py and
+# rabbit_pycamset_gui.py, and the Python tests in tests/.
+#
+# Made by setup/setup_python.ps1 (Windows) or setup/setup_python.sh (macOS,
+# Linux); see the README's "Python tools" section. The scripts install two
+# more packages after this file, from source, because neither is on PyPI:
+#   - pyCamSet itself: cloned next to the environment and installed with
+#     pip install -e, so that the app's "pyCamSet checkout" can point at it;
+#   - PuzzleBoard (the detector of the PuzzleBoardCube target), at a pinned
+#     commit, with pip install --no-deps.
+#
+# The pip list is pyCamSet's own [project] dependencies (its pyproject.toml),
+# with its lower bounds; pytest is for the Python tests. They come from pip,
+# not conda, because pyCamSet names them by their PyPI names (one OpenCV
+# wheel, opencv-contrib-python, and PySide6): a conda copy of the same package
+# would sit beside the pip one. cairo is the native library cairosvg loads.
+# APDe-MVS's Python is a separate environment and is not made here.
+# environment.lock.yml has the exact versions of a working environment.
+# nodefaults: conda-forge only, whatever channels conda is set up with.
+name: om-analysis
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - cairo
+  - pip:
+      - numpy
+      - scipy
+      - matplotlib
+      - opencv-contrib-python>=4.8
+      - tqdm
+      - numba
+      - threadpoolctl
+      - natsort
+      - coloredlogs
+      - blosc
+      - uniplot
+      - scikit-learn
+      - scikit-image
+      - dill
+      - cairosvg
+      - svgwrite
+      - pillow
+      - docstring_parser
+      - pyvista
+      - PySide6>=6.8
+      - pyvistaqt
+      - pytest

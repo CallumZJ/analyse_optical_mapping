@@ -15,6 +15,15 @@ function probe_reprojection_reference
 %      RHYTHM's 1-based pixel centres (half-pixel fix). Counts are
 %      unchanged; probe_rhythm_pure P6 and P12 check the values against
 %      an expectation worked out without the adapter.
+% 02.12.2026: the projection is WEIFR only; the reimplementation the
+% repository oracle's baseline arrays were recorded with is removed.
+% E6R5-E6R8 compare with a WEIFR oracle instead: the folder in
+% OM_REPROJECTION_ORACLE_WEIFR, written by make_weifr_reprojection_oracle
+% (tests/helpers) on the fixture, whose provenance must say WEIFR. Without
+% it (or with an oracle recorded with another method) they are reported
+% NOT RUN with the reason, and not counted as passed. E6R1-E6R4 and E6R9
+% use the repository oracle as before. With OM_REPROJECTION_REFERENCE_MODE
+% 'baseline' the probe writes the WEIFR oracle instead of comparing.
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
 oracle_path = fullfile(repo_dir, 'tests', 'fixtures', 'reprojection_reference', 'oracle.json');
@@ -92,32 +101,12 @@ record('E6R4 generated oracle inputs are pinned without repository fixture bytes
 views = cellstr(o.oracle.view_cameras);
 out_dir = tempname;
 cleanup = onCleanup(@() cleanup_output(out_dir)); %#ok<NASGU>
-% The pinned oracle arrays were recorded with the native-resolution
-% reimplementation, so that method is selected explicitly; the default
-% (RHYTHM dataProjection02 on 100x100 views) is covered by
-% probe_rhythm_pure.
+% WEIFR, the only projection (see the note of 02.12.2026 above)
 r = rabbit_rhythm_reproject.run(map, local_roi, ...
     'ColmapDir', fullfile(external_run, 'inputs', 'sparse'), ...
     'MeshFile', local_mesh, 'ViewCameras', views, 'UnitScale', 1000, ...
-    'Shifts', zeros(4, 2), 'Method', 'reimplementation', 'OutDir', out_dir, ...
+    'Shifts', zeros(4, 2), 'OutDir', out_dir, ...
     'ExportCdf', true, 'ExportPly', true);
-
-stats = o.baseline.stats;
-run_ok = r.stats.nFaces == stats.face_count && ...
-    r.stats.nAssigned == stats.assigned_count && nnz(r.mask) > 0 && ...
-    nnz(r.dataProj == 0) == stats.legacy_unassigned_scalar_count;
-record('E6R5 live product produces non-degenerate assigned geometry', run_ok, ...
-    sprintf('faces=%d assigned=%d legacy_zero=%d', r.stats.nFaces, ...
-    nnz(r.mask), nnz(r.dataProj == 0)));
-
-array_ok = strcmp(hash_array(r.mesh.pts, 'float64'), o.baseline.vertex_array.sha256) && ...
-    strcmp(hash_array(r.mesh.faces, 'uint64_one_based'), o.baseline.face_array.sha256) && ...
-    strcmp(hash_array(r.dataProj, 'float64'), o.baseline.data_proj_double.sha256) && ...
-    strcmp(hash_array(r.dataProj, 'float32'), o.baseline.data_proj_float32.sha256) && ...
-    strcmp(hash_array(r.viewi, 'uint64'), o.baseline.viewi.sha256) && ...
-    strcmp(hash_array(uint8(r.mask), 'uint8'), o.baseline.assignment_mask.sha256);
-record('E6R6 exact ordered topology/scalar/mask arrays match', array_ok, ...
-    'little-endian canonical array hashes');
 
 % Do not pass the legacy zero sentinel to the phase-1 wire. The assignment
 % mask is an independent product output; only unassigned faces become NaN.
@@ -127,37 +116,58 @@ tab = rabbit_reconstruction_tab();
 [po_ok, po_err, projected] = tab.validate_projected_output( ...
     projected_values, generated.mesh_sha256, o.oracle.projection_contract_digest);
 if po_ok
-    [assigned, counts] = tab.classify_projected_output(projected);
+    [~, counts] = tab.classify_projected_output(projected);
 else
-    assigned = false(0, 1);
     counts = struct('assigned', 0, 'unassigned', 0);
 end
-projected_ok = po_ok && isempty(po_err) && strcmp(projected.status, ...
-    o.baseline.projected_output.status) && ...
-    strcmp(projected.face_order, o.baseline.projected_output.face_order) && ...
-    strcmp(projected.face_indexing, o.baseline.projected_output.face_indexing) && ...
-    strcmp(projected.validity, o.baseline.projected_output.validity) && ...
-    strcmp(projected.output_sha256, o.baseline.projected_output.output_sha256) && ...
-    strcmp(projected.target_mesh_digest, o.baseline.projected_output.target_mesh_digest) && ...
-    strcmp(projected.projection_contract_digest, ...
-    o.baseline.projected_output.projection_contract_digest) && ...
-    counts.assigned == o.baseline.projected_output.assigned_count && ...
-    counts.unassigned == o.baseline.projected_output.unassigned_count && ...
-    counts.assigned == nnz(r.mask) && counts.unassigned > 0 && ...
-    nnz(r.dataProj == 0) == counts.unassigned;
-record('E6R7 phase-1 projected_output preserves assignment/zero distinction', ...
-    projected_ok, sprintf('finite=%d canonical-NaN=%d legacy-zero=%d', ...
-    counts.assigned, counts.unassigned, nnz(r.dataProj == 0)));
-
 cdf_actual = read_bytes(r.cdf_path);
 nl = find(cdf_actual == uint8(10));
-cdf_ok = numel(nl) >= 8 && strcmp(sha256_bytes(cdf_actual(nl(8) + 1:end)), ...
-    o.baseline.cdf_payload_sha256);
 [ply_ok, ply_hash, ply_bytes] = file_digest(r.ply_path);
-output_ok = cdf_ok && ply_ok && ply_bytes == o.baseline.output_ply_bytes && ...
-    strcmp(ply_hash, o.baseline.output_ply_sha256);
-record('E6R8 exact projected output payload and PLY match', output_ok, ...
-    sprintf('cdf=%s ply=%s', o.baseline.cdf_payload_sha256, ply_hash));
+% This run's record: the fields the WEIFR oracle stores and E6R5-E6R8 compare
+cur = struct('face_count', r.stats.nFaces, 'assigned_count', r.stats.nAssigned, ...
+    'mask_count', nnz(r.mask), 'legacy_zero_count', nnz(r.dataProj == 0), ...
+    'vertex_array_sha256', hash_array(r.mesh.pts, 'float64'), ...
+    'face_array_sha256', hash_array(r.mesh.faces, 'uint64_one_based'), ...
+    'data_proj_double_sha256', hash_array(r.dataProj, 'float64'), ...
+    'data_proj_float32_sha256', hash_array(r.dataProj, 'float32'), ...
+    'viewi_sha256', hash_array(r.viewi, 'uint64'), ...
+    'assignment_mask_sha256', hash_array(uint8(r.mask), 'uint8'), ...
+    'po_ok', po_ok, 'po_err_empty', isempty(po_err), 'projected_output', [], ...
+    'projected_assigned_count', counts.assigned, 'projected_unassigned_count', counts.unassigned, ...
+    'cdf_header_ok', numel(nl) >= 8, 'cdf_payload_sha256', '', ...
+    'ply_ok', ply_ok, 'output_ply_sha256', ply_hash, 'output_ply_bytes', ply_bytes);
+if po_ok
+    cur.projected_output = struct('status', projected.status, 'face_order', projected.face_order, ...
+        'face_indexing', projected.face_indexing, 'validity', projected.validity, ...
+        'output_sha256', projected.output_sha256, 'target_mesh_digest', projected.target_mesh_digest, ...
+        'projection_contract_digest', projected.projection_contract_digest);
+end
+if numel(nl) >= 8, cur.cdf_payload_sha256 = sha256_bytes(cdf_actual(nl(8) + 1:end)); end
+e6_names = {'E6R5 live product produces non-degenerate assigned geometry', ...
+    'E6R6 exact ordered topology/scalar/mask arrays match', ...
+    'E6R7 phase-1 projected_output preserves assignment/zero distinction', ...
+    'E6R8 exact projected output payload and PLY match'};
+not_run = 0;
+if strcmp(getenv('OM_REPROJECTION_REFERENCE_MODE'), 'baseline')
+    % Write the WEIFR oracle (make_weifr_reprojection_oracle) instead of comparing
+    oracle_dir = getenv('OM_REPROJECTION_ORACLE_WEIFR');
+    write_weifr_oracle(oracle_dir, cur, r, o, repo_dir);
+    fprintf('PROBE_REPROJECTION_REFERENCE BASELINE written to %s\n', oracle_dir);
+    not_run = 4;
+else
+    [base, why] = weifr_reference_baseline(getenv('OM_REPROJECTION_ORACLE_WEIFR'));
+    if isempty(base)
+        for k = 1:4
+            fprintf('NOT RUN %s: %s\n', e6_names{k}, why);
+        end
+        not_run = 4;
+    else
+        [e6_ok, e6_detail] = weifr_reference_compare(cur, base);
+        for k = 1:4
+            record(e6_names{k}, e6_ok(k), e6_detail{k});
+        end
+    end
+end
 
 % Re-check every external byte after the oracle run, including manifest.json
 % and all three PLYs. Any write or mutation fails the battery.
@@ -194,11 +204,15 @@ records = struct('schema', 'reprojection-reference-records-v1', ...
 write_json(records_path, records);
 fprintf('E6_RECORDS path=%s\n', records_path);
 
-fprintf('PROBE_REPROJECTION_REFERENCE RESULT: %d passed, %d failed\n', pass, fail);
+fprintf('PROBE_REPROJECTION_REFERENCE RESULT: %d passed, %d failed, %d not run\n', pass, fail, not_run);
 if fail ~= 0
     error('PROBE_FAIL probe_reprojection_reference');
 end
-fprintf('PROBE_OK probe_reprojection_reference %d/0\n', pass);
+if not_run > 0
+    fprintf('PROBE_OK probe_reprojection_reference %d/0, %d not run (E6R5-E6R8)\n', pass, not_run);
+else
+    fprintf('PROBE_OK probe_reprojection_reference %d/0\n', pass);
+end
 
     function record(name, condition, detail)
         if condition
@@ -210,6 +224,32 @@ fprintf('PROBE_OK probe_reprojection_reference %d/0\n', pass);
         end
         fprintf('%s %s %s\n', name, result, detail);
     end
+end
+
+function write_weifr_oracle(folder, cur, r, o, repo_dir)
+% weifr_oracle.json in an empty folder: this run's record as the baseline,
+% with the provenance (WEIFR, the commit, the fixture run, the settings)
+folder = char(folder);
+assert(~isempty(folder), 'Set OM_REPROJECTION_ORACLE_WEIFR to an empty folder for the oracle.');
+if isfolder(folder) && numel(dir(folder)) > 2
+    error('probe_reprojection_reference:OracleExists', '%s already holds files; choose an empty or new folder.', folder);
+end
+if ~isfolder(folder), mkdir(folder); end
+[st, head] = system(sprintf('git -C "%s" rev-parse HEAD', repo_dir));
+if st ~= 0, head = 'unknown'; end
+[st, dirty] = system(sprintf('git -C "%s" status --porcelain', repo_dir));
+if st ~= 0, dirty = ''; end
+prm = struct();
+if isfield(r, 'weifr') && isfield(r.weifr, 'parameters'), prm = r.weifr.parameters; end
+prov = struct('projection', r.method, 'commit', strtrim(head), ...
+    'working_tree_changes', ~isempty(strtrim(dirty)), ...
+    'made', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm')), ...
+    'fixture_run', char(o.external.run_relative), 'repository_oracle_source_commit', char(o.source_commit), ...
+    'weifr_parameters', prm);
+out = struct('schema', 'reprojection-reference-weifr-oracle-v1', 'provenance', prov, 'baseline', cur);
+fid = fopen(fullfile(folder, 'weifr_oracle.json'), 'w', 'n', 'UTF-8');
+fwrite(fid, jsonencode(out, 'PrettyPrint', true), 'char');
+fclose(fid);
 end
 
 function [mesh_path, roi_path, map, generated] = make_generated_inputs(external_run, oracle)

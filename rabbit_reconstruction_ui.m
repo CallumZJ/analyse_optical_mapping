@@ -18,6 +18,8 @@ classdef rabbit_reconstruction_ui < handle
     %   waited for (spawn_and_wait calls drawnow; the progress dialog's
     %   timer checks its Cancel button); a MATLAB stage (run_matlab_stage)
     %   is not interrupted and finishes first.
+    %   Projection: WEIFR, lineage RHYTHM (Gloschat et al. 2018, Sci Rep
+    %   8:2921, PMID 29440763) and Laughner et al. 2012.
     %
     % Section map (search for the quoted line; line numbers move)
     %   Constructor and layout  "function obj = rabbit_reconstruction_ui("
@@ -70,7 +72,8 @@ classdef rabbit_reconstruction_ui < handle
     %   Reads once, in the constructor, to put the tab and the menus in
     %   their places among the app's own: LoadfilepartiallyMenu, HelpMenu, HistoryTab.
     %   The constructor also adds File > Current app screenshot
-    %   (app_screenshot.attach_menu, after the Workspace menu).
+    %   (app_screenshot.attach_menu, after the Workspace menu) and, after it,
+    %   File > Set up Python tools (om_python_setup.attach_menu).
     %   app_screenshot (File > Current app screenshot) raises and lowers
     %   ReconstructionHelpProgrammaticSelectionDepth while it chooses each
     %   tab, and puts back ReconstructionHelpFreshShownThisSelection
@@ -83,8 +86,7 @@ classdef rabbit_reconstruction_ui < handle
     %   controls as app.recon.<name>:
     %     rabbit_rhythm_reproject.app_display_limits,
     %     rabbit_rhythm_reproject.om_image_from_app,
-    %     rabbit_rhythm_reproject.run_from_app,
-    %     rabbit_segmentation_masks.write_for_run.
+    %     rabbit_rhythm_reproject.run_from_app.
     %   rabbit_calibration_scale calls ReconstructionCalibrateButtonPushed
     %   (with a function to call after the calibration) and reads
     %   reconstruction_has_dataset, reconstruction_calibration_root,
@@ -248,6 +250,9 @@ classdef rabbit_reconstruction_ui < handle
         % ('' = not checked, 'OK' or the first failure)
         reconstruction_tools_checked_paths = ''
         reconstruction_tools_check_result = ''
+        % Check tools has offered the Python set-up in this session
+        % (om_python_setup.offer): it asks once
+        reconstruction_pycamset_offered = false
         % Step 3 tool paths: typed = paths the user typed or
         % browsed to in this app session, per tool; shown = what the app
         % last put in each field, so a typed change can be told apart;
@@ -393,7 +398,7 @@ classdef rabbit_reconstruction_ui < handle
             % Create ReconstructionTab (guided workflow)
             % Method citations: COLMAP (Schoenberger & Frahm 2016, CVPR;
             % Schoenberger et al. 2016, ECCV); APDe-MVS (Zeng et al. 2025, Pattern
-            % Recognition); RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763).
+            % Recognition); WEIFR (see the file header).
             obj.ReconstructionTab = uitab(tab_group);
             obj.ReconstructionTab.Title = 'Reconstruction/Reprojection';
 
@@ -825,8 +830,7 @@ classdef rabbit_reconstruction_ui < handle
             % Mesh options, Run / Resume / Cancel / Refresh, the run list,
             % Reproject and Visualise. Method citations: COLMAP
             % (Schonberger & Frahm 2016; Schonberger et al. 2016), APDe-MVS
-            % (Zeng et al. 2025), RHYTHM (Gloschat et al. 2018, Sci Rep
-            % 8:2921; lineage Laughner et al. 2012).
+            % (Zeng et al. 2025), WEIFR (see the file header).
             obj.StepPanel4 = uipanel(obj.GridLayoutR1);
             obj.StepPanel4.Title = '';
             obj.StepPanel4.BorderType = 'none';
@@ -920,9 +924,9 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionDenseDropDown.ValueChangedFcn = @(src, ev) reconstruction_dense_changed(obj);
             obj.reconstruction_dense_sync();
 
-            % RHYTHM's EDGE rule (dataProjection02 minedgeEDGE): a face no
-            % camera sees directly takes the views whose edge weight is at
-            % least this. 0.55 is RHYTHM's; a lower value fills more of the
+            % The projection's EDGE rule (RHYTHM's minedgeEDGE): a
+            % face no camera sees directly takes the views whose edge weight is at
+            % least this. 0.55 is the default; a lower value fills more of the
             % rim (e.g. the apex) and is recorded as a deviation. A changed
             % value is marked next to the field.
             obj.ReconstructionEdgeWeightLabel = uilabel(next_grid);
@@ -1033,7 +1037,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionReprojectFilesButton = uibutton(act, 'push');
             obj.ReconstructionReprojectFilesButton.Text = 'Reproject from files...';
             obj.ReconstructionReprojectFilesButton.Tooltip = {['Project the activation map, and the OM video if wanted, onto ' ...
-                'a COLMAP model and mesh that you choose, outside a run (RHYTHM, Gloschat et al. 2018).']};
+                'a COLMAP model and mesh that you choose, outside a run (WEIFR).']};
             obj.ReconstructionReprojectFilesButton.ButtonPushedFcn = @(src, event) obj.ReconstructionReprojectFilesButtonPushed(event);
             obj.ReconstructionReprojectFilesButton.Layout.Row = 2;
             obj.ReconstructionReprojectFilesButton.Layout.Column = 1;
@@ -1614,6 +1618,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.place_child(obj.ReconstructionTab, host.HistoryTab, 'before');
             % File > Current app screenshot (app_screenshot), after Workspace
             app_screenshot.attach_menu(host, file_menu);
+            om_python_setup.attach_menu(host, file_menu);   % File > Set up Python tools..., after it
 
             % Close the separate modeless Help figure when the app is deleted
             % (the first thing the app's delete did). This does not
@@ -1798,14 +1803,10 @@ classdef rabbit_reconstruction_ui < handle
                     uialert(obj.host.opticalmappingUIFigure, r_err, 'Sparse model recipe');
                     return;
                 end
-                % Ticked in the segmentation window: the masks come from
-                % that segmentation, not the recipe's own (recorded in the
-                % run's recipe as masks.source 'folder')
-                seg_masks = obj.reconstruction_segmentation_choice();
-                if ~isempty(seg_masks)
-                    recipe.masks.use = true;
-                    recipe.masks.source = 'folder';
-                end
+                % Ticked in the segmentation window: the run uses its own
+                % tissue masks; the segmentation is recorded with the run
+                [recipe, seg_record] = rabbit_reconstruction_ui.segmentation_for_run(recipe, ...
+                    obj.reconstruction_segmentation_choice(), obj.host.processed_data);
                 [fit_ok, fit_err] = rabbit_sfm_build.resolve(recipe, struct( ...
                     'images_dir', obj.ReconstructionImagesField.Value, ...
                     'roi_json', obj.ReconstructionRoiField.Value));
@@ -1852,18 +1853,6 @@ classdef rabbit_reconstruction_ui < handle
             if ~go
                 return;
             end
-            % The masks from the segmentation, written now (no pickers)
-            mask_dir = '';
-            if strcmp(source, 'built') && ~isempty(seg_masks)
-                [m_ok, mask_dir, m_msg] = rabbit_segmentation_masks.write_for_run(obj.host, ...
-                    obj.ReconstructionRoiField.Value, obj.ReconstructionImagesField.Value, seg_masks);
-                if ~m_ok
-                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The masks from the assisted area segmentation ' ...
-                        'could not be made: %s Untick its checkbox to use the run''s own masks.'], m_msg), ...
-                        'Reconstruction run');
-                    return;
-                end
-            end
             % Create the run (immutable run ID + input snapshot).
             run_id = obj.reconstruction_tab.new_run_id();
             inputs = struct('sparse_model_dir', obj.ReconstructionSparseField.Value, ...
@@ -1875,15 +1864,11 @@ classdef rabbit_reconstruction_ui < handle
                 inputs.sparse_source = 'built';
                 inputs.sfm_recipe = recipe;
                 inputs.cloud_source = obj.ReconstructionCloudSourceDropDown.Value;
-                if ~isempty(mask_dir)
-                    inputs.mask_dir = mask_dir;
-                    obj.host.history_field.Value{end+1,1} = sprintf(['Run %s: masks from the assisted area ' ...
-                        'segmentation (threshold %.2f, smoothen %g), %s'], run_id, seg_masks.threshold, ...
-                        seg_masks.sigma_gauss, mask_dir);
-                else
-                    obj.host.history_field.Value{end+1,1} = sprintf('Run %s: the run''s own masks (recipe: %s)', ...
-                        run_id, obj.reconstruction_mask_words(recipe));
+                if ~isempty(seg_record)
+                    inputs.segmentation = seg_record;
                 end
+                obj.host.history_field.Value{end+1,1} = sprintf('Run %s: the run''s own masks (recipe: %s)', ...
+                    run_id, obj.reconstruction_mask_words(recipe));
                 [cal_dir, cal_go, cal_note, cal_differs] = obj.reconstruction_calibration_for_run();
                 if ~cal_go, return; end
                 if ~isempty(cal_dir)
@@ -2003,6 +1988,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.unconfirmed_run_id = '';
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Reconstruction run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_render_status(run_id);
             obj.reconstruction_update_run_list();
             obj.reconstruction_update_journey();
@@ -2152,6 +2138,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.unconfirmed_run_id = '';
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Reconstruction run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_render_status(run_id);
             obj.reconstruction_update_run_list();
             obj.reconstruction_update_journey();
@@ -2428,11 +2415,7 @@ classdef rabbit_reconstruction_ui < handle
                 uialert(obj.host.opticalmappingUIFigure, gate_err, 'Redo projection');
                 return;
             end
-            % Run the reprojection step on the selected run: the RHYTHM
-            % adapter projects the current activation map onto the run's
-            % mesh with the undistorted cameras and the saved ROI JSON,
-            % then reads the .cdf back. Method: RHYTHM (Gloschat et al.
-            % 2018, Sci Rep 8:2921); lineage Laughner et al. 2012.
+            % Run the reprojection step on the selected run
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction');
                 return;
@@ -2634,6 +2617,7 @@ classdef rabbit_reconstruction_ui < handle
             end
             obj.reconstruction_tab.record_run(run_id, 'COMPLETED');
             obj.host.history_field.Value{length(obj.host.history_field.Value)+1,1} = ['Redo projection of run ', run_id, ' completed.'];
+            obj.reconstruction_history_outliers(run_id);
             obj.reconstruction_update_journey();
             obj.reconstruction_update_enablement();
             % Derive the run folder from the public dataset
@@ -2644,7 +2628,7 @@ classdef rabbit_reconstruction_ui < handle
             % checks); the output paths are in Open run folder's tooltip
             obj.reconstruction_render_status(run_id);
             obj.ReconstructionResultsText.Value = [obj.ReconstructionResultsText.Value(:).', ...
-                {'', sprintf('Projection done again (RHYTHM, Gloschat et al. 2018) into %s.', ...
+                {'', sprintf('Projection done again (WEIFR) into %s.', ...
                 rabbit_reconstruction_tab.display_path(fullfile(run_dir, 'outputs', 'reprojection'), 60))}];
             % The folder cut from the left on screen, in full in the tooltip,
             % below the box's own tooltip (which it must not replace)
@@ -2674,8 +2658,7 @@ classdef rabbit_reconstruction_ui < handle
             % cancelled selection fail with a clear alert and never
             % mutate the source PLYs. Method citations:
             % COLMAP (Schoenberger & Frahm 2016, CVPR; Schoenberger et
-            % al. 2016, ECCV); RHYTHM (Gloschat et al. 2018, Sci Rep
-            % 8:2921, PMID 29440763).
+            % al. 2016, ECCV); WEIFR (see the file header).
             if isempty(obj.reconstruction_tab)
                 uialert(obj.host.opticalmappingUIFigure, 'Load a dataset first (File > Load file).', 'Reconstruction visualisation');
                 return;
@@ -4959,6 +4942,13 @@ classdef rabbit_reconstruction_ui < handle
             end
         end
 
+        function outcome = reconstruction_python_setup(obj)
+            % File > Set up Python tools...: the set-up fills the pyCamSet
+            % paths of the bound dataset and of an open calibration window
+            outcome = om_python_setup.start(obj.host.opticalmappingUIFigure, obj.reconstruction_tab, ...
+                obj.reconstruction_calibration_window);
+        end
+
         function reconstruction_check_tools(obj)
             if isempty(obj.reconstruction_tab)
                 obj.StepHeader3.Text = obj.steps_step_text(3, false, 'load a recording first');
@@ -5005,6 +4995,18 @@ classdef rabbit_reconstruction_ui < handle
             end
             % The header (and the failure in its tooltip) from the gate
             obj.reconstruction_update_journey();
+            % A run does not need pyCamSet, so this is no failure; once per
+            % session, the set-up is offered when Calibrate... could not run
+            if ~obj.reconstruction_pycamset_offered
+                why = om_python_setup.pycamset_problem(obj.reconstruction_tab.pycamset_python, ...
+                    obj.reconstruction_tab.pycamset_checkout);
+                if ~isempty(why)
+                    obj.reconstruction_pycamset_offered = true;
+                    om_python_setup.offer(obj.host.opticalmappingUIFigure, ['Check tools: ' why ...
+                        ' The rig calibration (Calibrate..., for mm) needs a working pyCamSet Python; a run does not.'], ...
+                        obj.reconstruction_tab, obj.reconstruction_calibration_window);
+                end
+            end
         end
 
         function key = reconstruction_tool_paths_key(obj)
@@ -6351,20 +6353,20 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_edge_weight_changed(obj)
-            % The edge weight field: RHYTHM's value is the default; another
+            % The edge weight field: 0.55 is the default; another
             % value is marked "changed" (label, pale amber field, tooltip),
             % as the run records it as a deviation
             rhythm = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             v = obj.ReconstructionEdgeWeightField.Value;
-            base = sprintf('Edge weight (RHYTHM %.2f)', rhythm);
-            tip = {['Projection (RHYTHM): faces that no camera sees directly, e.g. on the rim, take the views ' ...
+            base = sprintf('Edge weight (default %.2f)', rhythm);
+            tip = {['Projection: faces that no camera sees directly, e.g. on the rim, take the views ' ...
                 'whose edge weight is at least this.']; ...
-                sprintf(['RHYTHM %.2f (default). Lower fills more of the rim with edge-on data; the faces it ' ...
+                sprintf(['%.2f is the default. Lower fills more of the rim with edge-on data; the faces it ' ...
                 'adds are low-confidence (Results gives their number). Read by Run, Resume and Redo projection.'], rhythm)};
             if abs(v - rhythm) > 1e-9
                 obj.ReconstructionEdgeWeightLabel.Text = [base ' ' char(8212) ' changed'];
                 obj.ReconstructionEdgeWeightField.BackgroundColor = [1.00 0.93 0.75];
-                obj.ReconstructionEdgeWeightField.Tooltip = [{sprintf(['Changed from RHYTHM''s %.2f ' char(8212) ...
+                obj.ReconstructionEdgeWeightField.Tooltip = [{sprintf(['Changed from the default %.2f ' char(8212) ...
                     ' recorded as a deviation.'], rhythm)}; tip];
             else
                 obj.ReconstructionEdgeWeightLabel.Text = base;
@@ -6777,7 +6779,14 @@ classdef rabbit_reconstruction_ui < handle
             if nargin >= 2
                 stem = dataset_stem;
             end
+            previous_dataset = char(obj.ReconstructionDatasetField.Value);
             obj.ReconstructionDatasetField.Value = fullfile(obj.host.file_info.path, [stem '.matom']);
+            if ~strcmp(previous_dataset, char(obj.ReconstructionDatasetField.Value))
+                % Another dataset: clear Step 2's paths; restore_step2_inputs
+                % below fills them from this one's tab state
+                obj.ReconstructionImagesField.Value = '';
+                obj.ReconstructionRoiField.Value = '';
+            end
             obj.reconstruction_restore_mode = false;
             obj.reconstruction_edit_reset_state();
             obj.reconstruction_tab = rabbit_reconstruction_tab();
@@ -7532,6 +7541,14 @@ classdef rabbit_reconstruction_ui < handle
                 lines{end + 1} = ['  Note: ' extra{k}]; %#ok<AGROW>
             end
         end
+        function reconstruction_history_outliers(obj, run_id)
+            % One History line per view whose late pixels WEIFR left out of the projection
+            lines = obj.reconstruction_tab.weifr_outlier_history(run_id);
+            for k = 1:numel(lines)
+                obj.host.history_field.Value{end + 1, 1} = sprintf('Run %s: %s.', run_id, lines{k});
+            end
+        end
+
         function reconstruction_offer_attempt_cleanup(obj, run_id)
             % A retry of a sparse step or the undistortion keeps the
             % earlier attempt beside it (<stage>.attempt_<time>), on the
@@ -8146,6 +8163,11 @@ classdef rabbit_reconstruction_ui < handle
             % Step 2 from the cut just made: its reconstruction images
             % folder and the regions file written next to it. Kept in the
             % dataset's tab state; Browse still overrides
+            % Bind the tab to the loaded recording first, or the paths
+            % would not be saved; if binding fails it has said why
+            if ~obj.reconstruction_ensure_bound()
+                return;
+            end
             filled = false;
             if isfield(obj.host.data, 'cut_folders_made') && isfield(obj.host.data.cut_folders_made, 'reconstruction') && ...
                     isfolder(obj.host.data.cut_folders_made.reconstruction.path)
@@ -8165,14 +8187,22 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_save_step2_inputs(obj)
-            % Step 2's two paths in the dataset's tab-state.json
+            % Step 2's two paths in the dataset's tab-state.json. If they
+            % cannot be written the user is told: the fields keep them for
+            % this session, but a restart would not find them.
             if isempty(obj.reconstruction_tab), return; end
             try
-                obj.reconstruction_tab.set_step2_inputs(struct( ...
+                [ok, err] = obj.reconstruction_tab.set_step2_inputs(struct( ...
                     'images_dir', strtrim(obj.ReconstructionImagesField.Value), ...
                     'roi_json', strtrim(obj.ReconstructionRoiField.Value)));
-            catch
-                % the tab state could not be written: the fields still hold the paths
+            catch ME
+                ok = false;
+                err = ME.message;
+            end
+            if ~ok
+                uialert(obj.host.opticalmappingUIFigure, sprintf(['Step 2''s Reconstruction images and Regions ' ...
+                    'file could not be saved for this recording: %s They are kept in the fields for now; after a ' ...
+                    'restart choose them again with Browse.'], err), 'Reconstruction state');
             end
         end
 
@@ -8192,9 +8222,12 @@ classdef rabbit_reconstruction_ui < handle
                 if isempty(strtrim(obj.ReconstructionImagesField.Value)) && isempty(strtrim(obj.ReconstructionRoiField.Value))
                     obj.reconstruction_fill_from_cut();
                 end
-            elseif ~(isstruct(s) && isfield(s, 'step2_inputs'))
-                % Filled before a dataset was bound (a cut, or typed): kept
-                % now, so a restart finds them
+            elseif ~(isstruct(s) && isfield(s, 'step2_inputs') && isstruct(s.step2_inputs) && ...
+                    isfield(s.step2_inputs, 'images_dir') && isfield(s.step2_inputs, 'roi_json') && ...
+                    strcmp(char(s.step2_inputs.images_dir), strtrim(obj.ReconstructionImagesField.Value)) && ...
+                    strcmp(char(s.step2_inputs.roi_json), strtrim(obj.ReconstructionRoiField.Value)))
+                % Fields filled while this dataset is bound are newer than
+                % its tab state, so save them for the next restart
                 obj.reconstruction_save_step2_inputs();
             end
         end
@@ -8245,6 +8278,39 @@ classdef rabbit_reconstruction_ui < handle
             end
             if ~isempty(after_done)
                 after_done(w);
+            end
+        end
+
+        function tf = reconstruction_ensure_bound(obj)
+            % Bind the tab to the recording loaded now (its dataset or one
+            % of its numbered dataset folders) if it is not already; a
+            % failure is reported by reconstruction_refresh or here
+            tf = false;
+            try
+                if isempty(obj.host.file_info.path) || isempty(obj.host.file_info.name)
+                    return;   % no recording loaded: nothing to bind
+                end
+                [~, stem] = fileparts(obj.host.file_info.name);
+                here = fullfile(obj.host.file_info.path, stem);   % <stem>.matom or <stem>_NN.matom
+                if ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here)
+                    tf = true;
+                    return;
+                end
+                obj.reconstruction_refresh();
+                tf = ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here);
+                if ~isempty(obj.reconstruction_tab) && ~tf
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab is on %s, not on ' ...
+                        'the recording loaded now (%s). Its Step 2 was not filled from the cut.'], ...
+                        char(obj.ReconstructionDatasetField.Value), [here '.matom']), 'Reconstruction state');
+                end
+            catch ME
+                tf = false;
+                try
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab could not be set ' ...
+                        'up for the recording loaded now: %s'], ME.message), 'Reconstruction state');
+                catch
+                    % a test double without a window
+                end
             end
         end
 
@@ -9010,7 +9076,7 @@ classdef rabbit_reconstruction_ui < handle
                         'For an INTERRUPTED run, which nothing is running, close it instead.'];
                 case 'ReconstructionReprojectButton'
                     tip = ['Redo projection: project the activation map onto the selected run''s mesh with ' ...
-                        'RHYTHM (Gloschat et al. 2018), as its projection step, pending or done before. A COMPLETED ' ...
+                        'WEIFR, as its projection step, pending or done before. A COMPLETED ' ...
                         'run whose steps passed, with or without warnings, is projected again (e.g. to add the OM ' ...
                         'video); the earlier projection is kept in outputs/reprojection_NN.'];
                 case 'ReconstructionVisualiseButton'
@@ -9885,6 +9951,30 @@ classdef rabbit_reconstruction_ui < handle
             else
                 system(sprintf('xdg-open "%s" &', folder));
             end
+        end
+    end
+
+    methods (Static)
+        function [recipe, record] = segmentation_for_run(recipe, seg, pd)
+            %% With the segmentation window's checkbox ticked: the run's own masks, the segmentation recorded
+            % The threshold was set on the optical mapping frames, whose
+            % intensities differ from the reconstruction images', and the
+            % outline is one view of a heart the reconstruction sees from
+            % other angles too, so neither limits the run's masks: the run
+            % makes its own tissue masks (log Otsu) and keeps the threshold,
+            % smoothen and outline in its inputs, marked as not applied.
+            % record: [] when not ticked.
+            record = [];
+            if isempty(seg), return; end
+            recipe.masks.use = true;
+            recipe.masks.source = 'log_otsu';
+            outline = {};
+            if isstruct(pd) && isfield(pd, 'keep_area_poly_vertices') && iscell(pd.keep_area_poly_vertices)
+                outline = pd.keep_area_poly_vertices;
+            end
+            record = struct('threshold', seg.threshold, 'sigma_gauss', seg.sigma_gauss, ...
+                'outline_vertices', {outline}, 'outline_frame', 'the optical mapping views panel (binned as shown)', ...
+                'applied_to_reconstruction_images', false);
         end
     end
 end
