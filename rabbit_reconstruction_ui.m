@@ -374,6 +374,7 @@ classdef rabbit_reconstruction_ui < handle
         StageTotalLabel = [] % the total time, under the last step
         StageRowTimes = {} % each step's time words from the run record ({} with no run)
         StageRowTotal = '' % the total time words ('' until every step has finished)
+        VisualiseBusy = false % true while Visualise opens a viewer (a second click then returns)
     end
 
     methods (Access = public)
@@ -2644,6 +2645,11 @@ classdef rabbit_reconstruction_ui < handle
 
         % Button pushed function: ReconstructionVisualiseButton
         function ReconstructionVisualiseButtonPushed(obj, ~, ~)
+            % A second click while a viewer is opening (queued by the
+            % drawnow below) does nothing
+            if obj.VisualiseBusy
+                return;
+            end
             [gate_ok, gate_err] = obj.reconstruction_action_gate('visualise');
             if ~gate_ok
                 obj.reconstruction_safe_refresh();
@@ -2690,6 +2696,17 @@ classdef rabbit_reconstruction_ui < handle
             obj.VisualiseFusedField.Value = vis.fused_ply;
             obj.VisualiseRebuiltField.Value = vis.rebuilt_ply;
             obj.VisualiseProjectedField.Value = vis.projected_ply;
+            % The run's viewer is already open on the same files: bring it forward
+            sig = obj.reconstruction_viewer_signature(vis);
+            open_fig = obj.reconstruction_find_viewer(run_id, sig);
+            if ~isempty(open_fig)
+                figure(open_fig);
+                obj.VisualiseStatusText.Value = {sprintf('Run %s is already open.', run_id)};
+                return;
+            end
+            obj.VisualiseBusy = true;
+            obj.ReconstructionVisualiseButton.Enable = 'off';
+            busy_cleanup = onCleanup(@() obj.reconstruction_visualise_done());
             obj.VisualiseStatusText.Value = {sprintf('Loading the files of run %s...', run_id)};
             drawnow;
             [ok, err, fig] = obj.reconstruction_tab.visualise_artifacts(vis);
@@ -2698,6 +2715,7 @@ classdef rabbit_reconstruction_ui < handle
                 uialert(obj.host.opticalmappingUIFigure, err, 'Reconstruction visualisation');
                 return;
             end
+            obj.reconstruction_tag_viewer(fig, run_id, sig);
             obj.VisualiseStatusText.Value = {sprintf('Run %s visualised (figure %d). Close the figure to dismiss.', run_id, fig.Number)};
         end
 
@@ -4732,7 +4750,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.ReconstructionCancelButton.Tooltip = {g.cancel_tip};
             obj.ReconstructionReprojectButton.Enable = obj.steps_pick(g.reproject_ok);
             obj.ReconstructionReprojectButton.Tooltip = {g.reproject_tip};
-            obj.ReconstructionVisualiseButton.Enable = obj.steps_pick(g.visualise_ok);
+            obj.ReconstructionVisualiseButton.Enable = obj.steps_pick(g.visualise_ok && ~obj.VisualiseBusy);
             obj.ReconstructionVisualiseButton.Tooltip = {g.visualise_tip};
             % With a finished run selected, Visualise is the one primary
             % (blue) button: Run starts a new run of several hours
@@ -6653,10 +6671,71 @@ classdef rabbit_reconstruction_ui < handle
                 err = ctx_err;
                 return;
             end
+            % The run's viewer is already open on the same files: bring it forward
+            sig = obj.reconstruction_viewer_signature(vis);
+            open_fig = obj.reconstruction_find_viewer(info.run_id, sig);
+            if ~isempty(open_fig)
+                figure(open_fig);
+                ok = true;
+                figure_handles = open_fig;
+                return;
+            end
             [ok, err, fig] = obj.reconstruction_tab.visualise_artifacts(vis);
             if ok && ~isempty(fig)
+                obj.reconstruction_tag_viewer(fig, info.run_id, sig);
                 figure_handles = fig;
             end
+        end
+
+        function reconstruction_visualise_done(obj)
+            % End of a Visualise click: the button follows the gate again
+            if ~isvalid(obj), return; end
+            obj.VisualiseBusy = false;
+            try
+                obj.reconstruction_update_enablement();
+            catch
+                try
+                    obj.ReconstructionVisualiseButton.Enable = 'on';
+                catch
+                end
+            end
+        end
+
+        function sig = reconstruction_viewer_signature(~, vis)
+            % The shown files with their size and time, so a viewer opened
+            % before a file changed (e.g. a new projection) is not reused
+            sig = '';
+            names = {'fused_ply', 'rebuilt_ply', 'projected_ply'};
+            for k = 1:numel(names)
+                p = '';
+                if isfield(vis, names{k}), p = char(vis.(names{k})); end
+                d = [];
+                if ~isempty(p), d = dir(p); end
+                if isscalar(d)
+                    sig = sprintf('%s|%s|%d|%.10f', sig, p, d.bytes, d.datenum);
+                else
+                    sig = sprintf('%s|%s|-', sig, p);
+                end
+            end
+        end
+
+        function fig = reconstruction_find_viewer(~, run_id, sig)
+            % An open viewer of this run showing the same files, else []
+            fig = [];
+            figs = findall(groot, 'Type', 'figure', 'Tag', ['ReconstructionViewer_' run_id]);
+            for k = 1:numel(figs)
+                if isvalid(figs(k)) && strcmp(getappdata(figs(k), 'reconstruction_viewer_signature'), sig)
+                    fig = figs(k);
+                    return;
+                end
+            end
+        end
+
+        function reconstruction_tag_viewer(~, fig, run_id, sig)
+            % Mark a viewer opened from the app so a later Visualise finds it
+            if isempty(fig) || ~isgraphics(fig(1)), return; end
+            fig(1).Tag = ['ReconstructionViewer_' run_id];
+            setappdata(fig(1), 'reconstruction_viewer_signature', sig);
         end
 
         function [anom, list] = anomalous_views(obj, info)
