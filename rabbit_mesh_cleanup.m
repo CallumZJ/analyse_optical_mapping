@@ -53,6 +53,13 @@ classdef rabbit_mesh_cleanup
     %                in (rabbit_sfm_build.silhouette_filter; the rabbit SfM
     %                study used 0.9 with the tissue silhouettes of the
     %                sparse model step); 0 (default) = no filter
+    %   silhouette_filter_min_views  (membrane method, with the filter) 0
+    %                (default): the rule above over all images together;
+    %                k > 0: a view is outside for a point when the point is
+    %                inside its masks in less than silhouette_filter_min_inside
+    %                of that view's images it lands in, and the point is
+    %                dropped only when at least k views are outside
+    %                (view_vote_filter)
     %   silhouette_frames  (membrane method) silhouette cameras of only this
     %                many evenly spaced frames (all views of each), as the
     %                study did (4 frames x 4 views); 0 (default) = all
@@ -470,6 +477,7 @@ classdef rabbit_mesh_cleanup
             % measure the filtered cloud (the rabbit SfM study filtered the
             % fused cloud the same way before its membrane fit)
             sil_q = rabbit_mesh_cleanup.opt_num(opts, 'silhouette_filter_min_inside', 0);
+            sil_views = rabbit_mesh_cleanup.opt_num(opts, 'silhouette_filter_min_views', 0);
             band_px = rabbit_mesh_cleanup.opt_num(opts, 'field_band_px', 0);
             try
                 rabbit_mesh_cleanup.check_band_px(band_px);
@@ -492,14 +500,27 @@ classdef rabbit_mesh_cleanup
                         'images has one in %s.'], numel(imgs0), mask_root);
                     return;
                 end
-                sil_keep = rabbit_sfm_build.silhouette_filter(xyz, fcams, sil_q);
-                r.silhouette_filter = struct('min_inside', sil_q, 'mask_root', mask_root, ...
+                vote_rec = [];
+                if sil_views > 0
+                    [sil_keep, vote_rec] = rabbit_mesh_cleanup.view_vote_filter(xyz, fcams, sil_q, sil_views);
+                    rule_text = sprintf(['dropped when outside the tissue mask in at least %d views; a view is ' ...
+                        'outside when the point is inside its masks in less than %.0f %% of its images'], ...
+                        sil_views, 100 * sil_q);
+                else
+                    sil_keep = rabbit_sfm_build.silhouette_filter(xyz, fcams, sil_q);
+                    rule_text = sprintf('inside the tissue mask in at least %.0f %% of the images they land in', ...
+                        100 * sil_q);
+                end
+                r.silhouette_filter = struct('min_inside', sil_q, 'min_views', sil_views, ...
+                    'mask_root', mask_root, ...
                     'images_with_mask', numel(fcams), 'images', numel(imgs0), ...
                     'n_points_in', nv, 'n_kept', nnz(sil_keep), 'n_removed', nnz(~sil_keep), ...
                     'field_band_px', band_px, ...
-                    'note', sprintf(['silhouette filter: %d of %d points kept (inside the tissue mask in at ' ...
-                    'least %.0f %% of the images they land in; %d images with a mask; %s)'], ...
-                    nnz(sil_keep), nv, 100 * sil_q, numel(fcams), rabbit_mesh_cleanup.band_text(band_px)));
+                    'note', sprintf('silhouette filter: %d of %d points kept (%s; %d images with a mask; %s)', ...
+                    nnz(sil_keep), nv, rule_text, numel(fcams), rabbit_mesh_cleanup.band_text(band_px)));
+                if ~isempty(vote_rec)
+                    r.silhouette_filter.view_vote = vote_rec;
+                end
                 if band_px > 0
                     % Which sides of which views have a still field edge
                     r.silhouette_filter.field_band = band_rec;
@@ -762,6 +783,7 @@ classdef rabbit_mesh_cleanup
             gates_json.parameters = struct('k_nn', k_nn, 'z_thresh', z_thresh, ...
                 'sample_n', sample_n, 'seed', seed, 'mask_root', mask_root, ...
                 'silhouette_filter_min_inside', sil_q, ...
+                'silhouette_filter_min_views', sil_views, ...
                 'silhouette_frames', rabbit_mesh_cleanup.opt_num(opts, 'silhouette_frames', 0), ...
                 'silhouette_cap', double(sil_cap), ...
                 'field_band_px', band_px, 'single_open_edge', single_edge);
@@ -834,6 +856,65 @@ classdef rabbit_mesh_cleanup
                     if any(bands{i}(:)), cams(i).band = bands{i}; end
                 end
             end
+        end
+
+        function [keep, rec] = view_vote_filter(X, cams, min_inside, min_views)
+            %VIEW_VOTE_FILTER Silhouette filter by a vote of the views
+            % Per view (images named _view<V>_frame_; others form one more
+            % view), rabbit_sfm_build.silhouette_filter over that view's
+            % images only: the view is outside for a point when the point
+            % lands in its images and is inside the mask in less than
+            % min_inside of them (the field band abstains as there). A
+            % point is dropped when at least min_views views are outside,
+            % or every view it lands in when it lands in fewer; a point
+            % that lands in no image is dropped.
+            % Why: one view whose masks end short of the heart (e.g. at
+            % the base, where the tissue is dim) dropped every point there
+            % with the rule over all images together.
+            % rec: points tested, kept and removed; per view the points it
+            % voted outside and the removed points it voted outside; the
+            % number of points per count of outside votes.
+            n = size(X, 1);
+            tok = regexp({cams.name}, '_view(\d+)_frame_', 'tokens', 'once');
+            view = nan(1, numel(cams));
+            for i = 1:numel(cams)
+                if ~isempty(tok{i}), view(i) = str2double(tok{i}{1}); end
+            end
+            groups = unique(view(~isnan(view)));
+            if any(isnan(view)), groups(end+1) = NaN; end
+            out = false(n, numel(groups));
+            landed = false(n, numel(groups));
+            for g = 1:numel(groups)
+                if isnan(groups(g)), sel = isnan(view); else, sel = view == groups(g); end
+                [~, n_in, n_hit] = rabbit_sfm_build.silhouette_filter(X, cams(sel), min_inside);
+                landed(:, g) = n_in > 0;
+                out(:, g) = n_in > 0 & n_hit < min_inside * n_in;
+            end
+            n_out = sum(out, 2);
+            n_land = sum(landed, 2);
+            keep = n_land > 0 & n_out < min(min_views, n_land);
+            % Image view k is ROI row k (rabbit_sfm_build.VIEW_NAMES)
+            names = cell(1, numel(groups));
+            for g = 1:numel(groups)
+                if isnan(groups(g))
+                    names{g} = 'other images';
+                elseif groups(g) >= 1 && groups(g) <= 4
+                    vn = rabbit_sfm_build.VIEW_NAMES{groups(g)};
+                    names{g} = sprintf('View%s (images _view%d_)', vn(end), groups(g));
+                else
+                    names{g} = sprintf('images _view%d_', groups(g));
+                end
+            end
+            rec = struct('rule', sprintf(['a point is removed when it is outside the mask in at least %d views ' ...
+                '(or in every view it lands in, when fewer); a view is outside when the point is inside its ' ...
+                'masks in less than %.0f %% of that view''s images it lands in'], min_views, 100 * min_inside), ...
+                'min_views', min_views, 'min_inside', min_inside, ...
+                'n_tested', n, 'n_kept', nnz(keep), 'n_removed', nnz(~keep), ...
+                'n_landing_nowhere', nnz(n_land == 0), ...
+                'views', {names}, ...
+                'outside_per_view', sum(out, 1), ...
+                'removed_outside_per_view', sum(out(~keep, :), 1), ...
+                'points_by_outside_votes', accumarray(n_out + 1, 1, [numel(groups) + 1 1])');
         end
 
         function check_band_px(band_px)
