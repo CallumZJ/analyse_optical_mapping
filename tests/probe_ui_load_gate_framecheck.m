@@ -8,7 +8,7 @@ function probe_ui_load_gate_framecheck
 %      of memory: File and Settings are enabled again, Regions chosen and
 %      Match region 1 size are hidden, and the alert gives the memory that
 %      can still be allocated
-%   U2 Generate map with a ROI: without reconstruction_refresh, the
+%   U2 Generate map with an ROI: without reconstruction_refresh, the
 %      Reconstruction tab's gate has the map and the Run tooltip no longer
 %      asks for an activation map
 %   U3 selecting the Reconstruction tab re-evaluates the Run tooltip

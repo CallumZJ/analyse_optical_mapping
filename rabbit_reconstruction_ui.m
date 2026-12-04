@@ -6953,8 +6953,7 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_host_changed(obj)
-            % The app's activation map or rhythm marker changed: the journey
-            % and the gated controls again (the tab state is not reloaded)
+            % Map or rhythm marker changed: update the journey and gated controls
             obj.reconstruction_update_journey();
             obj.reconstruction_update_enablement();
             obj.reconstruction_show_cv_scale();
@@ -7338,12 +7337,8 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function [frames, fps, video_note, go] = reconstruction_video_choice(obj, title, when)
-            % Run's question about the OM video (as Reproject run asks):
-            % with OM frames of the activation map's size loaded, "Map and
-            % video" / "Map only" (default) / Cancel; without them, no
-            % question and video_note says why (it is recorded with the
-            % reprojection step). go = false on Cancel. when (optional)
-            % ends the note ('when the run started' by default).
+            % Run's question about the OM video: "Map and video" / "Map only"
+            % / Cancel; without fitting OM frames, video_note says why
             if nargin < 3, when = 'when the run started'; end
             frames = [];
             fps = 1;
@@ -7384,18 +7379,13 @@ classdef rabbit_reconstruction_ui < handle
             end
             if ndims(stack) ~= 3 || size(stack, 1) ~= size(obj.host.processed_data.activation_map, 1) || ...
                     size(stack, 2) ~= size(obj.host.processed_data.activation_map, 2)
-                video_note = sprintf('the OM frames (%s) were not the size of the activation map (%s) %s.', ...
-                    mat2str(size(stack)), mat2str(size(obj.host.processed_data.activation_map)), when);
+                video_note = sprintf('the OM frames were not the activation map''s size %s.', when);
                 stack = [];
             end
         end
 
         function [frames, fps, video_note, go] = reconstruction_resume_video_choice(obj, run_id, first_stage)
-            % The OM video of a resumed run's projection step, as chosen at
-            % Run (manifest pipeline.om_video): "Map and video" takes the OM
-            % frames shown now, "Map only" none. Asked again when the run
-            % recorded no choice, or chose the video and the frames shown
-            % now cannot be projected. go = false on Cancel.
+            % OM video of a resumed run: as chosen at Run; asked if unknown or not projectable
             frames = [];
             fps = 1;
             video_note = '';
@@ -7430,7 +7420,7 @@ classdef rabbit_reconstruction_ui < handle
                     end
                     obj.host.focus_main_window();
                     choice = uiconfirm(obj.host.opticalmappingUIFigure, sprintf(['Run %s was started with ' ...
-                        '"Map and video", but the OM video cannot be projected: %s'], run_id, why), ...
+                        '"Map and video", but %s'], run_id, why), ...
                         'Reconstruction resume', 'Options', {'Map only', 'Cancel'}, ...
                         'DefaultOption', 1, 'CancelOption', 2);
                     go = strcmp(choice, 'Map only');
@@ -10110,7 +10100,8 @@ classdef rabbit_reconstruction_ui < handle
                 obj.ReconstructionHelpFreshShownThisSelection = false;
                 return;
             end
-            obj.reconstruction_host_changed();   % the map may have changed on another tab
+            % The map may have changed on another tab
+            obj.reconstruction_host_changed();
             if ~obj.ReconstructionHelpStartupComplete, return; end
             if obj.ReconstructionHelpProgrammaticSelectionDepth > 0, return; end
             if obj.ReconstructionHelpFreshShownThisSelection, return; end

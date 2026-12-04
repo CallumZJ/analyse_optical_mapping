@@ -110,11 +110,11 @@ headless_push('uiconfirm', 'Cancel');
 n0 = n_dialogs();
 [~, ~, ~, go] = app.recon.reconstruction_resume_video_choice('run_video', first);
 d = last_dialog();
-asked = n_dialogs() == n0 + 1 && contains(d.message, '"Map and video"') && contains(d.message, 'not the size');
+asked = n_dialogs() == n0 + 1 && contains(d.message, '"Map and video"') && contains(d.message, 'not the activation map''s size');
 headless_push('uiconfirm', 'Map only');
 [f2, ~, note2, go2] = app.recon.reconstruction_resume_video_choice('run_video', first);
 check('V7 frames not the map''s size: asked; Cancel cancels, Map only gives none', asked && ~go && ...
-    go2 && isempty(f2) && contains(note2, 'not the size'), sprintf('asked %d, go %d, go2 %d, "%s"', ...
+    go2 && isempty(f2) && contains(note2, 'not the activation map''s size'), sprintf('asked %d, go %d, go2 %d, "%s"', ...
     asked, go, go2, note2));
 
 %% V8

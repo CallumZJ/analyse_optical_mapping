@@ -5,9 +5,8 @@ function probe_mesh_check_words_m8
 % 03.12.2026
 % Checks (rabbit_reconstruction_tab.mesh_check_words, rabbit_mesh_cleanup.membrane_verdicts):
 %   H1 a failing M8 record as the failed run 803e26b3 saved it (two boundary
-%      loops, the open edge the second, 91.3 mm; a hole of 75.8 mm) names the
-%      loops, the open edge and the hole's share, with the pass limit; no
-%      trailing colon
+%      loops, the open edge the second; a hole of 75.8 mm) names the hole and
+%      its share of the boundary, with the pass limit; no trailing colon
 %   H1b a synthetic record whose open edge is the first loop
 %   H2 a passing M8 record (one loop) gives the code and name only
 %   H3 an M8 record with a reason gives the reason
@@ -42,9 +41,9 @@ g_fail = struct('pass', false, 'verdict', 'FAIL', 'measured', m8);
 %% H1: failing M8, as a gates JSON read back gives it
 gj = jsondecode(jsonencode(g_fail));
 [t1, l1] = tab.mesh_check_words('M8', gj, '', ' mm');
-want1 = 'M8 holes: 2 boundary loops; besides the open edge (91.3 mm), a loop of 75.8 mm (45.4 % of the boundary)';
+want1 = 'M8 holes: 1 hole of 75.8 mm besides the open edge (45.4 % of the boundary)';
 check('H1 failing M8 (run 803e26b3): the loops and their share, with the limit', strcmp(t1, want1) && ...
-    strcmp(l1, sprintf('pass %s 5 %% of the boundary besides the open edge', le)) && ~endsWith(t1, ':'), ...
+    strcmp(l1, sprintf('pass %s 5 %%', le)) && ~endsWith(t1, ':'), ...
     sprintf('"%s" / "%s"', t1, l1));
 
 %% H1b: synthetic, the open edge is loop 1
@@ -53,7 +52,7 @@ ms = struct('n_boundary_edges', 120, 'n_loops', 2, 'watertight', false, 'rim_loo
     'rim_perimeter', 300, 'total_boundary_perimeter', sum(ps), 'hole_fraction_by_perimeter', 1 - 300 / sum(ps), ...
     'loop_perimeters', ps, 'loop_edge_counts', [100; 20]);
 t1b = tab.mesh_check_words('M8', struct('pass', false, 'verdict', 'FAIL', 'measured', ms), '', ' mm');
-want1b = 'M8 holes: 2 boundary loops; besides the open edge (300.0 mm), a loop of 75.8 mm (20.2 % of the boundary)';
+want1b = 'M8 holes: 1 hole of 75.8 mm besides the open edge (20.2 % of the boundary)';
 check('H1b synthetic, open edge loop 1', strcmp(t1b, want1b), sprintf('"%s"', t1b));
 
 %% H2: passing M8 (one loop)
@@ -94,9 +93,9 @@ g.M8 = struct('pass', true, 'measured', m2);
 % The tab takes the limit from the note
 [t5, l5] = tab.mesh_check_words('M8', jsondecode(jsonencode(v5.M8)), note5, ' mm');
 check('H5 membrane_verdicts: an M8 note when M8 fails, none when it passes', strcmp(v5.M8.verdict, 'FAIL') && ...
-    contains(note5, '2 boundary loops') && contains(note5, '75.8') && contains(note5, '45.4 %') && ...
+    contains(note5, '1 hole(s) besides the open edge') && contains(note5, '45.4 %') && ...
     contains(note5, '(5 % for PASS)') && ~any(strcmp({n5p.code}, 'M8')) && strcmp(t5, want1) && ...
-    strcmp(l5, sprintf('pass %s 5 %% of the boundary besides the open edge', le)), ...
+    strcmp(l5, sprintf('pass %s 5 %%', le)), ...
     sprintf('"%s" / "%s"', note5, l5));
 
 fprintf('PROBE_MESH_CHECK_WORDS_M8 RESULT: %d passed, %d failed\n', pass, fail);

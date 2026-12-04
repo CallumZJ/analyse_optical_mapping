@@ -4721,8 +4721,8 @@ classdef rabbit_reconstruction_tab < handle
             % mesh step's (rabbit_mesh_cleanup.membrane_verdicts: M7 PASS
             % median <= d/2, p95 <= d and >= 98 % of the vertices within d;
             % FAIL median > d or < 90 % of the vertices within d); M4 and
-            % M9 take theirs from the check's note. M8 names the loops
-            % besides the open edge and their share of the boundary length.
+            % M9 take theirs from the check's note.
+            % M8: the loops besides the open edge and their share of the boundary
             % Any other check, or a record without these values, keeps its
             % recorded note.
             m = struct();
@@ -4798,14 +4798,13 @@ classdef rabbit_reconstruction_tab < handle
                         other = sort(p(setdiff(1:numel(p), rim)), 'descend');
                         lens = strjoin(arrayfun(@(v) sprintf('%.1f', v), other(1:min(3, end)), 'UniformOutput', false), ', ');
                         if numel(other) > 3, lens = sprintf('%s, ...', lens); end
-                        loops = 'a loop';
-                        if numel(other) > 1, loops = sprintf('%d loops', numel(other)); end
-                        t = sprintf('M8 %s: %d boundary loops; besides the open edge (%.1f%s), %s of %s%s (%.1f %% of the boundary)', ...
-                            name, round(double(m.n_loops)), p(rim), d_unit, loops, lens, d_unit, ...
-                            100 * double(m.hole_fraction_by_perimeter));
+                        loops = '1 hole';
+                        if numel(other) > 1, loops = sprintf('%d holes', numel(other)); end
+                        t = sprintf('M8 %s: %s of %s%s besides the open edge (%.1f %% of the boundary)', ...
+                            name, loops, lens, d_unit, 100 * double(m.hole_fraction_by_perimeter));
                         lim = rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION * 100;
                         if ~isempty(pass), lim = str2double(pass{1}); end
-                        limits{end + 1} = sprintf('pass %s %g %% of the boundary besides the open edge', le, lim);
+                        limits{end + 1} = sprintf('pass %s %g %%', le, lim);
                     end
             end
             if isempty(t)
