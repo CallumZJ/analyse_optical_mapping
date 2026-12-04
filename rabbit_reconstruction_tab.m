@@ -1618,6 +1618,10 @@ classdef rabbit_reconstruction_tab < handle
             catch
                 commit = '';
             end
+            % An archive download without git records its commit in a file
+            if isempty(commit) && exist(fullfile(co, 'PYCAMSET_COMMIT.txt'), 'file') == 2
+                commit = strtrim(strtok(fileread(fullfile(co, 'PYCAMSET_COMMIT.txt')), newline));
+            end
             job = rabbit_calibration.make_job(spec, cal_dir, tiles, n_frames, co, commit);
             if ~isempty(camset)
                 job.camset = camset;

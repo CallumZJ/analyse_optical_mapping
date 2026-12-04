@@ -72,7 +72,8 @@ classdef rabbit_reconstruction_ui < handle
     %   Reads once, in the constructor, to put the tab and the menus in
     %   their places among the app's own: LoadfilepartiallyMenu, HelpMenu, HistoryTab.
     %   The constructor also adds File > Current app screenshot
-    %   (app_screenshot.attach_menu, after the Workspace menu).
+    %   (app_screenshot.attach_menu, after the Workspace menu) and, after it,
+    %   File > Set up Python tools (om_python_setup.attach_menu).
     %   app_screenshot (File > Current app screenshot) raises and lowers
     %   ReconstructionHelpProgrammaticSelectionDepth while it chooses each
     %   tab, and puts back ReconstructionHelpFreshShownThisSelection
@@ -250,6 +251,9 @@ classdef rabbit_reconstruction_ui < handle
         % ('' = not checked, 'OK' or the first failure)
         reconstruction_tools_checked_paths = ''
         reconstruction_tools_check_result = ''
+        % Check tools has offered the Python set-up in this session
+        % (om_python_setup.offer): it asks once
+        reconstruction_pycamset_offered = false
         % Step 3 tool paths: typed = paths the user typed or
         % browsed to in this app session, per tool; shown = what the app
         % last put in each field, so a typed change can be told apart;
@@ -1615,6 +1619,7 @@ classdef rabbit_reconstruction_ui < handle
             obj.place_child(obj.ReconstructionTab, host.HistoryTab, 'before');
             % File > Current app screenshot (app_screenshot), after Workspace
             app_screenshot.attach_menu(host, file_menu);
+            om_python_setup.attach_menu(host, file_menu);   % File > Set up Python tools..., after it
 
             % Close the separate modeless Help figure when the app is deleted
             % (the first thing the app's delete did). This does not
@@ -4958,6 +4963,13 @@ classdef rabbit_reconstruction_ui < handle
             end
         end
 
+        function outcome = reconstruction_python_setup(obj)
+            % File > Set up Python tools...: the set-up fills the pyCamSet
+            % paths of the bound dataset and of an open calibration window
+            outcome = om_python_setup.start(obj.host.opticalmappingUIFigure, obj.reconstruction_tab, ...
+                obj.reconstruction_calibration_window);
+        end
+
         function reconstruction_check_tools(obj)
             if isempty(obj.reconstruction_tab)
                 obj.StepHeader3.Text = obj.steps_step_text(3, false, 'load a recording first');
@@ -5004,6 +5016,18 @@ classdef rabbit_reconstruction_ui < handle
             end
             % The header (and the failure in its tooltip) from the gate
             obj.reconstruction_update_journey();
+            % A run does not need pyCamSet, so this is no failure; once per
+            % session, the set-up is offered when Calibrate... could not run
+            if ~obj.reconstruction_pycamset_offered
+                why = om_python_setup.pycamset_problem(obj.reconstruction_tab.pycamset_python, ...
+                    obj.reconstruction_tab.pycamset_checkout);
+                if ~isempty(why)
+                    obj.reconstruction_pycamset_offered = true;
+                    om_python_setup.offer(obj.host.opticalmappingUIFigure, ['Check tools: ' why ...
+                        ' The rig calibration (Calibrate..., for mm) needs a working pyCamSet Python; a run does not.'], ...
+                        obj.reconstruction_tab, obj.reconstruction_calibration_window);
+                end
+            end
         end
 
         function key = reconstruction_tool_paths_key(obj)

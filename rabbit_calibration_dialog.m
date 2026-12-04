@@ -366,6 +366,13 @@ classdef rabbit_calibration_dialog < handle
                 saved = {};
                 if ~isempty(cal_dir), saved = rabbit_calibration.saved_lines(cal_dir); end
                 obj.ResultsArea.Value = [{err}; saved(:)];
+                % No working pyCamSet Python: offer the set-up
+                log_file = '';
+                if ~isempty(cal_dir), log_file = fullfile(cal_dir, 'calibration.log'); end
+                why = om_python_setup.pycamset_problem(obj.PythonField.Value, obj.CheckoutField.Value, log_file);
+                if ~isempty(why)
+                    om_python_setup.offer(obj.Figure, why, tab, obj);
+                end
             end
             obj.OnDone();
         end
