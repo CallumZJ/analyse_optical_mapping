@@ -126,6 +126,13 @@ classdef rabbit_rhythm_reproject < handle
         SURFACE_MAX_CORRECTION = 1.5;
         % The frame check's mesh_outside_om warns above this share
         MESH_OUTSIDE_WARN = 0.10;
+        % Atria trim (atria_trim): sectors about the turntable axis and the
+        % height above the sector's highest face over OM data at which the
+        % trim starts. 10 degrees is about 2.6 mm of the rabbit heart's
+        % surface; a face over OM data is never cut, so a margin would only
+        % keep surface without OM data.
+        TRIM_SECTOR_DEG = 10;
+        TRIM_MARGIN_MM = 0;
         % The per-view activation consistency warns when the IQR of a
         % view's directly seen faces is above this times its 2-D IQR
         ACTIVATION_IQR_RATIO_WARN = 1.5;
@@ -264,7 +271,7 @@ classdef rabbit_rhythm_reproject < handle
             p.ColmapDir = ''; p.MeshFile = ''; p.ViewCameras = [];
             p.UnitScale = 1000; p.Shifts = []; p.FovMapping = [];
             p.Frames = []; p.Fps = 1; p.Method = 'auto'; p.FlipRows = false;
-            p.ViewFlips = {}; p.FrameCheck = [];
+            p.ViewFlips = {}; p.FrameCheck = []; p.MeshTrim = [];
             p.MinEdgeEdge = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             p.Quantity = 'activation';
             p.CvComponents = [];
@@ -578,6 +585,8 @@ classdef rabbit_rhythm_reproject < handle
                 if isfield(s, 'horizontal'), scales(:, 2) = s.horizontal; end
             end
             scales(full_frame, :) = 1;
+            result.view_scales = scales;      % per view [sv sh] the cameras use
+            result.unit_scale = p.UnitScale;
             method_note = '';
             % A pixel counts only if finite in the map and every frame
             % Empty frames are left out of the mask; their column is NaN
@@ -713,6 +722,7 @@ classdef rabbit_rhythm_reproject < handle
             result.shifts = p.Shifts;     % per-view pixel shifts applied
             result.fov_mapping = p.FovMapping; % recorded in the manifest
             result.frame_check = p.FrameCheck; % om_frame_check record (manifest)
+            result.mesh_trim = p.MeshTrim;     % atria_trim record (manifest)
             if want_dir
                 % A 3D unit direction in the surface per assigned face
                 [result.cv_dir, result.cv_direction, result.cv_n_views, result.cv_view_weights, surf_f] = ...
@@ -962,9 +972,26 @@ classdef rabbit_rhythm_reproject < handle
                     'Indeterminate', 'on');
             end
             progress.Message = 'Projecting the OM data onto the mesh...';
+            % The mesh is cut above the OM data first, as the Reconstruction
+            % tab's projection does (atria_trim; skipped without OM data or
+            % a turning heart's frames)
+            mesh_use = fullfile(mp, mf);
+            trim_msg = '';
+            if ~isfolder(outdir), mkdir(outdir); end   % free_output_folder may name a new folder
+            try
+                [mesh_use, trim_rec] = rabbit_rhythm_reproject.atria_trim(map, json_path, mesh_use, ...
+                    fullfile(outdir, 'mesh-trimmed.ply'), 'ColmapDir', cdir, ...
+                    'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
+                    'ViewCameras', chk.view_cameras, ...
+                    'MinEdgeEdge', rabbit_rhythm_reproject.app_min_edge_edge(app));
+                if trim_rec.applied, trim_msg = ['Mesh cut above the OM data: ' trim_rec.reason '.']; end
+            catch ME_trim
+                trim_rec = struct('applied', false, 'reason', ME_trim.message);
+                trim_msg = sprintf('The mesh was not cut above the OM data: %s', ME_trim.message);
+            end
             try
                 result = rabbit_rhythm_reproject.run(map, json_path, ...
-                    'ColmapDir', cdir, 'MeshFile', fullfile(mp, mf), ...
+                    'ColmapDir', cdir, 'MeshFile', mesh_use, 'MeshTrim', trim_rec, ...
                     'Frames', frames, 'Fps', fps, 'OutDir', outdir, ...
                     'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
                     'ViewCameras', chk.view_cameras, 'FrameCheck', chk, ...
@@ -982,7 +1009,7 @@ classdef rabbit_rhythm_reproject < handle
                 if ~isempty(cv_speed)
                     try
                         cv_res = rabbit_rhythm_reproject.run(cv_speed, json_path, ...
-                            'ColmapDir', cdir, 'MeshFile', fullfile(mp, mf), ...
+                            'ColmapDir', cdir, 'MeshFile', mesh_use, 'MeshTrim', trim_rec, ...
                             'Quantity', 'cv_speed', 'OutDir', outdir, ...
                             'CvComponents', double(app.processed_data.CV_map(:, :, 1:2)), ...
                             'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
@@ -1007,6 +1034,9 @@ classdef rabbit_rhythm_reproject < handle
                     result.stats.nAssigned, result.stats.nFaces);
                 if ~isempty(cv_msg)
                     msg = sprintf('%s\n%s', msg, cv_msg);
+                end
+                if ~isempty(trim_msg)
+                    msg = sprintf('%s\n%s', msg, trim_msg);
                 end
                 if ~isempty(chk.summary)
                     msg = sprintf('%s\n%s', msg, chk.summary);
@@ -1196,6 +1226,10 @@ classdef rabbit_rhythm_reproject < handle
             % rule to split the heart itself (the projection check then
             % fails on the reference rabbit data). After binning the frame
             % is binned the same way (imresize, bilinear, as Bin does).
+            % When that frame is missing or has NaN (a workspace load
+            % takes it from the segmented stack), frame 1 is read from the
+            % recording file and laid out as Regions does
+            % (first_frame_from_recording).
             % Mirror and Rotate move the pixels after the cut, so with
             % either in the history, or a frame of another size, the
             % image is the mean of the unnormalised stack (image_stack{1};
@@ -1212,6 +1246,12 @@ classdef rabbit_rhythm_reproject < handle
                 hist = '';
                 if isfield(app.history, 'current'), hist = char(app.history.current); end
                 moved = contains(hist, 'mirrored', 'IgnoreCase', true) || contains(hist, 'Rotate');
+                if ~moved && (isempty(raw) || ~all(isfinite(raw(:))))
+                    % A workspace load takes the first frame from the saved
+                    % (segmented) stack: read it from the recording instead
+                    rec = rabbit_rhythm_reproject.first_frame_from_recording(app);
+                    if ~isempty(rec), raw = rec; end
+                end
                 if ~isempty(raw) && ~moved && all(isfinite(raw(:)))
                     hw = size(stack, 1, 2);
                     b = 1;
@@ -1236,6 +1276,54 @@ classdef rabbit_rhythm_reproject < handle
                 end
             catch
                 img = [];
+            end
+        end
+
+        function frame = first_frame_from_recording(app)
+            %FIRST_FRAME_FROM_RECORDING Frame 1 of the recording file as Regions lays it out ([] if not possible)
+            % For four views (apply_regions' turns, views centred
+            % vertically, side by side), unbinned. A FITS file is read
+            % upside down, as the app loads it. [] when the file is not
+            % found, is not a FITS or TIFF file, or the bounds do not fit.
+            frame = [];
+            try
+                d = app.data;
+                if ~isfield(d, 'regions') || d.regions ~= 4 || ~isfield(d, 'region_bounds') || ...
+                        size(d.region_bounds, 1) ~= 4 || size(d.region_bounds, 2) < 6
+                    return;
+                end
+                f = fullfile(app.file_info.path, app.file_info.file);
+                [~, ~, ext] = fileparts(f);
+                if ~isfile(f) || ~any(strcmpi(ext, {'.fits', '.fit', '.tif', '.tiff'})), return; end
+                fr = double(rabbit_stack_io.first_frame(f));
+                fr = fr(:, :, 1);
+                if any(strcmpi(ext, {'.fits', '.fit'})), fr = flip(fr, 1); end
+                rb = double(d.region_bounds);
+                if any(rb(:, 3) > size(fr, 1)) || any(rb(:, 4) > size(fr, 2)), return; end
+                if isfield(d, 'rotation') && any(d.rotation == [0 2])
+                    th = rb(:, 5); tw = rb(:, 6);
+                else
+                    th = rb(:, 6); tw = rb(:, 5);
+                end
+                frame = nan(max(th), sum(tw));
+                start = 1;
+                for k = 1:4
+                    C = fr(rb(k, 1):rb(k, 3), rb(k, 2):rb(k, 4));
+                    switch k                          % as apply_regions turns four views
+                        case 1
+                            T = rot90(C);
+                        case 3
+                            T = fliplr(rot90(fliplr(C)));
+                        otherwise
+                            T = fliplr(rot90(C, 3));        % fliplr(rot90(fliplr(flipud(C))))
+                    end
+                    if ~isequal(size(T), [th(k) tw(k)]), frame = []; return; end
+                    frame(1 + floor((max(th) - th(k)) / 2) + (0:th(k) - 1), start:start + tw(k) - 1) = T;
+                    start = start + tw(k);
+                end
+                frame(~isfinite(frame)) = min(fr(:));  % the panel's empty strips, as apply_regions fills them
+            catch
+                frame = [];
             end
         end
 
@@ -1314,6 +1402,249 @@ classdef rabbit_rhythm_reproject < handle
         % =============================================================
         % 1b. Which frame's cameras project the OM views, and checks
         % =============================================================
+
+        function [mesh_out, rec, keep] = atria_trim(map, json_path, mesh_file, out_ply, varargin)
+            %ATRIA_TRIM Cut the mesh above the OM data before the projection
+            % The membrane mesh is opened where its cloud ends, which can
+            % leave atria without OM data on top of the ventricles. With
+            % the cameras, regions and flips of the projection (varargin:
+            % run()'s options), a face lies over OM data when one of its
+            % samples (rabbit_multiview_projection.face_pixels) lands on a
+            % data pixel of some view where the face is the nearest surface
+            % (within the projection's depth tolerance), facing the camera
+            % or not: the faces that make up the views' z-buffers and edge
+            % weights over the data stay. Their neighbours are kept too. About
+            % the turntable axis (turntable_axis), pointing to the base, per
+            % sector of TRIM_SECTOR_DEG the top is the highest face over OM
+            % data; the other faces above it plus TRIM_MARGIN_MM are cut
+            % where they connect to the base end. A closed (sealed) mesh:
+            % the base is the end of the axis with the longer stretch of
+            % surface past the OM data (the apex has OM data close to its
+            % tip, the base has the atria above the data), and the cut is
+            % the connected surface above the OM data that holds the
+            % highest face, so it makes one open edge. An open mesh: the
+            % base is the side of its open edge, and the cut is the surface
+            % above the OM data that reaches that edge, so no hole is made. Pieces left with no OM data
+            % are dropped, and the new part of the rim is smoothed as the
+            % membrane fit smooths its rim (30 passes, blend 0.5), except
+            % at the vertices of faces over OM data. A face over OM data is
+            % never cut or moved.
+            % mesh_out: out_ply when faces were cut (written there), else
+            % mesh_file. rec: applied, reason, counts and areas (mm2), the
+            % boundary check M8 of the cut mesh (rabbit_mesh_cleanup.
+            % boundary_gate) and the source mesh's sha256. keep: the source
+            % faces kept, in the cut mesh's order ([] when nothing is cut).
+            % Skipped (mesh_file kept) without OM data, without a turning
+            % heart's frames, or with no face over OM data; a sealed mesh
+            % then stays closed.
+            mesh_out = mesh_file;
+            keep = [];
+            rec = struct('applied', false, 'reason', '', ...
+                'sector_deg', rabbit_rhythm_reproject.TRIM_SECTOR_DEG, ...
+                'margin_mm', rabbit_rhythm_reproject.TRIM_MARGIN_MM, ...
+                'faces_before', 0, 'faces_trimmed', 0, 'area_before_mm2', 0, 'area_trimmed_mm2', 0, ...
+                'faces_over_data_trimmed', 0, 'pieces_dropped', 0, 'closed', false, 'base', '', 'm8', [], ...
+                'source', mesh_file, 'source_sha256', '', 'file', '');
+            if isempty(map) || ~any(isfinite(map(:)))
+                rec.reason = 'no OM data';
+                return;
+            end
+            r0 = rabbit_rhythm_reproject.run(map, json_path, varargin{:}, 'MeshFile', mesh_file, ...
+                'OutDir', '', 'Frames', [], 'Quantity', 'activation', 'MultiviewOperator', []);
+            F = r0.cells;
+            P = r0.mesh_pts_mm;
+            nF = size(F, 1);
+            areas = 0.5 * vecnorm(cross(P(F(:, 2), :) - P(F(:, 1), :), P(F(:, 3), :) - P(F(:, 1), :), 2), 2, 2);
+            rec.faces_before = nF;
+            rec.area_before_mm2 = sum(areas);
+            over = r0.mask(:);
+            [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales(numel(r0.views), r0.shifts, ...
+                r0.view_scales);
+            for v = 1:numel(r0.views)
+                cm = rabbit_rhythm_reproject.find_camera(r0.cameras, r0.view_cameras{v});
+                c = rabbit_multiview_projection.camera_from_colmap(cm, r0.view_cameras{v}.qvec, ...
+                    r0.view_cameras{v}.tvec, r0.unit_scale, shifts_(v, :), scales_(v, :));
+                [U, Vv, Z] = rabbit_multiview_projection.project(c, P);
+                [nr, nc] = size(r0.views{v});
+                front = all(Z(F) > 0, 2);
+                Sv = rabbit_multiview_projection.face_pixels(c, P, F, find(front), U, Vv, nr, nc);
+                zb = rabbit_multiview_projection.zbuffer(U, Vv, Z, F, nr, nc);
+                zc = mean(Z(F), 2);
+                [fi, pj] = find(Sv);
+                seen = zc(fi) <= zb(pj) * (1 + rabbit_multiview_projection.DEPTH_TOLERANCE);
+                hit = seen & isfinite(r0.views{v}(pj));
+                over(fi(hit)) = true;
+            end
+            ax = rabbit_rhythm_reproject.turntable_axis(r0.images);
+            if isempty(ax)
+                rec.reason = 'no turntable axis (fewer than 8 frames per view)';
+                return;
+            end
+            edges = sort([F(:, [1 2]); F(:, [2 3]); F(:, [3 1])], 2);
+            [ue, ~, eid] = unique(edges, 'rows');
+            cnt = accumarray(eid, 1);
+            bv = unique(ue(cnt == 1, :));
+            cen = mean(P, 1);
+            C = (P(F(:, 1), :) + P(F(:, 2), :) + P(F(:, 3), :)) / 3;
+            rec.closed = isempty(bv);
+            if ~any(over)
+                rec.reason = 'no face over OM data';
+                return;
+            end
+            if rec.closed
+                hv = P * ax(:);
+                hd = C(over, :) * ax(:);
+                if max(hv) - max(hd) < min(hd) - min(hv), ax = -ax; end
+                rec.base = 'the end of the axis with the longer stretch of surface past the OM data';
+            else
+                if (mean(P(bv, :), 1) - cen) * ax(:) < 0, ax = -ax; end
+                rec.base = 'the side of the open edge';
+            end
+            h = C * ax(:);
+            [~, k] = min(abs(ax));
+            e = zeros(1, 3);
+            e(k) = 1;
+            e1 = cross(ax(:)', e);
+            e1 = e1 / norm(e1);
+            e2 = cross(ax(:)', e1);
+            az = mod(atan2d((C - cen) * e2', (C - cen) * e1'), 360);
+            ns = round(360 / rec.sector_deg);
+            sec = min(floor(az / rec.sector_deg) + 1, ns);
+            top = inf(ns, 1);                       % no OM data in a sector: nothing cut there
+            for s = 1:ns
+                hs = h(sec == s & over);
+                if ~isempty(hs), top(s) = max(hs); end
+            end
+            % Face adjacency over shared edges
+            fe = reshape(eid, nF, 3);
+            pairs = zeros(0, 2);
+            for j = 1:3
+                pairs = [pairs; [fe(:, j) (1:nF)']]; %#ok<AGROW>
+            end
+            pairs = sortrows(pairs);
+            same = find(pairs(1:end - 1, 1) == pairs(2:end, 1));
+            G = sparse(pairs(same, 2), pairs(same + 1, 2), true, nF, nF);
+            G = G | G';
+            near = over | any(G(:, over), 2);       % over OM data, or next to a face that is
+            cand = ~near & h > top(sec) + rec.margin_mm;
+            if rec.closed
+                [~, top_face] = max(h);
+                touch = false(nF, 1);
+                touch(top_face) = true;             % the surface connected to the highest face
+            else
+                touch = any(ismember(F, bv), 2);    % the surface connected to the open edge
+            end
+            trim = false(nF, 1);
+            idx = find(cand);
+            if ~isempty(idx)
+                lab = conncomp(graph(G(idx, idx)))';
+                trim(idx(ismember(lab, unique(lab(touch(idx)))))) = true;
+            end
+            if ~any(trim)
+                rec.reason = 'no surface without OM data above the OM data';
+                return;
+            end
+            % Pieces cut off by the trim: the largest stays, others only
+            % when they hold OM data
+            kidx = find(~trim);
+            lab = conncomp(graph(G(kidx, kidx)))';
+            piece_area = accumarray(lab, areas(kidx));
+            piece_data = accumarray(lab, double(over(kidx))) > 0;
+            [~, big] = max(piece_area);
+            drop = lab ~= big & ~piece_data(lab);
+            rec.pieces_dropped = numel(unique(lab(drop)));
+            trim(kidx(drop)) = true;
+            keep = ~trim;
+            rec.faces_trimmed = nnz(trim);
+            rec.area_trimmed_mm2 = sum(areas(trim));
+            rec.faces_over_data_trimmed = nnz(trim & over);
+            % The cut mesh in the source's units, the new rim smoothed
+            Fk = F(keep, :);
+            used = unique(Fk(:));
+            remap = zeros(size(P, 1), 1);
+            remap(used) = 1:numel(used);
+            Fk = reshape(remap(Fk), [], 3);
+            V = double(r0.mesh.pts(used, :));
+            ek = sort([Fk(:, [1 2]); Fk(:, [2 3]); Fk(:, [3 1])], 2);
+            [uk, ~, kid] = unique(ek, 'rows');
+            bk = uk(accumarray(kid, 1) == 1, :);
+            nv = size(V, 1);
+            nb = sparse([bk(:, 1); bk(:, 2)], [bk(:, 2); bk(:, 1)], 1, nv, nv);
+            old_rim = false(size(P, 1), 1);
+            old_rim(bv) = true;
+            move = unique(bk(:));
+            move = move(~old_rim(used(move)));     % the old rim stays where the membrane fit put it
+            on_data = false(size(P, 1), 1);
+            on_data(F(over, :)) = true;
+            move = move(~on_data(used(move)));     % and a face over OM data keeps its shape
+            deg = full(sum(nb, 2));
+            for pass = 1:30
+                mean_nb = nb * V;
+                V(move, :) = 0.5 * V(move, :) + 0.5 * mean_nb(move, :) ./ max(deg(move), 1);
+            end
+            fn = cross(V(Fk(:, 2), :) - V(Fk(:, 1), :), V(Fk(:, 3), :) - V(Fk(:, 1), :), 2);
+            nrm = zeros(nv, 3);
+            for j = 1:3
+                nrm = nrm + [accumarray(Fk(:, j), fn(:, 1), [nv 1]), accumarray(Fk(:, j), fn(:, 2), [nv 1]), ...
+                    accumarray(Fk(:, j), fn(:, 3), [nv 1])];
+            end
+            nrm = nrm ./ max(vecnorm(nrm, 2, 2), eps);
+            rgb = repmat(uint8(200), nv, 3);
+            try
+                [~, ~, rgb0, nv0] = rabbit_mesh_cleanup.read_ply_27(mesh_file);
+                if nv0 == size(P, 1), rgb = uint8(rgb0(used, :)); end
+            catch
+                % no colours: grey
+            end
+            rabbit_mesh_cleanup.write_ply(out_ply, V, nrm, rgb, Fk);
+            [m8_pass, m8_meas] = rabbit_mesh_cleanup.boundary_gate(Fk, V);
+            rec.m8 = struct('pass', m8_pass, 'measured', m8_meas);
+            rec.applied = true;
+            rec.file = out_ply;
+            rec.source_sha256 = rabbit_mesh_cleanup.sha256_file(mesh_file);
+            rec.reason = sprintf(['%d of %d faces (%.1f of %.1f mm2) above the OM data with no OM data in any ' ...
+                'view cut'], rec.faces_trimmed, nF, rec.area_trimmed_mm2, rec.area_before_mm2);
+            mesh_out = out_ply;
+        end
+
+        function ax = turntable_axis(imgs)
+            %TURNTABLE_AXIS Unit axis the heart turns about, from the cameras ([] if unknown)
+            % Per view (images named _view<V>_frame_, at least 8 frames),
+            % the camera centres of the turning heart's frames lie on a
+            % circle about the axis: the normal of their best plane. The
+            % views' normals must agree within 10 degrees.
+            ax = [];
+            if isempty(imgs), return; end
+            names = {imgs.name};
+            tok = regexp(names, '_view(\d+)_frame_', 'tokens', 'once');
+            view = nan(1, numel(imgs));
+            for i = 1:numel(imgs)
+                if ~isempty(tok{i}), view(i) = str2double(tok{i}{1}); end
+            end
+            normals = zeros(0, 3);
+            for v = unique(view(~isnan(view)))
+                sel = find(view == v);
+                if numel(sel) < 8, continue; end
+                c = zeros(numel(sel), 3);
+                for j = 1:numel(sel)
+                    q = imgs(sel(j)).qvec;
+                    qw = q(1); qx = q(2); qy = q(3); qz = q(4);
+                    R = [1 - 2 * (qy^2 + qz^2), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw);
+                        2 * (qx * qy + qz * qw), 1 - 2 * (qx^2 + qz^2), 2 * (qy * qz - qx * qw);
+                        2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx^2 + qy^2)];
+                    c(j, :) = (-R' * imgs(sel(j)).tvec(:))';
+                end
+                [~, ~, W] = svd(c - mean(c, 1), 'econ');
+                n = W(:, 3)';
+                if ~isempty(normals) && n * normals(1, :)' < 0, n = -n; end
+                normals(end + 1, :) = n; %#ok<AGROW>
+            end
+            if size(normals, 1) < 2, return; end
+            a = mean(normals, 1);
+            a = a / norm(a);
+            if any(acosd(min(1, abs(normals * a'))) > 10), return; end
+            ax = a;
+        end
 
         function L = frame_check_limits()
             %FRAME_CHECK_LIMITS Limits of om_frame_check (see its header)
@@ -3654,6 +3985,9 @@ classdef rabbit_rhythm_reproject < handle
             end
             if isfield(result, 'frame_check') && ~isempty(result.frame_check)
                 m.frame_check = result.frame_check; % pose frame and its checks
+            end
+            if isfield(result, 'mesh_trim') && isstruct(result.mesh_trim)
+                m.mesh_trim = result.mesh_trim;     % the cut above the OM data (atria_trim)
             end
             m.citations = { ...
                 'Gloschat C et al. Sci Rep 2018;8:2921 (PMID 29440763)', ...

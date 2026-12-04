@@ -6997,23 +6997,30 @@ classdef rabbit_reconstruction_tab < handle
                     % folder written next to the dataset. A built run also
                     % filters the fused cloud by those silhouettes and
                     % uses the recipe's silhouette frames (the rabbit SfM
-                    % study's mesh recipe), its field band and its one-open-
-                    % edge cut (0 for a recipe written before each setting,
+                    % study's mesh recipe), its view vote, its field band,
+                    % its one-open-edge cut and its sealed membrane (0 for a
+                    % recipe written before each setting,
                     % so such a run's mesh is made as it was). The cap is 1
                     % unless the recipe turns it off, for the same reason.
                     sil_filter = 0;
+                    sil_views = 0;
                     sil_frames = 0;
                     band_px = 0;
                     one_edge = 0;
+                    sealed = 0;
                     sil_cap = 1;
                     R_mesh = obj.run_sfm_recipe(run_dir);
                     built_masks = fullfile(run_dir, 'stages', 'sparse_build', 'score_masks');
                     if isstruct(R_mesh) && isfield(R_mesh, 'mesh') && isfolder(built_masks)
                         default_masks = built_masks;
                         sil_filter = R_mesh.mesh.silhouette_filter_min_inside;
+                        if isfield(R_mesh.mesh, 'silhouette_filter_min_views')
+                            sil_views = R_mesh.mesh.silhouette_filter_min_views;
+                        end
                         sil_frames = R_mesh.mesh.silhouette_frames;
                         if isfield(R_mesh.mesh, 'field_band_px'), band_px = R_mesh.mesh.field_band_px; end
                         if isfield(R_mesh.mesh, 'single_open_edge'), one_edge = double(R_mesh.mesh.single_open_edge); end
+                        if isfield(R_mesh.mesh, 'sealed_membrane'), sealed = double(R_mesh.mesh.sealed_membrane); end
                         if isfield(R_mesh.mesh, 'silhouette_cap'), sil_cap = double(R_mesh.mesh.silhouette_cap); end
                     elseif isstruct(R_mesh)
                         % A built run without score masks (a recipe with
@@ -7026,9 +7033,11 @@ classdef rabbit_reconstruction_tab < handle
                     end
                     mask_root = obj.opt_str(opts, 'mask_root', default_masks);
                     sil_filter = obj.opt_num(opts, 'silhouette_filter_min_inside', sil_filter);
+                    sil_views = obj.opt_num(opts, 'silhouette_filter_min_views', sil_views);
                     sil_frames = obj.opt_num(opts, 'silhouette_frames', sil_frames);
                     band_px = obj.opt_num(opts, 'field_band_px', band_px);
                     one_edge = double(obj.opt_num(opts, 'single_open_edge', one_edge));
+                    sealed = double(obj.opt_num(opts, 'sealed_membrane', sealed));
                     sil_cap = double(obj.opt_num(opts, 'silhouette_cap', sil_cap));
                     if strcmp(mesh_method, 'alpha')
                         mesh_key = 'alphashape';
@@ -7045,9 +7054,11 @@ classdef rabbit_reconstruction_tab < handle
                         'mesh_method', mesh_method, 'cloud_source', cloud_source, ...
                         'mask_root', mask_root, ...
                         'silhouette_filter_min_inside', sil_filter, ...
+                        'silhouette_filter_min_views', sil_views, ...
                         'silhouette_frames', sil_frames, ...
                         'field_band_px', band_px, ...
                         'single_open_edge', one_edge, ...
+                        'sealed_membrane', sealed, ...
                         'silhouette_cap', sil_cap, ...
                         'k_nn', 16, 'z_thresh', 3.0, ...
                         'alpha_percentiles', [50 60 70 80 90 95], ...
@@ -7082,6 +7093,8 @@ classdef rabbit_reconstruction_tab < handle
                     end
                     al_masks = obj.opt_str(opts, 'mask_root', al_masks);
                     al_band = obj.opt_num(opts, 'field_band_px', al_band);
+                    % The mesh step's own mesh: the cut above the OM data
+                    % (mesh-trimmed.ply) is made later, by the projection
                     meta = obj.stage_meta('matlab', 1800, 'colmap-sfm', ...
                         {'colmap-sfm', 'rhythm', 'laughner'}, ...
                         struct('fused_ply', fullfile(run_dir, 'outputs', 'fused-geometric.ply'), ...
@@ -7250,9 +7263,11 @@ classdef rabbit_reconstruction_tab < handle
                         'apd_ply', meta.settings_resolved.apd_ply, ...
                         'mask_root', meta.settings_resolved.mask_root, ...
                         'silhouette_filter_min_inside', meta.settings_resolved.silhouette_filter_min_inside, ...
+                        'silhouette_filter_min_views', obj.opt_num(meta.settings_resolved, 'silhouette_filter_min_views', 0), ...
                         'silhouette_frames', meta.settings_resolved.silhouette_frames, ...
                         'field_band_px', obj.opt_num(meta.settings_resolved, 'field_band_px', 0), ...
                         'single_open_edge', obj.opt_num(meta.settings_resolved, 'single_open_edge', 0), ...
+                        'sealed_membrane', obj.opt_num(meta.settings_resolved, 'sealed_membrane', 0), ...
                         'silhouette_cap', obj.opt_num(meta.settings_resolved, 'silhouette_cap', 1)));
                     % Say in the step log how many fused points the
                     % silhouette filter kept
@@ -7685,6 +7700,26 @@ classdef rabbit_reconstruction_tab < handle
                         'recording of the reference rabbit data (tab default)']), ...
                         'caveat', 'fixed offset valid only for the reference frame; per-frame registration required', ...
                         'provenance', fov_provenance);
+                    % The mesh is cut above the OM data (atria_trim: the
+                    % surface with no OM data in any view above the
+                    % highest face with data); the projection, its records
+                    % and the viewer then use the cut mesh
+                    trim_warn = '';
+                    try
+                        [mesh_use, trim_rec] = rabbit_rhythm_reproject.atria_trim(opts.activation_map, roi_json, ...
+                            mesh_use, fullfile(run_dir, 'outputs', 'mesh-trimmed.ply'), ...
+                            'ViewFlips', view_flips, ...
+                            'ColmapDir', fileparts(cameras_bin), ...
+                            'UnitScale', meta.settings_resolved.unit_scale, ...
+                            'Shifts', shifts, ...
+                            'FovMapping', obj.ternary_fov(no_mapping, fov), ...
+                            'ViewCameras', pose_view_cameras, ...
+                            'FlipRows', flip_rows, ...
+                            'MinEdgeEdge', obj.reprojection_min_edge(opts));
+                    catch ME
+                        trim_rec = struct('applied', false, 'reason', ME.message);
+                        trim_warn = sprintf('The mesh was not cut above the OM data: %s', ME.message);
+                    end
                     try
                         % Optional OM frame stack (same canvas as the map),
                         % for a per-face video; the projection says when it
@@ -7714,6 +7749,7 @@ classdef rabbit_reconstruction_tab < handle
                             'PacingCycleMs', obj.reprojection_pacing_cycle(opts), ...
                             'RecordingRhythm', obj.reprojection_recording_rhythm(opts), ...
                             'ActivationZero', obj.vis_field(opts, 'activation_zero', []), ...
+                            'MeshTrim', trim_rec, ...
                             'OutDir', out_dir);
                     catch ME
                         ok = false;
@@ -7778,6 +7814,11 @@ classdef rabbit_reconstruction_tab < handle
                         obj.write_stage_note(run_dir, stage, fc_text);
                     end
                     artifacts = struct('path', {}, 'sha256', {});
+                    if ~isempty(trim_warn), warnings{end+1} = trim_warn; end
+                    if trim_rec.applied
+                        artifacts(end+1) = obj.artifact(mesh_use);
+                        obj.write_stage_note(run_dir, stage, ['Mesh cut above the OM data: ' trim_rec.reason]);
+                    end
                     cdf_path = fullfile(out_dir, 'activation_projected.cdf');
                     ply_path = fullfile(out_dir, 'activation_projected.ply');
                     mj_path = fullfile(out_dir, 'reprojection_manifest.json');
@@ -7898,7 +7939,8 @@ classdef rabbit_reconstruction_tab < handle
                             'n_direct_overlap_edge', r.stats.nDirectOverlapEdge, ...
                             'min_edge_edge', r.min_edge_edge, ...
                             'frame_check', obj.frame_check_record(frame_check), ...
-                            'cv', cv_rec);
+                            'cv', cv_rec, ...
+                            'atria_trim', trim_rec);
                         % The pacing cycle given for this projection (Step 2), if any
                         if isfield(r, 'pacing_cycle_ms') && ~isempty(r.pacing_cycle_ms)
                             m.result.reprojection.pacing_cycle_ms = r.pacing_cycle_ms;
@@ -10950,6 +10992,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             [cls, res] = obj.classify_path(rebuilt, run_dir, dataset_root);
             if strcmp(cls, 'in_run')
                 rebuilt = res;
+                % The projection's mesh cut above the OM data, while it
+                % was cut from this mesh
+                trimmed = obj.viewer_trimmed_mesh(m, run_dir, dataset_root, rebuilt);
+                if ~isempty(trimmed), rebuilt = trimmed; end
                 return;
             end
             rebuilt = obj.rebase_path(fullfile(out_dir, 'alignment-rebuilt-mesh.ply'), run_dir, dataset_root);
@@ -10970,6 +11016,30 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         rebuilt = ares;
                     end
                 end
+            end
+        end
+
+        function trimmed = viewer_trimmed_mesh(obj, m, run_dir, dataset_root, source)
+            %VIEWER_TRIMMED_MESH outputs/mesh-trimmed.ply when the last
+            %projection cut the mesh (result.reprojection.atria_trim) from
+            %the current source mesh (same sha256), else ''
+            trimmed = '';
+            if ~isstruct(m) || ~isfield(m, 'result') || ~isstruct(m.result) || ...
+                    ~isfield(m.result, 'reprojection') || ~isstruct(m.result.reprojection) || ...
+                    ~isfield(m.result.reprojection, 'atria_trim')
+                return;
+            end
+            t = m.result.reprojection.atria_trim;
+            if ~isstruct(t) || ~isfield(t, 'applied') || ~isequal(logical(t.applied), true) || ...
+                    ~isfield(t, 'source_sha256') || isempty(t.source_sha256)
+                return;
+            end
+            p = obj.rebase_path(fullfile(run_dir, 'outputs', 'mesh-trimmed.ply'), run_dir, dataset_root);
+            [cls, res] = obj.classify_path(p, run_dir, dataset_root);
+            if ~strcmp(cls, 'in_run') || exist(res, 'file') ~= 2, return; end
+            [ok, hex] = obj.manifest_bytes_sha256(source);
+            if ok && strcmpi(hex, char(t.source_sha256))
+                trimmed = res;
             end
         end
 
