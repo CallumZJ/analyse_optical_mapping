@@ -1386,6 +1386,35 @@ classdef rabbit_reconstruction_tab < handle
             end
         end
 
+        function keep = viewer_data_cut(faces, has_value)
+            %% Faces kept by the atria cut: those without data that reach the open edge are left out
+            % has_value: per vertex. A face has data when its three vertices
+            % have values; faces without data joined by edges to the mesh's
+            % open edge are the part the projection does not reach. Holes
+            % without data inside the data are kept.
+            nf = size(faces, 1);
+            keep = true(nf, 1);
+            if nf == 0, return; end
+            nodata = ~all(has_value(faces), 2);
+            if ~any(nodata), return; end
+            E = sort([faces(:, [1 2]); faces(:, [2 3]); faces(:, [3 1])], 2);
+            fid = repmat((1:nf)', 3, 1);
+            [~, ~, e] = unique(E, 'rows');
+            n_use = accumarray(e, 1);
+            on_edge = false(nf, 1);
+            on_edge(fid(n_use(e) == 1)) = true;
+            % Faces without data that share an edge, as a graph
+            nd = nodata(fid);
+            [es, o] = sort(e(nd));
+            fs = fid(nd);
+            fs = fs(o);
+            pair = es(1:end-1) == es(2:end);
+            g = graph(fs([pair; false]), fs([false; pair]), [], nf);
+            comp = conncomp(g)';
+            cut_comp = unique(comp(nodata & on_edge));
+            keep(nodata & ismember(comp, cut_comp)) = false;
+        end
+
         function s = viewer_tick_s(fps)
             %% Playback timer period: one frame, at most 60 ticks a second (ms steps)
             s = round(1000 * max(1 / fps, 1 / 60)) / 1000;
@@ -11959,6 +11988,16 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             sub_lines = struct();   % each panel's caption, for the confidence checkbox
             raw_lines = struct();   % the same before wrapping
             wrap_px = struct();     % the width each caption is wrapped to
+            % Atria cut: every mesh panel leaves out the faces without
+            % activation data that reach the open edge
+            cut = struct('keep', [], 'nv', 0);
+            pa = all_panels(strcmp(role_ids, 'projected'));
+            if isscalar(pa) && strcmp(pa.render_status, 'READY') && isfield(pa.info, 'scalar') && ...
+                    ~isempty(pa.info.scalar) && pa.info.has_faces && ~isempty(pa.info.faces)
+                cut.keep = rabbit_reconstruction_tab.viewer_data_cut(double(pa.info.faces), ...
+                    isfinite(double(pa.info.scalar(:))));
+                cut.nv = size(pa.info.pts, 1);
+            end
             for t = 1:n_tiles
                 role = order{t};
                 p = all_panels(strcmp(role_ids, role));
@@ -12037,6 +12076,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                             % The CV direction as arrows on the mesh
                             obj.viewer_cv_arrows_load(fig, ax, v, p);
+                    end
+                    % The panel's surface on the projection's mesh: only the kept faces
+                    for hp = findobj(ax, 'Type', 'patch')'
+                        if ~isempty(cut.keep) && size(hp.Faces, 1) == numel(cut.keep) && size(hp.Vertices, 1) == cut.nv
+                            hp.Faces = hp.Faces(cut.keep, :);
+                        end
                     end
                 else
                     % Nothing drawn to measure: no scale bar
