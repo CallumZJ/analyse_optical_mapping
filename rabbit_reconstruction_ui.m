@@ -107,6 +107,7 @@ classdef rabbit_reconstruction_ui < handle
         host % The app this tab belongs to (analyse_optical_mapping)
         OpenReconstructionManifestMenu  matlab.ui.container.Menu
         ReconstructionTab                matlab.ui.container.Tab
+        assembly                         % rig_assembly_tab: the Assembly tab, right of this one
         ReconstructionRunButton         matlab.ui.control.Button
         ReconstructionResumeButton       matlab.ui.control.Button
         ReconstructionCancelButton      matlab.ui.control.Button
@@ -407,6 +408,12 @@ classdef rabbit_reconstruction_ui < handle
             % Recognition); WEIFR (see the file header).
             obj.ReconstructionTab = uitab(tab_group);
             obj.ReconstructionTab.Title = 'Reconstruction/Reprojection';
+            % The Assembly tab (swap the rig's stand-in parts for vendor models), to its right
+            try
+                obj.assembly = rig_assembly_tab(tab_group);
+            catch err
+                warning('rabbit_reconstruction_ui:AssemblyTab', 'The Assembly tab could not be made: %s', err.message);
+            end
 
             % Create GridLayoutR (journey strip + 3 panels)
             obj.GridLayoutR = uigridlayout(obj.ReconstructionTab);
@@ -1616,6 +1623,10 @@ classdef rabbit_reconstruction_ui < handle
             obj.place_child(obj.OpenReconstructionManifestMenu, host.LoadfilepartiallyMenu, 'after');
             obj.place_child(obj.ReconstructionHelpMenu, host.HelpMenu, 'after');
             obj.place_child(obj.ReconstructionTab, host.HistoryTab, 'before');
+            % The Assembly tab goes right of this one (it is missing if making it failed above)
+            if isa(obj.assembly, 'rig_assembly_tab') && isvalid(obj.assembly.AssemblyTab)
+                obj.place_child(obj.assembly.AssemblyTab, obj.ReconstructionTab, 'after');
+            end
             % File > Current app screenshot (app_screenshot), after Workspace
             app_screenshot.attach_menu(host, file_menu);
             om_python_setup.attach_menu(host, file_menu);   % File > Set up Python tools..., after it
