@@ -743,7 +743,7 @@ classdef rabbit_sfm_build
             if isfield(R.mesh, 'field_band_px'), band = R.mesh.field_band_px; end
             if band > 0
                 lines{end+1} = sprintf(['Field band: %d px (a mask edge within %d px of the view border that ' ...
-                    'stays still over the view''s frames is the mirror''s field edge; the pixels beyond it ' ...
+                    'stays still over the view''s frames is treated as a field edge; the pixels beyond it ' ...
                     'neither keep nor reject a point, do not limit the mesh and are left out of A6)'], band, band);
             else
                 lines{end+1} = 'Field band: off';
@@ -852,7 +852,7 @@ classdef rabbit_sfm_build
                 outer_source = 'ROI rows 1 and 4 (no view bounds found)';
             end
             if left == right
-                err = 'The left-most and right-most views are the same; the regions look wrong.'; return;
+                err = 'The left-most and right-most views are the same view.'; return;
             end
             % --- per-view cameras ---
             f0 = R.camera.focal_prior_px;
@@ -1048,6 +1048,9 @@ classdef rabbit_sfm_build
                     tu = reshape(double(S.orientation.turns), 1, []);
                     if numel(tu) ~= 2 || ~all(ismember(tu, [0 180])), continue; end
                     how = 'orientation builds';
+                    if isfield(S.orientation, 'requested') && any(startsWith(cellstr(S.orientation.requested), 'calibration'))
+                        how = 'from its calibration';
+                    end
                     if isfield(S.orientation, 'known') && isstruct(S.orientation.known) && ...
                             isfield(S.orientation.known, 'source')
                         how = sprintf('reused from run %s', S.orientation.known.source);
@@ -1520,7 +1523,7 @@ classdef rabbit_sfm_build
         % 6. Build the model (stage sparse_build)
         % =============================================================
 
-        function r = build(Rr, stage_dir, prep_dir, colmap_exe, models_dir, run_cmd, reader, note, known)
+        function r = build(Rr, stage_dir, prep_dir, colmap_exe, models_dir, run_cmd, reader, note, known, cal)
             %% Orientation builds, the final build, the guard, the chosen model
             %   run_cmd: @(line, timeout_s, label) -> [ok, err, exit_code];
             %       runs one COLMAP command line (the tab: one wrapped job
@@ -1533,6 +1536,9 @@ classdef rabbit_sfm_build
             %       once; when it does not hold (known_turns_hold) it is
             %       kept as work/final_known_turns and the orientation
             %       builds run as without it.
+            %   cal (optional): [] or rabbit_calibration.calibration_turns
+            %       of the run's calibration; an outer view left to auto
+            %       takes the calibration's turn where it decides one.
             % Writes work/ (orient_turn0, orient_turn180, final), then
             % model/, images/ and score_masks/ (registered images only),
             % model_summary.json and om_tile_transform.json. Returns r.ok,
@@ -1540,6 +1546,7 @@ classdef rabbit_sfm_build
             % r.commands_run (every line, in order).
             if nargin < 8 || isempty(note), note = @(t) []; end
             if nargin < 9, known = []; end
+            if nargin < 10, cal = []; end
             r = struct('ok', false, 'err', '', 'exit_code', 0, 'summary', struct(), 'commands_run', {{}});
             work = fullfile(stage_dir, 'work');
             if ~isfolder(work), mkdir(work); end
@@ -1548,7 +1555,27 @@ classdef rabbit_sfm_build
             outer = Rr.resolved.outer_rows;
             [req, req_src] = rabbit_sfm_build.orientation_request(Rr);
             O = struct('outer_rows', outer, 'requested', {req_src}, 'candidates', [], ...
-                'turns', req, 'reasons', {{'', ''}}, 'known', [], 'reused_build', []);
+                'turns', req, 'reasons', {{'', ''}}, 'known', [], 'reused_build', [], 'calibration', []);
+            % --- the calibration's turns, for outer views left to auto ---
+            if ~isempty(cal)
+                O.calibration = cal;
+                for j = 1:2
+                    v = outer(j);
+                    if isnan(req(j)) && ~isnan(cal.turns(j))
+                        req(j) = cal.turns(j);
+                        O.turns(j) = req(j);
+                        O.requested{j} = sprintf('calibration %s', cal.calibration_id);
+                        O.reasons{j} = cal.why{j};
+                        note(sprintf('outer view ROI row %d: turn %d from the calibration (%s)', v, req(j), cal.why{j}));
+                    elseif isnan(req(j))
+                        note(sprintf('outer view ROI row %d: the calibration does not decide the turn (%s); orientation builds', ...
+                            v, cal.why{j}));
+                    elseif ~isnan(cal.turns(j)) && cal.turns(j) ~= req(j)
+                        note(sprintf('outer view ROI row %d: the recipe sets turn %d, the calibration gives %d (%s); the recipe''s is used', ...
+                            v, req(j), cal.turns(j), cal.why{j}));
+                    end
+                end
+            end
             use_rig = logical(Rr.rig.use);
             P = [];
             % --- 0. turns an earlier run of the same recording and boxes decided ---
@@ -2073,9 +2100,7 @@ classdef rabbit_sfm_build
             f = arrayfun(@(t) sprintf('seed %d (%s): %s', t.seed, t.pass, ...
                 rabbit_sfm_build.pick(isfinite(t.near_side_fraction), sprintf('%.3f', t.near_side_fraction), 'no model')), ...
                 P.trials, 'UniformOutput', false);
-            txt = sprintf(['None of the seeds %s gave a model whose observed points lie on the camera side ' ...
-                '(near-side fraction at least %g): %s. The model would be depth-reversed (its mirror ' ...
-                'twin), so the step stops. Check the views and masks, or add seeds in a custom recipe.'], ...
+            txt = sprintf('None of the seeds %s gave a near-side fraction of at least %g: %s. The step stops.', ...
                 mat2str(Rr.guard.seeds), Rr.guard.min_near_side_fraction, strjoin(f, '; '));
         end
 

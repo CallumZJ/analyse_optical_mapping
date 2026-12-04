@@ -93,25 +93,116 @@ classdef rabbit_segmentation_masks < handle
             end
         end
 
-        function [ok, mask_root, msg] = write_for_run(main_app, roi_json, cut_dir, settings)
-            %% Masks for a reconstruction Run from the segmentation's recorded settings
-            % The segmentation window's checkbox (Apply these settings to
-            % the reconstruction images) records threshold and smoothen
-            % (processed_data.reconstruction_segmentation); the keep area
-            % is processed_data.keep_area_poly. Writes one mask per cut
-            % image of cut_dir (the Run's reconstruction images) into the
-            % next free masks_reconstruction_<stem> folder. No pickers.
-            %   ok, mask_root: the folder; msg: why not (ok false)
-            ok = false; mask_root = ''; msg = '';
-            try
-                live = struct('threshold_slider', double(settings.threshold), ...
-                    'smoothen_slider', double(settings.sigma_gauss));
-                m = rabbit_segmentation_masks(live, roi_json, main_app, cut_dir);
-                res = m.apply();
-                ok = res.ok; mask_root = res.mask_root; msg = res.message;
-            catch ME
-                msg = ME.message;
+        function crops = keep_crops_for(pd, data, bounds, flipped_rows)
+            %% The confirmed keep area cropped per ROI bounds row, in the camera's row order
+            % crops{v}: logical, the size of bounds row v (r1 c1 r2 c2),
+            % true = kept; [] for a view fully excluded; crops = {} when
+            % there is no area. keep_area_poly follows the processed stack:
+            % after Regions (processed_data.cropped) that is the four view
+            % crops side by side, each turned as apply_regions turns it,
+            % then binned. Here the binning is undone and each view's tile
+            % turned back into the recording's frame. flipped_rows: the app
+            % loads FITS upside down (flip(fitsread, 1)) while the cut
+            % images keep the file's row order, so the frame is turned back
+            % before the crops are taken. Pixels the views panel did not
+            % cover count as kept (nothing was excluded there).
+            if nargin < 4, flipped_rows = false; end
+            crops = {};
+            hw = [];
+            if isfield(data, 'height') && isfield(data, 'width'), hw = [data.height data.width]; end
+            cropped = isfield(pd, 'cropped') && ~isempty(pd.cropped) && pd.cropped && isfield(data, 'region_bounds') && ...
+                size(data.region_bounds, 1) == 4 && size(data.region_bounds, 2) >= 6;
+            if cropped
+                rb = double(data.region_bounds);
+                if isfield(data, 'rotation') && any(data.rotation == [0 2])
+                    th = rb(:, 5); tw = rb(:, 6);      % tile height and width in the panel
+                else
+                    th = rb(:, 6); tw = rb(:, 5);
+                end
+                kd = rabbit_segmentation_masks.keep_in_frame(pd, [max(th) sum(tw)]);
+            else
+                kd = rabbit_segmentation_masks.keep_in_frame(pd, hw);
             end
+            if isempty(kd)
+                return;
+            end
+            kept = isfinite(kd);
+            if isempty(hw), hw = size(kept); end
+            frame = true(hw);                         % the recording's frame, app row order
+            if cropped
+                start = 1;
+                for k = 1:4
+                    rows = 1 + floor((max(th) - th(k)) / 2) + (0:th(k) - 1);
+                    tile = kept(rows, start:start + tw(k) - 1);
+                    start = start + tw(k);
+                    switch k                          % apply_regions' turn for 4 views, undone
+                        case 1
+                            tile = rot90(tile, -1);
+                        case 3
+                            tile = fliplr(rot90(fliplr(tile), -1));
+                        otherwise
+                            tile = rot90(fliplr(tile), 1);
+                    end
+                    frame(rb(k, 1):rb(k, 3), rb(k, 2):rb(k, 4)) = tile;
+                end
+            elseif isequal(size(kept), hw)
+                frame = kept;
+            else
+                return;
+            end
+            if flipped_rows
+                frame = flipud(frame);                % the camera's (the file's) row order
+            end
+            crops = cell(1, size(bounds, 1));
+            for v = 1:size(bounds, 1)
+                b = double(bounds(v, 1:4));
+                if b(3) > size(frame, 1) || b(4) > size(frame, 2)
+                    crops = {};
+                    return;
+                end
+                crop = frame(b(1):b(3), b(2):b(4));
+                if any(crop(:))
+                    crops{v} = crop;
+                else
+                    crops{v} = [];                    % fully excluded view
+                end
+            end
+        end
+
+        function kd = keep_in_frame(pd, out_hw)
+            %% The confirmed keep area at out_hw (1 kept, NaN excluded); [] if none
+            % keep_area_poly follows the processed stack (binned with it),
+            % so it is scaled to out_hw (nearest neighbour). When it is
+            % missing or all ones but its outlines
+            % (keep_area_poly_vertices, in the same coordinates) are
+            % there, it is rebuilt from them.
+            data_hw = out_hw;
+            kd = [];
+            keep = [];
+            if isfield(pd, 'keep_area_poly'), keep = double(pd.keep_area_poly); end
+            if ~isempty(keep), keep = keep(:, :, 1); end
+            has_area = ~isempty(keep) && any(~isfinite(keep(:)) | keep(:) == 0) && any(isfinite(keep(:)) & keep(:) ~= 0);
+            if ~has_area && isfield(pd, 'keep_area_poly_vertices') && iscell(pd.keep_area_poly_vertices) && ...
+                    ~isempty(pd.keep_area_poly_vertices) && isfield(pd, 'height') && isfield(pd, 'width')
+                in = false(pd.height, pd.width);
+                for k = 1:numel(pd.keep_area_poly_vertices)
+                    v = pd.keep_area_poly_vertices{k};
+                    if size(v, 1) >= 3, in = in | poly2mask(v(:, 1), v(:, 2), pd.height, pd.width); end
+                end
+                if any(in(:)) && ~all(in(:))
+                    keep = double(in);
+                    has_area = true;
+                end
+            end
+            if ~has_area
+                return;
+            end
+            kept = isfinite(keep) & keep ~= 0;
+            if numel(data_hw) == 2 && all(data_hw > 0) && ~isequal(size(kept), data_hw)
+                kept = imresize(double(kept), data_hw, 'nearest') > 0.5;   % back to the recording's pixels
+            end
+            kd = double(kept);
+            kd(~kept) = NaN;
         end
 
         function out = default_mask_root(app, stem)
@@ -151,15 +242,13 @@ classdef rabbit_segmentation_masks < handle
     end
 
     methods
-        function obj = rabbit_segmentation_masks(seg_app, json_path, main_app, cut_dir)
+        function obj = rabbit_segmentation_masks(seg_app, json_path, main_app)
             %% Set up mask generation from a saved ROI JSON
             % Checks the JSON (rabbit panoramic, exactly 4 view bounds),
             % gets the reconstruction path (from the JSON, otherwise asks),
             % finds the cut reconstruction folder (cutting it on first
             % use, or when no cut fits the ROIs) and loads the keep-area
             % crops. Writes no masks; apply does.
-            % cut_dir (optional): the cut reconstruction images to use, so
-            % nothing is asked or cut (write_for_run).
             % Throws analyse_om:Masks:* errors for the caller to show.
             if nargin < 2 || isempty(json_path)
                 error('analyse_om:Masks:NoJSON', ...
@@ -196,21 +285,6 @@ classdef rabbit_segmentation_masks < handle
                     size(src, 1));
             end
             obj.bounds = double(src);
-
-            if nargin >= 4 && ~isempty(cut_dir)
-                obj.cut_dir = char(cut_dir);
-                obj.load_cut_files(obj.cut_dir);
-                obj.load_keep_crops();
-                rec_stem = '';
-                if isfield(payload, 'reconstruction_path') && ~isempty(payload.reconstruction_path)
-                    rec_stem = rabbit_cut_tiffs.source_stem(payload.reconstruction_path);
-                end
-                if isempty(rec_stem)
-                    [~, rec_stem] = fileparts(obj.cut_dir);
-                end
-                obj.MaskRoot = rabbit_segmentation_masks.default_mask_root(obj.main_app, rec_stem);
-                return;
-            end
 
             % ---- reconstruction path: auto-fill from the JSON; missing -> prompt ----
             rec_path = '';
@@ -517,34 +591,19 @@ classdef rabbit_segmentation_masks < handle
 
         function load_keep_crops(obj)
             %% Crop the confirmed keep-area mask per view
-            % From processed_data.keep_area_poly (NaN = excluded). If it
-            % is missing or all ones, keep_crops stays empty.
-            keep = [];
-            if isprop(obj.main_app, 'processed_data') ...
-                    && isfield(obj.main_app.processed_data, 'keep_area_poly')
-                keep = obj.main_app.processed_data.keep_area_poly;
-            end
+            % From processed_data.keep_area_poly (NaN = excluded), one crop
+            % per ROI bounds row in the recording's frame
+            % (rabbit_segmentation_masks.keep_crops_for: the views panel of
+            % Regions and binning undone). Empty when there is no area.
             obj.keep_crops = {};
-            if isempty(keep)
+            if ~isprop(obj.main_app, 'processed_data')
                 return;
             end
-            kd = double(keep);
-            if all(kd(:) == 1) || all(~isfinite(kd(:)))
-                return;   % all-ones or all-NaN = no effective mask
-            end
-            for v = 1:4
-                r1 = obj.bounds(v, 1); c1 = obj.bounds(v, 2);
-                r2 = obj.bounds(v, 3); c2 = obj.bounds(v, 4);
-                if r2 > size(keep, 1) || c2 > size(keep, 2)
-                    continue;   % keep mask smaller than the source: guard only
-                end
-                crop = kd(r1:r2, c1:c2);
-                if all(~isfinite(crop(:)))
-                    obj.keep_crops{v} = [];   % fully excluded view
-                else
-                    obj.keep_crops{v} = isfinite(crop);
-                end
-            end
+            data = struct();
+            if isprop(obj.main_app, 'data'), data = obj.main_app.data; end
+            fits = isprop(obj.main_app, 'file_info') && isfield(obj.main_app.file_info, 'type') && ...
+                strcmpi(char(obj.main_app.file_info.type), '.fits');   % loaded upside down
+            obj.keep_crops = rabbit_segmentation_masks.keep_crops_for(obj.main_app.processed_data, data, obj.bounds, fits);
         end
 
         function write_manifest(obj, stage, written, sources, views)

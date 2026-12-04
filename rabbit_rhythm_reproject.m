@@ -1195,9 +1195,10 @@ classdef rabbit_rhythm_reproject < handle
             % values only, and Assisted area segmentation sets everything
             % outside its polygons to NaN, which would leave the outline
             % rule to split the heart itself (the projection check then
-            % fails on the reference rabbit data). Mirror and Rotate move
-            % the pixels after the cut, so
-            % with either in the history, or a frame of another size, the
+            % fails on the reference rabbit data). After binning the frame
+            % is binned the same way (imresize, bilinear, as Bin does).
+            % Mirror and Rotate move the pixels after the cut, so with
+            % either in the history, or a frame of another size, the
             % image is the mean of the unnormalised stack (image_stack{1};
             % turned back when Invert data is on), with pixels outside the
             % kept area set to the darkest kept value. [] when there is none.
@@ -1212,10 +1213,19 @@ classdef rabbit_rhythm_reproject < handle
                 hist = '';
                 if isfield(app.history, 'current'), hist = char(app.history.current); end
                 moved = contains(hist, 'mirrored', 'IgnoreCase', true) || contains(hist, 'Rotate');
-                if ~isempty(raw) && ~moved && isequal(size(raw, 1, 2), size(stack, 1, 2)) && ...
-                        all(isfinite(raw(:)))
-                    img = double(raw);
-                    return;
+                if ~isempty(raw) && ~moved && all(isfinite(raw(:)))
+                    hw = size(stack, 1, 2);
+                    b = 1;
+                    if isfield(app.processed_data, 'binning') && ~isempty(app.processed_data.binning)
+                        b = double(app.processed_data.binning);
+                    end
+                    if isequal(size(raw, 1, 2), hw)
+                        img = double(raw);
+                        return;
+                    elseif b > 1 && all(abs(size(raw, 1, 2) / b - hw) <= 1)
+                        img = imresize(double(raw), hw, 'bilinear');   % binned as the stack was
+                        return;
+                    end
                 end
                 img = mean(double(stack), 3, 'omitnan');
                 if isfield(app.display, 'inversion') && logical(app.display.inversion)

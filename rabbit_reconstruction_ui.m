@@ -86,8 +86,7 @@ classdef rabbit_reconstruction_ui < handle
     %   controls as app.recon.<name>:
     %     rabbit_rhythm_reproject.app_display_limits,
     %     rabbit_rhythm_reproject.om_image_from_app,
-    %     rabbit_rhythm_reproject.run_from_app,
-    %     rabbit_segmentation_masks.write_for_run.
+    %     rabbit_rhythm_reproject.run_from_app.
     %   rabbit_calibration_scale calls ReconstructionCalibrateButtonPushed
     %   (with a function to call after the calibration) and reads
     %   reconstruction_has_dataset, reconstruction_calibration_root,
@@ -1804,14 +1803,10 @@ classdef rabbit_reconstruction_ui < handle
                     uialert(obj.host.opticalmappingUIFigure, r_err, 'Sparse model recipe');
                     return;
                 end
-                % Ticked in the segmentation window: the masks come from
-                % that segmentation, not the recipe's own (recorded in the
-                % run's recipe as masks.source 'folder')
-                seg_masks = obj.reconstruction_segmentation_choice();
-                if ~isempty(seg_masks)
-                    recipe.masks.use = true;
-                    recipe.masks.source = 'folder';
-                end
+                % Ticked in the segmentation window: the run uses its own
+                % tissue masks; the segmentation is recorded with the run
+                [recipe, seg_record] = rabbit_reconstruction_ui.segmentation_for_run(recipe, ...
+                    obj.reconstruction_segmentation_choice(), obj.host.processed_data);
                 [fit_ok, fit_err] = rabbit_sfm_build.resolve(recipe, struct( ...
                     'images_dir', obj.ReconstructionImagesField.Value, ...
                     'roi_json', obj.ReconstructionRoiField.Value));
@@ -1858,18 +1853,6 @@ classdef rabbit_reconstruction_ui < handle
             if ~go
                 return;
             end
-            % The masks from the segmentation, written now (no pickers)
-            mask_dir = '';
-            if strcmp(source, 'built') && ~isempty(seg_masks)
-                [m_ok, mask_dir, m_msg] = rabbit_segmentation_masks.write_for_run(obj.host, ...
-                    obj.ReconstructionRoiField.Value, obj.ReconstructionImagesField.Value, seg_masks);
-                if ~m_ok
-                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The masks from the assisted area segmentation ' ...
-                        'could not be made: %s Untick its checkbox to use the run''s own masks.'], m_msg), ...
-                        'Reconstruction run');
-                    return;
-                end
-            end
             % Create the run (immutable run ID + input snapshot).
             run_id = obj.reconstruction_tab.new_run_id();
             inputs = struct('sparse_model_dir', obj.ReconstructionSparseField.Value, ...
@@ -1881,15 +1864,11 @@ classdef rabbit_reconstruction_ui < handle
                 inputs.sparse_source = 'built';
                 inputs.sfm_recipe = recipe;
                 inputs.cloud_source = obj.ReconstructionCloudSourceDropDown.Value;
-                if ~isempty(mask_dir)
-                    inputs.mask_dir = mask_dir;
-                    obj.host.history_field.Value{end+1,1} = sprintf(['Run %s: masks from the assisted area ' ...
-                        'segmentation (threshold %.2f, smoothen %g), %s'], run_id, seg_masks.threshold, ...
-                        seg_masks.sigma_gauss, mask_dir);
-                else
-                    obj.host.history_field.Value{end+1,1} = sprintf('Run %s: the run''s own masks (recipe: %s)', ...
-                        run_id, obj.reconstruction_mask_words(recipe));
+                if ~isempty(seg_record)
+                    inputs.segmentation = seg_record;
                 end
+                obj.host.history_field.Value{end+1,1} = sprintf('Run %s: the run''s own masks (recipe: %s)', ...
+                    run_id, obj.reconstruction_mask_words(recipe));
                 [cal_dir, cal_go, cal_note, cal_differs] = obj.reconstruction_calibration_for_run();
                 if ~cal_go, return; end
                 if ~isempty(cal_dir)
@@ -6800,7 +6779,14 @@ classdef rabbit_reconstruction_ui < handle
             if nargin >= 2
                 stem = dataset_stem;
             end
+            previous_dataset = char(obj.ReconstructionDatasetField.Value);
             obj.ReconstructionDatasetField.Value = fullfile(obj.host.file_info.path, [stem '.matom']);
+            if ~strcmp(previous_dataset, char(obj.ReconstructionDatasetField.Value))
+                % Another dataset: clear Step 2's paths; restore_step2_inputs
+                % below fills them from this one's tab state
+                obj.ReconstructionImagesField.Value = '';
+                obj.ReconstructionRoiField.Value = '';
+            end
             obj.reconstruction_restore_mode = false;
             obj.reconstruction_edit_reset_state();
             obj.reconstruction_tab = rabbit_reconstruction_tab();
@@ -8177,6 +8163,11 @@ classdef rabbit_reconstruction_ui < handle
             % Step 2 from the cut just made: its reconstruction images
             % folder and the regions file written next to it. Kept in the
             % dataset's tab state; Browse still overrides
+            % Bind the tab to the loaded recording first, or the paths
+            % would not be saved; if binding fails it has said why
+            if ~obj.reconstruction_ensure_bound()
+                return;
+            end
             filled = false;
             if isfield(obj.host.data, 'cut_folders_made') && isfield(obj.host.data.cut_folders_made, 'reconstruction') && ...
                     isfolder(obj.host.data.cut_folders_made.reconstruction.path)
@@ -8196,14 +8187,22 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_save_step2_inputs(obj)
-            % Step 2's two paths in the dataset's tab-state.json
+            % Step 2's two paths in the dataset's tab-state.json. If they
+            % cannot be written the user is told: the fields keep them for
+            % this session, but a restart would not find them.
             if isempty(obj.reconstruction_tab), return; end
             try
-                obj.reconstruction_tab.set_step2_inputs(struct( ...
+                [ok, err] = obj.reconstruction_tab.set_step2_inputs(struct( ...
                     'images_dir', strtrim(obj.ReconstructionImagesField.Value), ...
                     'roi_json', strtrim(obj.ReconstructionRoiField.Value)));
-            catch
-                % the tab state could not be written: the fields still hold the paths
+            catch ME
+                ok = false;
+                err = ME.message;
+            end
+            if ~ok
+                uialert(obj.host.opticalmappingUIFigure, sprintf(['Step 2''s Reconstruction images and Regions ' ...
+                    'file could not be saved for this recording: %s They are kept in the fields for now; after a ' ...
+                    'restart choose them again with Browse.'], err), 'Reconstruction state');
             end
         end
 
@@ -8223,9 +8222,12 @@ classdef rabbit_reconstruction_ui < handle
                 if isempty(strtrim(obj.ReconstructionImagesField.Value)) && isempty(strtrim(obj.ReconstructionRoiField.Value))
                     obj.reconstruction_fill_from_cut();
                 end
-            elseif ~(isstruct(s) && isfield(s, 'step2_inputs'))
-                % Filled before a dataset was bound (a cut, or typed): kept
-                % now, so a restart finds them
+            elseif ~(isstruct(s) && isfield(s, 'step2_inputs') && isstruct(s.step2_inputs) && ...
+                    isfield(s.step2_inputs, 'images_dir') && isfield(s.step2_inputs, 'roi_json') && ...
+                    strcmp(char(s.step2_inputs.images_dir), strtrim(obj.ReconstructionImagesField.Value)) && ...
+                    strcmp(char(s.step2_inputs.roi_json), strtrim(obj.ReconstructionRoiField.Value)))
+                % Fields filled while this dataset is bound are newer than
+                % its tab state, so save them for the next restart
                 obj.reconstruction_save_step2_inputs();
             end
         end
@@ -8276,6 +8278,39 @@ classdef rabbit_reconstruction_ui < handle
             end
             if ~isempty(after_done)
                 after_done(w);
+            end
+        end
+
+        function tf = reconstruction_ensure_bound(obj)
+            % Bind the tab to the recording loaded now (its dataset or one
+            % of its numbered dataset folders) if it is not already; a
+            % failure is reported by reconstruction_refresh or here
+            tf = false;
+            try
+                if isempty(obj.host.file_info.path) || isempty(obj.host.file_info.name)
+                    return;   % no recording loaded: nothing to bind
+                end
+                [~, stem] = fileparts(obj.host.file_info.name);
+                here = fullfile(obj.host.file_info.path, stem);   % <stem>.matom or <stem>_NN.matom
+                if ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here)
+                    tf = true;
+                    return;
+                end
+                obj.reconstruction_refresh();
+                tf = ~isempty(obj.reconstruction_tab) && startsWith(char(obj.ReconstructionDatasetField.Value), here);
+                if ~isempty(obj.reconstruction_tab) && ~tf
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab is on %s, not on ' ...
+                        'the recording loaded now (%s). Its Step 2 was not filled from the cut.'], ...
+                        char(obj.ReconstructionDatasetField.Value), [here '.matom']), 'Reconstruction state');
+                end
+            catch ME
+                tf = false;
+                try
+                    uialert(obj.host.opticalmappingUIFigure, sprintf(['The Reconstruction tab could not be set ' ...
+                        'up for the recording loaded now: %s'], ME.message), 'Reconstruction state');
+                catch
+                    % a test double without a window
+                end
             end
         end
 
@@ -9916,6 +9951,30 @@ classdef rabbit_reconstruction_ui < handle
             else
                 system(sprintf('xdg-open "%s" &', folder));
             end
+        end
+    end
+
+    methods (Static)
+        function [recipe, record] = segmentation_for_run(recipe, seg, pd)
+            %% With the segmentation window's checkbox ticked: the run's own masks, the segmentation recorded
+            % The threshold was set on the optical mapping frames, whose
+            % intensities differ from the reconstruction images', and the
+            % outline is one view of a heart the reconstruction sees from
+            % other angles too, so neither limits the run's masks: the run
+            % makes its own tissue masks (log Otsu) and keeps the threshold,
+            % smoothen and outline in its inputs, marked as not applied.
+            % record: [] when not ticked.
+            record = [];
+            if isempty(seg), return; end
+            recipe.masks.use = true;
+            recipe.masks.source = 'log_otsu';
+            outline = {};
+            if isstruct(pd) && isfield(pd, 'keep_area_poly_vertices') && iscell(pd.keep_area_poly_vertices)
+                outline = pd.keep_area_poly_vertices;
+            end
+            record = struct('threshold', seg.threshold, 'sigma_gauss', seg.sigma_gauss, ...
+                'outline_vertices', {outline}, 'outline_frame', 'the optical mapping views panel (binned as shown)', ...
+                'applied_to_reconstruction_images', false);
         end
     end
 end

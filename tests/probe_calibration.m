@@ -13,7 +13,10 @@ function probe_calibration()
 %   R  read_result refuses malformed results
 %   M  sparse rig against calibration: known scale, any ROI row order, turned
 %      world, drifted camera, wrong focal length, wrong target size
-%   A  apply_to_model: scaled and read back, or left alone with the reason
+%   A  apply_to_model: scaled and read back, or left alone with the reason;
+%      a gross misfit (over 10 degrees or 5 % baseline spread) fails it
+%   K  the outer views' turns from the calibration's cameras: the roll
+%      against the neighbouring view, any world, the 60 / 120 degree edges
 %   P  pixel size on a sphere of known radius
 %   C  tiles from a FITS file and a view1-view4 cut folder land where they should
 %   J  the job: a stand-in Python that fails, that is cancelled, that finishes
@@ -184,7 +187,7 @@ check('U6', ~L.cube_size.estimated && contains(L.cube_size.note, 'unmeasured') &
 C3 = C; C3(:, :, 2) = C3(:, :, 2) + [0.6 0 0];
 m3 = rabbit_calibration.compare_rig(C3, A, cal_good, tc);
 [apply, why] = rabbit_calibration.rig_gates(m3, f, cal_good);
-check('M5', ~apply && contains(strjoin(why, ' '), 'moved'), strjoin(why, ' '));
+check('M5', ~apply && contains(strjoin(why, ' '), {'from the calibrated one (limit', 'degrees from the calibration (limit'}), strjoin(why, ' '));
 % a mirror turned: same centres, different view angle
 images3 = known_model(truth, scale, prefixes, 8);
 for id3 = 3:4:32
@@ -210,6 +213,57 @@ for k = 1:4, cal_big.cameras(k).centre_mm = cal_big.cameras(k).centre_mm * 30 / 
 mb = rabbit_calibration.compare_rig(C, A, cal_big, tc);
 check('M7', abs(mb.scale_mm_per_unit / scale - 30 / 27) < 1e-9, ...
     'the scale follows the stated size, which is why it must be measured');
+% the gross misfit limits: 2.6 degrees and 2.1 % only lose the mm; 6 % or
+% 11 degrees fail the step, with the numbers
+mg = mj; mg.baseline_spread_percent = 6;
+ma = mj; ma.angle_difference_deg(3) = 11;
+g1 = rabbit_calibration.gross_misfit(mj, 'cal_x');
+g2 = rabbit_calibration.gross_misfit(mg, 'cal_x');
+g3 = rabbit_calibration.gross_misfit(ma, 'cal_x');
+check('M8', isempty(g1) && contains(g2, 'calibration cal_x') && contains(g2, '6.0 % (limit 5 %)') && ...
+    ~contains(g2, 'degrees') && contains(g3, '11.0 degrees (limit 10)') && ~contains(g3, '%'), ...
+    sprintf('%s | %s', g2, g3));
+
+%% the outer views' turns from the calibration's cameras
+Rt = known_recipe(prefixes, f);
+Rt.orientation = struct('outer_flip_lr', true);
+tdir = fullfile(root, 'cal_turns');
+mkdir(tdir);
+write_json(fullfile(tdir, 'verdict.json'), struct('status', 'PASSED', 'metric_allowed', true));
+    function T = turns_of(cal, Rk)
+        write_json(fullfile(tdir, 'calibration.json'), cal);
+        T = rabbit_calibration.calibration_turns(tdir, Rk);
+    end
+    function q = rolled(q, tile, deg)
+        % the camera turned about its own optical axis
+        q.cameras(tile).R_world_to_cam = rotz_deg(deg) * q.cameras(tile).R_world_to_cam;
+    end
+T0 = turns_of(cal_good, Rt);
+check('K1', isequal(T0.turns, [0 0]) && all(abs(T0.roll_deg) < 1e-6) && all(abs(T0.axis_deg - 90) < 1e-6) && ...
+    strcmp(T0.calibration_id, 'cal_turns'), sprintf('turns %s, roll %s', mat2str(T0.turns), mat2str(T0.roll_deg, 4)));
+T4 = turns_of(rolled(cal_good, 4, 180), Rt);
+check('K2', isequal(T4.turns, [0 180]) && abs(abs(T4.roll_deg(2)) - 180) < 1e-6 && contains(T4.why{2}, 'roll'), ...
+    sprintf('view4 rolled 180: turns %s (%s)', mat2str(T4.turns), T4.why{2}));
+% the same rig in a turned world gives the same turns and rolls
+W = roty_deg(23) * rotx_deg(-41);
+qw = rolled(cal_good, 4, 180);
+for k = 1:4, qw.cameras(k).R_world_to_cam = qw.cameras(k).R_world_to_cam * W; end
+Tw = turns_of(qw, Rt);
+check('K3', isequal(Tw.turns, [0 180]) && max(abs(abs(Tw.roll_deg) - abs(T4.roll_deg))) < 1e-6, mat2str(Tw.roll_deg, 6));
+% 50 and 130 degrees decide; 90 does not, and says so
+T50 = turns_of(rolled(rolled(cal_good, 1, 50), 4, 130), Rt);
+T90 = turns_of(rolled(rolled(cal_good, 1, 90), 4, 180), Rt);
+check('K4', isequal(T50.turns, [0 180]) && isnan(T90.turns(1)) && T90.turns(2) == 180 && ...
+    contains(T90.why{1}, 'does not decide') && contains(T90.why{1}, '90.0'), T90.why{1});
+% a calibration that failed its checks, or a recipe that does not flip the
+% outer views as the calibration does, decides nothing
+write_json(fullfile(tdir, 'verdict.json'), struct('status', 'FAILED', 'metric_allowed', false));
+Tf = turns_of(cal_good, Rt);
+write_json(fullfile(tdir, 'verdict.json'), struct('status', 'PASSED', 'metric_allowed', true));
+Rn = Rt; Rn.orientation.outer_flip_lr = false;
+Tn = turns_of(cal_good, Rn);
+check('K5', all(isnan(Tf.turns)) && contains(Tf.why{1}, 'did not pass') && all(isnan(Tn.turns)) && ...
+    contains(Tn.why{2}, 'does not flip'), sprintf('%s | %s', Tf.why{1}, Tn.why{2}));
 
 %% applying it
 stage = fullfile(root, 'stage');
@@ -269,6 +323,24 @@ check('A6', ~r.ok && contains(r.err, 'scaled model') && isfile(marker) && ~isfol
 r = rabbit_calibration.apply_to_model(R, stage, cdir, 'colmap', run_cmd, reader, @log_note);
 check('A7', r.ok && r.applied && numel(r.commands_run) == 1 && contains(r.commands_run{1}, 'model_transformer') && ...
     ~isfile(marker) && ~isfolder(fullfile(stage, 'model_units')), 'the command is recorded, and the old model goes only at the end');
+% a gross misfit: one view's mirror turned 20 degrees fails the step, the
+% record and the message name the numbers, and the model is not scaled
+images20 = known_model(truth, scale, prefixes, 8);
+for id20 = 3:4:32
+    im20 = images20(id20);
+    R20 = rotx_deg(20) * rabbit_calibration.quat_to_rot(im20.qvec);
+    C20 = -rabbit_calibration.quat_to_rot(im20.qvec)' * im20.tvec;
+    im20.qvec = rotm2q(R20); im20.tvec = -R20 * C20;
+    images20(id20) = im20;
+end
+rmdir(fullfile(stage, 'model'), 's'); mkdir(fullfile(stage, 'model'));
+reader20 = @(dir_path) stub_reader(dir_path, images20, scale, f);
+r = rabbit_calibration.apply_to_model(R, stage, cdir, 'colmap', run_cmd, reader20, @log_note);
+ms = jsondecode(fileread(fullfile(stage, 'metric_scale.json')));
+rs = cellstr(ms.reasons);
+check('A8', ~r.ok && r.exit_code == 1 && contains(r.err, 'does not match calibration') && ...
+    contains(r.err, '(limit 10)') && ~r.applied && ~ms.applied && strcmp(rs{1}, r.err) && ...
+    isempty(r.commands_run) && exist(fullfile(stage, 'model', 'scaled.txt'), 'file') == 0, r.err);
 check('A5c', isequal(rabbit_calibration.model_focals(imsp, camsp, {'a_'}), [8000 8100]), 'both focal lengths of a PINHOLE camera are read');
 
 %% pixel size
@@ -734,8 +806,7 @@ pl = rabbit_calibration.position_line(struct('path', fullfile('x', 'cut_tiffs_ca
 tab_code = fileread(which('rabbit_reconstruction_tab'));
 cal_code = fileread(which('rabbit_calibration'));
 check('P13', strcmp(pl, ['Frame position used for cut_tiffs_calibration_14h-12m-15s.tif: 0 px down, 0 px right in the ' ...
-    'reconstruction image: placed by the cut from the region dialog''s line-up (not shifted again). If it is wrong, ' ...
-    'correct it with Position... and calibrate again.']) && contains(tab_code, 'lines{end + 1} = rabbit_calibration.position_line(r(k));') && ...
+    'reconstruction image: placed by the cut from the region dialog''s line-up (not shifted again).']) && contains(tab_code, 'lines{end + 1} = rabbit_calibration.position_line(r(k));') && ...
     contains(cal_code, 'txt{end+1} = rabbit_calibration.position_line(r(k));'), pl);
 fprintf('PROBE_CALIBRATION RESULT: %d passed, %d failed\n', pass, fail);
 if fail > 0
@@ -807,6 +878,11 @@ end
 function R = roty_deg(d)
 c = cosd(d); s = sind(d);
 R = [c 0 s; 0 1 0; -s 0 c];
+end
+
+function R = rotz_deg(d)
+c = cosd(d); s = sind(d);
+R = [c -s 0; s c 0; 0 0 1];
 end
 
 function [c, truth] = known_result(f, D)

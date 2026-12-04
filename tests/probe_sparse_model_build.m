@@ -81,6 +81,11 @@ function probe_sparse_model_build
 %       as work/final_known_turns and the orientation builds run.
 %   K3  both outer tiles choose the same turn: that orientation build
 %       becomes the final build and only the rig pass runs on it.
+%   C1  a run with a calibration whose view 4 camera is rolled 180 degrees
+%       against view 3: the turns (0, 180) come from the calibration, one
+%       build, no orientation builds, no known turns; the rolls and the
+%       source are recorded. A roll of 90 degrees on view 1 leaves that
+%       tile to the orientation builds, and the stage log says so.
 %   G1-G3 the step 2 controls of the app (headless; OM_SFM_SKIP_GUI=1 skips).
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_sparse_model_build"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
@@ -585,6 +590,73 @@ record('K3 same turn for both outer tiles: orientation build reused as final (8 
     sum(startsWith(callsk3, 'feature_extractor')) == 8 && sum(startsWith(callsk3, 'rig_configurator')) == 1 && ...
     ~isfolder(fullfile(wk3, 'orient_turn0')) && isfolder(fullfile(wk3, 'final', 'pass1_seed1')) && ...
     logical(Sk3.final.rig_used), sprintf('%s | %d calls', k3_err, numel(callsk3)));
+
+%% C1 the turns from the run's calibration
+% A calibration of four cameras 90 degrees apart about the vertical; view
+% 4's camera rolled 180 degrees about its axis. Whether the fake model then
+% matches the calibration is not what is checked here (the stage result is
+% printed only); the turns are decided before that comparison.
+cal_c1 = fullfile(root, 'cal_c1');
+cams_c1 = struct('tile', {}, 'focal_px', {}, 'k1', {}, 'pp_tile_px', {}, 'R_world_to_cam', {}, ...
+    'centre_mm', {}, 'det_R', {}, 'rmse_px', {});
+for k = 1:4
+    a = 90 * (k - 1);
+    Rc = [cosd(a) 0 sind(a); 0 1 0; -sind(a) 0 cosd(a)];
+    if k == 4, Rc = diag([-1 -1 1]) * Rc; end
+    cams_c1(k) = struct('tile', sprintf('tile%d', k), 'focal_px', 8000, 'k1', 0, 'pp_tile_px', [32; 24], ...
+        'R_world_to_cam', Rc, 'centre_mm', -Rc' * [0; 0; 1000], 'det_R', 1, 'rmse_px', 0.9);
+end
+cal_struct = struct('schema', rabbit_calibration.RESULT_SCHEMA, 'lens', struct('focal_px', 8000, 'k1', 0), ...
+    'target', struct('type', 'PuzzleBoardCube', 'n_points', 7, 'edge_mm', 30), 'cameras', cams_c1, ...
+    'rig', struct(), 'residual', struct('rmse_px', 0.9), 'observations', struct('kept_fraction', 0.92), ...
+    'holdout', []);
+    function write_cal(dir_path, c)
+        if ~isfolder(dir_path), mkdir(dir_path); end
+        write_txt(fullfile(dir_path, 'calibration.json'), jsonencode(c));
+        write_txt(fullfile(dir_path, 'verdict.json'), jsonencode(struct('status', 'PASSED', 'metric_allowed', true)));
+        write_txt(fullfile(dir_path, 'spec.json'), jsonencode(struct('windows', [1 100; 101 180; 181 300; 301 364], ...
+            'size_source', 'stated', 'calibration_id', name_of(dir_path))));
+    end
+write_cal(cal_c1, cal_struct);
+rc1 = 'run_c1_calibration';
+tab.create_run(rc1, struct('image_list', cut, 'roi_json', roi_json, 'sparse_source', 'built', 'sfm_recipe', R, ...
+    'calibration_dir', cal_c1));
+tab.record_run(rc1, 'CREATED');
+tab.run_stage(rc1, 'sparse_prep');
+setenv('OM_FAKE_COLMAP_MODEL', fullfile(models, 'auto'));
+setenv('OM_FAKE_COLMAP_LOG', fullfile(root, 'fake_calls_c1.log'));
+[c1_ok, c1_err] = tab.run_stage(rc1, 'sparse_build');
+callsc1 = strsplit(strtrim(fileread(fullfile(root, 'fake_calls_c1.log'))), newline);
+wc1 = fullfile(rdir(rc1), 'stages', 'sparse_build', 'work');
+Oc1 = jsondecode(fileread(fullfile(rdir(rc1), 'stages', 'sparse_build', 'model_summary.json'))).orientation;
+reqc1 = cellstr(Oc1.requested);
+record('C1 turns from the calibration (view 4 rolled 180): 0 / 180, one build (4 feature extractions), no orientation builds, rolls recorded', ...
+    isequal(reshape(Oc1.turns, 1, []), [0 180]) && sum(startsWith(callsc1, 'feature_extractor')) == 4 && ...
+    ~isfolder(fullfile(wc1, 'orient_turn0')) && ~isfolder(fullfile(wc1, 'orient_turn180')) && ...
+    all(startsWith(reqc1, 'calibration cal_c1')) && isempty(Oc1.known) && isstruct(Oc1.calibration) && ...
+    abs(abs(Oc1.calibration.roll_deg(2)) - 180) < 1e-6 && abs(Oc1.calibration.roll_deg(1)) < 1e-6, ...
+    sprintf('stage %d (%s) | turns %s | %d calls', c1_ok, c1_err, mat2str(Oc1.turns), numel(callsc1)));
+% view 1 rolled 90 degrees: that tile is left to the orientation builds
+cal_c1b = fullfile(root, 'cal_c1b');
+cal_b = cal_struct;
+cal_b.cameras(1).R_world_to_cam = [0 -1 0; 1 0 0; 0 0 1] * cal_b.cameras(1).R_world_to_cam;
+write_cal(cal_c1b, cal_b);
+rc1b = 'run_c1b_ambiguous';
+tab.create_run(rc1b, struct('image_list', cut, 'roi_json', roi_json, 'sparse_source', 'built', 'sfm_recipe', Rn, ...
+    'calibration_dir', cal_c1b));
+tab.record_run(rc1b, 'CREATED');
+tab.run_stage(rc1b, 'sparse_prep');
+setenv('OM_FAKE_COLMAP_LOG', fullfile(root, 'fake_calls_c1b.log'));
+tab.run_stage(rc1b, 'sparse_build');
+callsc1b = strsplit(strtrim(fileread(fullfile(root, 'fake_calls_c1b.log'))), newline);
+Oc1b = jsondecode(fileread(fullfile(rdir(rc1b), 'stages', 'sparse_build', 'model_summary.json'))).orientation;
+logc1b = fileread(fullfile(rdir(rc1b), 'logs', 'sparse_build.log'));
+reqc1b = cellstr(Oc1b.requested);
+record('C1b a 90 degree roll on view 1: orientation builds for that tile, the right tile from the calibration, said in the log', ...
+    sum(startsWith(callsc1b, 'feature_extractor')) > 4 && isfolder(fullfile(rdir(rc1b), 'stages', 'sparse_build', 'work', 'orient_turn180')) && ...
+    Oc1b.turns(2) == 180 && startsWith(reqc1b{2}, 'calibration') && isnan(Oc1b.calibration.turns(1)) && ...
+    contains(logc1b, 'does not decide the turn'), ...
+    sprintf('%d calls | turns %s', numel(callsc1b), mat2str(Oc1b.turns)));
 setenv('OM_FAKE_COLMAP_LOG', '');
 
 %% S5 guard fails on every seed; a view with no image fails
@@ -906,6 +978,11 @@ end
         end
         fprintf('%s %s %s\n', name, result, detail);
     end
+end
+
+function n = name_of(dir_path)
+% The last folder of a path (a calibration's id is its folder's name)
+[~, n] = fileparts(dir_path);
 end
 
 function st = stage_entry(m, name)

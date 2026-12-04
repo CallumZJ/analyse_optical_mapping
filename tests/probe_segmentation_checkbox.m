@@ -9,8 +9,9 @@ function probe_segmentation_checkbox
 %       Confirm polygon changes (the hidden-button regression)
 %   S2  ticked, Confirm area records apply, threshold and smoothen
 %   S3  the window opens again with the last choice; unticked is recorded
-%   S4  a Run's masks are written from the recorded settings into the
-%       reconstruction images' own cut, without a picker
+%   S4  ticked, a Run uses its own tissue masks (log Otsu) and records the
+%       threshold, smoothen and outline, marked as not applied; unticked,
+%       nothing is recorded and the recipe is unchanged
 % Usage: matlab -batch "addpath('<repo>'); addpath('<repo>/tests/helpers'); probe_segmentation_checkbox"
 pass = 0; fail = 0;
 main = seg_main_double();
@@ -48,33 +49,16 @@ s.ApplyToReconstructionCheckBox.Value = false;
 feval(s.ConfirmareaButton.ButtonPushedFcn, s.ConfirmareaButton, []);
 record('S3 opens with the last choice; unticked is recorded', was && ~main.processed_data.reconstruction_segmentation.apply, '');
 
-% S4: a cut of the reconstruction images (four views) and an ROI file
-root = tempname; mkdir(root);
-c2 = onCleanup(@() rmdir(root, 's'));
-cut = fullfile(root, 'cut_tiffs_reconstruction_rec');
-mkdir(cut);
-b4 = [1 1 20 15; 1 16 20 30; 21 1 40 15; 21 16 40 30];
-for v = 1:4
-    im = zeros(20, 15, 'uint16'); im(5:15, 4:12) = 1000;
-    imwrite(im, fullfile(cut, sprintf('rec_f001_view%d.tiff', v)));
-end
-js = fullfile(root, 'roi.json');
-rabbit_stack_io.save_roi_json(js, struct('schema_version', 1, 'region_bounds_src', b4, 'regions', 4, ...
-    'rotation', 3, 'rabbit_panoramic', true, 'source_dims', struct('height', H, 'width', W), ...
-    'coordinate_origin', 'top-left', 'unmirrored_coordinates', true, 'reconstruction_path', fullfile(root, 'rec.fits')));
-app = om_app_double();
-app.file_info = struct('file', fullfile(root, 'om.fits'), 'name', 'om.fits', 'path', root, 'type', '.fits');
-app.processed_data = struct('keep_area_poly', []);
-n_dlg = numel(getappdata(groot, 'om_headless_dialogs'));   % every file or folder picker is recorded there
-[ok, mroot, msg] = rabbit_segmentation_masks.write_for_run(app, js, cut, struct('threshold', 0.5, 'sigma_gauss', 1));
-pngs = dir(fullfile(mroot, '*.png'));
-m1 = [];
-if numel(pngs) == 4, m1 = imread(fullfile(mroot, 'rec_f001_view1.tiff.png')); end
-record('S4 Run masks: four COLMAP masks from the recorded settings, no picker', ok && numel(pngs) == 4 && ...
-    endsWith(mroot, 'masks_reconstruction_rec') && ~isempty(m1) && m1(10, 8) == 255 && m1(1, 1) == 0 && ...
-    numel(getappdata(groot, 'om_headless_dialogs')) == n_dlg, sprintf('%d, %s %s', ok, mroot, msg));
-d = rabbit_sfm_build.find_mask(mroot, 'rec_f001_view2.tiff');
-record('S4b the sparse build finds each image''s mask by its name', ~isempty(d), d);
+% S4: the run's masks and the segmentation record
+recipe = struct('masks', struct('use', false, 'source', 'folder', 'gauss_sigma', 2, 'dilate_px', 8));
+seg = struct('apply', true, 'threshold', 0.5, 'sigma_gauss', 1);
+pd = struct('keep_area_poly_vertices', {{[1 1; 10 1; 10 10]}});
+[r1, rec1] = rabbit_reconstruction_ui.segmentation_for_run(recipe, seg, pd);
+[r0, rec0] = rabbit_reconstruction_ui.segmentation_for_run(recipe, [], pd);
+record('S4 ticked: the run''s own log Otsu masks, the segmentation recorded and not applied; unticked: nothing', ...
+    r1.masks.use && strcmp(r1.masks.source, 'log_otsu') && rec1.threshold == 0.5 && rec1.sigma_gauss == 1 && ...
+    isequal(rec1.outline_vertices, pd.keep_area_poly_vertices) && ~rec1.applied_to_reconstruction_images && ...
+    isequal(r0, recipe) && isempty(rec0), jsonencode(rec1));
 
 fprintf('\nPROBE_SEGMENTATION_CHECKBOX RESULT: %d passed, %d failed\n', pass, fail);
 if fail > 0

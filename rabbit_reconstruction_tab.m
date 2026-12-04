@@ -1491,13 +1491,13 @@ classdef rabbit_reconstruction_tab < handle
             obj.write_state();
         end
 
-        function set_step2_inputs(obj, inputs)
+        function [ok, err] = set_step2_inputs(obj, inputs)
             %% Remember step 2's Reconstruction images and Regions file in the tab state
             % inputs: struct with images_dir and roi_json. Kept in
             % tab-state.json as state.step2_inputs, so they are there again
             % after a restart
             obj.state.step2_inputs = inputs;
-            obj.write_state();
+            [ok, err] = obj.write_state();
         end
 
         % ---- Rig calibration (pyCamSet) ----
@@ -2050,6 +2050,14 @@ classdef rabbit_reconstruction_tab < handle
                     'stage_order', {obj.stage_order_for_source('supplied', cloud_source, dense)});
             end
             if strcmp(sparse_source, 'built')
+                if isfield(inputs, 'segmentation') && isstruct(inputs.segmentation)
+                    % The segmentation window's settings, recorded only (not
+                    % applied to the reconstruction images)
+                    [ok, err, files] = obj.snapshot_text(jsonencode(inputs.segmentation, 'PrettyPrint', true), ...
+                        fullfile(run_dir, 'inputs', 'segmentation.json'));
+                    if ~ok, obj.remove_partial_run(run_dir); return; end
+                    snapshot.files = [snapshot.files, files];
+                end
                 if isfield(inputs, 'mask_dir') && ~isempty(inputs.mask_dir)
                     [ok, err, files] = obj.snapshot_dir(inputs.mask_dir, fullfile(run_dir, 'inputs', 'masks'));
                     if ~ok, obj.remove_partial_run(run_dir); return; end
@@ -8409,16 +8417,29 @@ classdef rabbit_reconstruction_tab < handle
                     known = [];
                 end
             end
+            % Outer view turns from the calibration's camera roll, if the
+            % run has one; otherwise the orientation builds decide them
+            cal_in = fullfile(run_dir, 'inputs', 'calibration');
+            cal_turns = [];
+            if isfolder(cal_in)
+                try
+                    cal_turns = rabbit_calibration.calibration_turns(cal_in, R);
+                catch ME
+                    obj.write_stage_note(run_dir, 'sparse_build', ...
+                        sprintf('the calibration''s turns could not be read (%s); orientation builds', ME.message));
+                end
+            end
             try
                 r = rabbit_sfm_build.build(R, stage_dir, prep_dir, obj.colmap_exe, obj.colmap_models_dir, ...
-                    @run_one, @(d) obj.read_sparse_model(d), @(t) obj.write_stage_note(run_dir, 'sparse_build', t), known);
+                    @run_one, @(d) obj.read_sparse_model(d), @(t) obj.write_stage_note(run_dir, 'sparse_build', t), ...
+                    known, cal_turns);
             catch ME
                 r = struct('ok', false, 'err', sprintf('The sparse model build stopped with an error: %s', ME.message), ...
                     'exit_code', 1, 'summary', struct(), 'commands_run', {{}});
             end
             % A run with a calibration: the rig of the model against the
-            % calibrated rig, and the model scaled to mm when they agree
-            cal_in = fullfile(run_dir, 'inputs', 'calibration');
+            % calibrated rig (a gross misfit fails the step), and the model
+            % scaled to mm when they agree
             if r.ok && isfolder(cal_in)
                 try
                     q = rabbit_calibration.apply_to_model(R, stage_dir, cal_in, obj.colmap_exe, @run_one, ...

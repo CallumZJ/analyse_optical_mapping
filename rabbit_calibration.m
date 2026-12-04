@@ -71,6 +71,12 @@ classdef rabbit_calibration
         RIG_GATE = struct('max_centre_residual_percent', 2.0, ...
             'max_angle_difference_deg', 2.5, 'max_baseline_spread_percent', 2.0, ...
             'max_focal_difference_percent', 0.5);
+        % Beyond these the sparse rig is not the calibrated rig and the
+        % Sparse model step fails (the gates above only decide mm scaling)
+        GROSS_MISFIT = struct('max_angle_difference_deg', 10, 'max_baseline_spread_percent', 5);
+        % Outer view turns: a roll within 60 degrees of 0 or 180 decides
+        % the turn; none is decided for axes more than 150 degrees apart
+        TURN_GATE = struct('max_roll_from_turn_deg', 60, 'max_axis_angle_deg', 150);
         TARGET_TYPES = {'PuzzleBoardCube', 'Ccube'};
     end
 
@@ -926,14 +932,6 @@ end
                 if isstruct(spec) && isfield(spec, 'lens_focal_mm') && isnumeric(spec.lens_focal_mm) && ...
                         isscalar(spec.lens_focal_mm)
                     txt{end} = sprintf('%s The spec''s lens_focal_mm %g is the nominal lens.', txt{end}, spec.lens_focal_mm);
-                    % Why the stated value is not the nominal lens's: the
-                    % sparse build's reason (rabbit_sfm_build)
-                    if c.lens.focal_px == 8000
-                        txt{end} = sprintf(['%s Nominal %g mm at %g %sm is %.0f px; 8000 px is the sparse build''s ' ...
-                            'round value inside an earlier self-calibration of the rig (7740%s8218 px), as a 50 mm lens ' ...
-                            'focused at the heart images a little longer than 50 mm.'], txt{end}, spec.lens_focal_mm, ...
-                            pitch, char(181), 1000 * spec.lens_focal_mm / pitch, char(8211));
-                    end
                 end
                 % The focal sweep's ends are not an uncertainty interval
                 try
@@ -990,25 +988,18 @@ end
                     s = rabbit_calibration.read_json(fullfile(dir_path, 'spec.json'));
                     r = s.recordings;
                     if iscell(r), r = rabbit_calibration.same_fields(r); end
-                    typed_any = false;
                     for k = 1:numel(r)
-                        if isfield(r(k), 'offset_source') && strcmp(r(k).offset_source, 'typed'), typed_any = true; end
                         if isfield(r(k), 'frame_offset') && numel(r(k).frame_offset) == 2
                             txt{end+1} = rabbit_calibration.position_line(r(k)); %#ok<AGROW>
                         end
                     end
-                    if typed_any
-                        % Say which is the likely cause
-                        txt{end+1} = ['A typed position is the most likely cause: this window asks the shift in the ' ...
-                            'reconstruction image, the region dialog in the optical mapping image. Check it with Position....'];
-                    end
-                catch
+catch
                 end
             end
         end
 
         function t = position_line(rec)
-            %% "Frame position used for <file>: 0 px down, 0 px right in the reconstruction image: <how>. If it is wrong, ..."
+            %% "Frame position used for <file>: 0 px down, 0 px right in the reconstruction image: <how>."
             % rec: a spec recording (path, frame_offset, offset_note). One
             % sentence for the calibration window right after Run
             % (run_calibration) and for the saved lines.
@@ -1016,7 +1007,7 @@ end
             how = '';
             if isfield(rec, 'offset_note') && ~isempty(rec.offset_note), how = [': ' char(rec.offset_note)]; end
             t = sprintf(['Frame position used for %s%s: %d px down, %d px right in the ' ...
-                'reconstruction image%s. If it is wrong, correct it with Position... and calibrate again.'], ...
+                'reconstruction image%s.'], ...
                 nm, ex, rec.frame_offset(1), rec.frame_offset(2), how);
         end
 
@@ -1227,9 +1218,8 @@ end
             if f.estimated
                 f.sweep_px = c.focal_sweep.focal_px(:)';
                 f.rmse_px = c.focal_sweep.rmse_px(:)';
-                f.derived = ['The rig was solved again at each focal length with the lens held, and mm per pixel at the ' ...
-                    'cube taken as distance / focal length. The focal length is stated, not measured: the reprojection ' ...
-                    'error hardly changes across this range.'];
+                f.derived = ['The rig was solved again at each focal length with the lens held; mm per pixel at the ' ...
+                    'cube = distance / focal length. The focal length is stated, not measured.'];
                 v = struct('tile', {}, 'min_percent', {}, 'max_percent', {});
                 for k = 1:4
                     e = rabbit_calibration.focal_effect(c, k, [], []);
@@ -1295,12 +1285,11 @@ end
             end
             if max(m.centre_residual_percent) > g.max_centre_residual_percent
                 why{end+1} = sprintf(['A camera of the sparse rig is %.1f %% of the rig''s size from the ' ...
-                    'calibrated one (limit %.1f %%): the camera or a mirror may have moved between the ' ...
-                    'recording and the calibration.'], max(m.centre_residual_percent), g.max_centre_residual_percent);
+                    'calibrated one (limit %.1f %%).'], max(m.centre_residual_percent), g.max_centre_residual_percent);
             end
             if max(abs(m.angle_difference_deg)) > g.max_angle_difference_deg
                 why{end+1} = sprintf(['An angle between two views differs by %.2f degrees from the calibration ' ...
-                    '(limit %.1f): the camera or a mirror may have moved.'], ...
+                    '(limit %.1f).'], ...
                     max(abs(m.angle_difference_deg)), g.max_angle_difference_deg);
             end
             if m.baseline_spread_percent > g.max_baseline_spread_percent
@@ -1308,6 +1297,116 @@ end
                     '(limit %.1f %%).'], m.baseline_spread_percent, g.max_baseline_spread_percent);
             end
             apply = isempty(why);
+        end
+
+        function t = gross_misfit(m, calibration_id)
+            %% Why the sparse rig is not the calibrated rig, or ''
+            g = rabbit_calibration.GROSS_MISFIT;
+            a = max(abs(m.angle_difference_deg));
+            b = m.baseline_spread_percent;
+            parts = {};
+            if a > g.max_angle_difference_deg
+                parts{end+1} = sprintf('an angle between two views differs by %.1f degrees (limit %g)', ...
+                    a, g.max_angle_difference_deg);
+            end
+            if b > g.max_baseline_spread_percent
+                parts{end+1} = sprintf('the distances between the cameras give scales that differ by %.1f %% (limit %g %%)', ...
+                    b, g.max_baseline_spread_percent);
+            end
+            t = '';
+            if ~isempty(parts)
+                t = sprintf('The sparse model''s camera rig does not match calibration %s: %s.', ...
+                    calibration_id, strjoin(parts, '; '));
+            end
+        end
+
+        function [roll, axis_deg] = outer_roll(c)
+            %% Roll of each outer camera about its optical axis against its inner neighbour (degrees)
+            % Left: View1 against View2; right: View4 against View3. The
+            % neighbour is swung onto the outer axis by the smallest rotation;
+            % what is left is the roll: about 0 when both views are the same
+            % way up, about 180 when one is upside down. axis_deg: angle
+            % between the optical axes (the swing is undefined near 180)
+            pairs = [1 2; 4 3];
+            roll = zeros(1, 2); axis_deg = zeros(1, 2);
+            for j = 1:2
+                Ro = c.cameras(pairs(j, 1)).R_world_to_cam;
+                Rn = c.cameras(pairs(j, 2)).R_world_to_cam;
+                zo = Ro(3, :)'; zn = Rn(3, :)';
+                axis_deg(j) = acosd(max(-1, min(1, zo' * zn)));
+                y = rabbit_calibration.swing(zn, zo) * Rn(2, :)';   % the neighbour's image "down", on this axis
+                yo = Ro(2, :)';
+                roll(j) = atan2d(cross(y, yo)' * zo, y' * yo);
+            end
+        end
+
+        function S = swing(a, b)
+            %% Smallest rotation taking unit vector a onto unit vector b (Rodrigues)
+            v = cross(a, b); s = norm(v); co = a' * b;
+            if s < 1e-12, S = eye(3); return; end
+            k = v / s;
+            K = [0 -k(3) k(2); k(3) 0 -k(1); -k(2) k(1) 0];
+            S = eye(3) + s * K + (1 - co) * K * K;
+        end
+
+        function T = calibration_turns(cal_dir, R)
+            %% The outer views' turns (0 / 180) from the chosen calibration's cameras
+            % The calibration's outer views are flipped left-right, the sparse
+            % build's turn 0, so a roll near 0 means turn 0 and near 180 turn
+            % 180. T.turns: [left right], NaN where the calibration does not
+            % decide. T.why: {left, right}, what decided each.
+            g = rabbit_calibration.TURN_GATE;
+            T = struct('calibration_id', '', 'turns', [NaN NaN], 'roll_deg', [NaN NaN], ...
+                'axis_deg', [NaN NaN], 'why', {{'', ''}});
+            % Name: spec.json's calibration_id, else the folder name
+            [~, T.calibration_id] = fileparts(cal_dir);
+            try
+                spec = rabbit_calibration.read_json(fullfile(cal_dir, 'spec.json'));
+                T.calibration_id = char(rabbit_calibration.opt(spec, 'calibration_id', T.calibration_id));
+            catch
+                % no readable spec: the folder name stays
+            end
+            [ok, err, c] = rabbit_calibration.read_result(cal_dir);
+            if ~ok
+                T.why = repmat({sprintf('calibration %s cannot be read (%s)', T.calibration_id, err)}, 1, 2);
+                return;
+            end
+            try
+                v = rabbit_calibration.read_json(fullfile(cal_dir, 'verdict.json'));
+                passed = isstruct(v) && isfield(v, 'metric_allowed') && logical(v.metric_allowed);
+            catch
+                passed = false;
+            end
+            if ~passed
+                T.why = repmat({sprintf('calibration %s did not pass its checks', T.calibration_id)}, 1, 2);
+                return;
+            end
+            if ~(isfield(R, 'orientation') && isfield(R.orientation, 'outer_flip_lr') && logical(R.orientation.outer_flip_lr))
+                T.why = repmat({['the recipe does not flip the outer views left-right, as the calibration''s ' ...
+                    'are, so its turns do not apply']}, 1, 2);
+                return;
+            end
+            [T.roll_deg, T.axis_deg] = rabbit_calibration.outer_roll(c);
+            side = {'left', 'right'};
+            for j = 1:2
+                r = abs(T.roll_deg(j));
+                if T.axis_deg(j) > g.max_axis_angle_deg
+                    T.why{j} = sprintf(['calibration %s: the %s outer camera looks %.0f degrees away from its ' ...
+                        'neighbour, so its roll is not defined'], T.calibration_id, side{j}, T.axis_deg(j));
+                elseif r <= g.max_roll_from_turn_deg
+                    T.turns(j) = 0;
+                    T.why{j} = sprintf('calibration %s: roll %.1f degrees against the neighbouring view', ...
+                        T.calibration_id, T.roll_deg(j));
+                elseif r >= 180 - g.max_roll_from_turn_deg
+                    T.turns(j) = 180;
+                    T.why{j} = sprintf('calibration %s: roll %.1f degrees against the neighbouring view', ...
+                        T.calibration_id, T.roll_deg(j));
+                else
+                    T.why{j} = sprintf(['calibration %s: roll %.1f degrees against the neighbouring view, between ' ...
+                        '%g and %g, so it does not decide the turn'], T.calibration_id, T.roll_deg(j), ...
+                        g.max_roll_from_turn_deg, 180 - g.max_roll_from_turn_deg);
+                end
+            end
         end
 
         function [r, tc] = apply_to_model(R, stage_dir, cal_dir, colmap_exe, run_cmd, reader, note)
@@ -1366,6 +1465,14 @@ end
             note(sprintf('sparse rig against calibration %s: scale %.5g mm per unit, %.2f %% spread between baselines, largest camera misfit %.2f %%, largest angle difference %.2f degrees', ...
                 rec.calibration_id, m.scale_mm_per_unit, m.baseline_spread_percent, ...
                 max(m.centre_residual_percent), max(abs(m.angle_difference_deg))));
+            % Gross misfit: record why and stop, leaving the model unscaled
+            gross = rabbit_calibration.gross_misfit(m, rec.calibration_id);
+            if ~isempty(gross)
+                rec.reasons = [{gross}, why];
+                rabbit_sfm_build.write_text(out, jsonencode(rec, 'PrettyPrint', true));
+                r.ok = false; r.exit_code = 1; r.err = gross;
+                return;
+            end
             if ~apply
                 rabbit_sfm_build.write_text(out, jsonencode(rec, 'PrettyPrint', true));
                 return;

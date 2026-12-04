@@ -85,10 +85,38 @@ classdef rabbit_calibration_scale
         function offer_after_cut(app)
             %% After the cut: calibrate the rig now from the calibration recording loaded with the data
             % Nothing is asked when no calibration recording was loaded.
-            if ~rabbit_calibration_scale.bound(app), return; end
+            % Otherwise errors are shown too, not left to the command window.
             if ~isfield(app.data, 'calibration_source') || isempty(app.data.calibration_source), return; end
+            try
+                rabbit_calibration_scale.offer_after_cut_body(app);
+            catch ME
+                try
+                    uialert(app.opticalmappingUIFigure, sprintf(['The rig calibration could not be offered after the ' ...
+                        'cut: %s Calibrate with Calibrate... in the Reconstruction tab (step 2).'], ME.message), ...
+                        'Rig calibration');
+                catch
+                    % a test double without a window
+                end
+            end
+        end
+
+        function offer_after_cut_body(app)
+            %% offer_after_cut once a calibration recording is known to be loaded
             fig = app.opticalmappingUIFigure;
+            rabbit_cut_tiffs.raise_window(app);
             [~, nm, ex] = fileparts(char(app.data.calibration_source));
+            % The cut runs before the Reconstruction tab has the new recording
+            try
+                app.recon.reconstruction_ensure_bound();
+            catch
+                % bound() below says whether it worked
+            end
+            if ~rabbit_calibration_scale.bound(app)
+                uialert(fig, sprintf(['%s%s was loaded as the calibration recording, but the rig cannot be ' ...
+                    'calibrated yet: the Reconstruction tab has no dataset for this recording. Calibrate later ' ...
+                    'with Calibrate... in the Reconstruction tab (step 2).'], nm, ex), 'Rig calibration', 'Icon', 'info');
+                return;
+            end
             why = rabbit_calibration_scale.window_ready(app);
             if ~isempty(why)
                 uialert(fig, sprintf(['%s%s was loaded as the calibration recording, but the rig cannot be ' ...
@@ -110,10 +138,7 @@ classdef rabbit_calibration_scale
             else
                 use = '';
                 opts = {'Calibrate now...', 'Later'};
-                msg = sprintf(['%s%s was loaded as the calibration recording. Calibrate the rig now? You type ' ...
-                    'the cube edge in the calibration window. The Reconstruction tab then uses this calibration, ' ...
-                    'so it is not run again there, and its pixel size of each view can fill in the Conduction ' ...
-                    'Velocity tab.'], nm, ex);
+                msg = sprintf('%s%s was loaded as the calibration recording. Calibrate the rig now?', nm, ex);
             end
             answer = uiconfirm(fig, msg, 'Rig calibration', 'Options', opts, ...
                 'DefaultOption', numel(opts), 'CancelOption', numel(opts));
@@ -518,9 +543,8 @@ classdef rabbit_calibration_scale
             W0 = sum(w);
             b = rabbit_calibration_scale.binning_of(app);
             if abs(W0 / b - W) > 2   % binning rounds each size up: at most a pixel a step
-                why = sprintf(['The map is %d pixels wide, but its four regions make %d pixels at binning %g: it was ' ...
-                    'cropped or turned after the regions were set, so the app cannot tell which pixels belong to ' ...
-                    'which view. Set the regions again.'], W, W0, b);
+                why = sprintf(['The map is %d pixels wide, but its four regions make %d pixels at binning %g, so ' ...
+                    'its pixels cannot be given to the views. Set the regions again.'], W, W0, b);
                 return;
             end
             [~, ~, rank] = unique(double(app.data.region_bounds(:, 2)));
@@ -705,8 +729,8 @@ classdef rabbit_calibration_scale
                 txt = sprintf('Cube edge %g mm (as typed). %s', s.edge_mm, depth_words);
             end
             tip = {sprintf(['The size of a map pixel at the depth of the calibration cube''s middle, %s mm from ' ...
-                'the cameras (View1 to View4). The heart surface lies at another depth, so a pixel there is another ' ...
-                'size; a reconstruction run measures it on the heart surface (outputs\\metric\\pixel_size.json).'], ...
+                'the cameras (View1 to View4), not at the heart surface. A reconstruction run measures it on the ' ...
+                'heart surface (outputs\\metric\\pixel_size.json).'], ...
                 strjoin(arrayfun(@(x) sprintf('%.0f', x), s.depth_mm, 'UniformOutput', false), '/')), ...
                 sprintf('Binning %g and the frame scale %g against the reconstruction recording are included.', ...
                 r.binning, s.fov_scale), ...
@@ -780,8 +804,8 @@ classdef rabbit_calibration_scale
                 t = sprintf('on this run''s heart surface %s', per);   % some smaller, some larger: each view
             end
             tip = sprintf(['Heart surface against the cube, median pixel size per view of run %s ' ...
-                '(outputs\\metric\\pixel_size.json, same calibration): %s. Negative: smaller on the heart, which ' ...
-                'then lies nearer the cameras than the cube''s middle (size = depth / focal length).'], run_id, per);
+                '(outputs\\metric\\pixel_size.json, same calibration): %s. Negative: smaller on the heart surface.'], ...
+                run_id, per);
         end
 
         function t = one_source(app, src)
@@ -937,8 +961,8 @@ classdef rabbit_calibration_scale
             app.data.scale_single_source = '';
             app.data.scale_layout = '';
             msg = sprintf(['The regions now make %s, but the pixel size was set as %s. It was cleared ' ...
-                '(1 %s/pixel, not set) so that it is not carried over the wrong way: set it again with Input ' ...
-                'Scale, Measure length or Scale from calibration...'], names.(now_L), names.(old), ...
+                '(1 %s/pixel). Set it again with Input Scale, Measure length or Scale from calibration...'], ...
+                names.(now_L), names.(old), ...
                 rabbit_calibration_scale.um());
             uialert(app.opticalmappingUIFigure, msg, 'Pixel size cleared');
             rabbit_calibration_scale.history(app, ['Pixel size cleared: ' msg]);
