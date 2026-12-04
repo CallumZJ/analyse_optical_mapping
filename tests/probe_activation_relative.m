@@ -1,24 +1,25 @@
 function probe_activation_relative
-%% Probe: Visualise's "Relative to earliest (1st percentile)" activation option
+%% Probe: Visualise's "Zero at lower limit" activation option
 % Collin Snitchler
-% 25.11.2026
-% an activation option
-% "Relative to earliest (1st percentile)", OFF by default; caption when on:
-% "0 = earliest 1 % of faces". Display only. Driven through the app's Redo
+% 03.12.2026
+% "Zero at lower limit", ON by default (D50; it replaced "Relative to
+% earliest (1st percentile)"): each drawn time less the lower end of the
+% colour range in use (typed, recorded or auto); the Range box keeps the
+% times as projected. Display only. Driven through the app's Redo
 % projection, headless, on a copy of a completed run (as probe_cv_range).
-%   E1  the checkbox is under the activation panel, unticked; the drawn
-%       values are the projected ones; no "0 = earliest" in the caption
-%   E2  ticked: every drawn value minus the 1st percentile of the assigned
-%       faces' values; the automatic range moves with it; the colour bar
-%       says "activation (ms, 0 = earliest 1 % of faces)"; the caption
-%       says "0 = earliest 1 % of faces"
-%   E3  the low-confidence checkbox toggled while it is on keeps the
-%       offset; unticked again: the projected values, the range, the colour
-%       bar label from the record and no "0 = earliest" come back
+%   E1  the checkbox is under the activation panel, ticked; the drawn values
+%       are the projected ones less the range's lower end; the colour range
+%       starts at 0; the colour bar says "activation (ms, 0 = lower limit)"
+%       and the caption "0 = lower limit (<lo> ms as projected)"
+%   E2  unticked: the projected values, the range as projected, the colour
+%       bar label from the record and no "0 = lower limit"
+%   E3  the low-confidence checkbox toggled while it is on keeps the offset
 %   E4  the saved files do not change (activation_projected.cdf)
-%   E5  a typed range is shifted by the zero when ticked, the shifted
-%       values written into the Range box, and the caption says "range
-%       shifted with the zero"; unticked, the typed text comes back
+%   E5  a range typed while it is on: the zero moves to its lower end, the
+%       colours run from 0 to its width, the Range box keeps the typed text;
+%       unticked, the typed range as projected
+%   E6  the per-face CSV: activation_ms as projected, activation_shown_ms
+%       less the lower limit
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM and
 % OM_REDO_RUN as probe_reproject_redo.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_activation_relative" -noFigureWindows
@@ -79,8 +80,6 @@ box = findobj(fig, 'Tag', 'ReconstructionActivationRelative');
 low = findobj(fig, 'Tag', 'ReconstructionLowConfidence');
 d0 = getappdata(fig, 'reconstruction_activation');
 clim0 = ax.CLim;
-fd = tab.viewer_face_entry(fig, 'projected');
-p1 = prctile(double(fd.values(fd.assigned(:) & isfinite(fd.values(:)))), 1);
     function t = caption()
         [~, cav] = tab.viewer_activation_caption(fig, struct('activation_semantics', 'CANONICAL', ...
             'source_path', cdf, 'info', struct()));
@@ -90,25 +89,32 @@ p1 = prctile(double(fd.values(fd.assigned(:) & isfinite(fd.values(:)))), 1);
         t = char(string(ax.Colorbar.Label.String));
     end
 
-%% E1
+%% E1 (ticked by default)
 cap0 = caption();
-results = add(results, 'E1 the option is there, off; values as projected; no "0 = earliest"', isscalar(box) && ...
-    get(box, 'Value') == 0 && contains(get(box, 'String'), 'Relative to earliest (1st percentile)') && ...
-    ~contains(cap0, '0 = earliest') && strcmp(bar_label(), 'activation (ms from start of averaged window)'), ...
-    sprintf('label "%s"; 1st percentile %.3f ms', bar_label(), p1));
-
-%% E2
-set(box, 'Value', 1);
+lab0 = bar_label();
+set(box, 'Value', 0);
 box.Callback(box, []);
-d1 = getappdata(fig, 'reconstruction_activation');
-cap1 = caption();
-same_nan = isequal(isnan(d1.values), isnan(d0.values));
-shift_ok = same_nan && max(abs(d1.values(~isnan(d0.values)) - (d0.values(~isnan(d0.values)) - p1))) < 1e-9;
-results = add(results, 'E2 on: values minus the 1st percentile; range, colour bar and caption follow', shift_ok && ...
-    max(abs(ax.CLim - (clim0 - p1))) < 1e-9 && strcmp(bar_label(), 'activation (ms, 0 = earliest 1 % of faces)') && ...
-    contains(cap1, '0 = earliest 1 % of faces'), sprintf('CLim %s -> %s; %s', mat2str(clim0, 4), mat2str(ax.CLim, 4), cap1));
+dA = getappdata(fig, 'reconstruction_activation');
+climA = ax.CLim;                                     % the range as projected
+L = climA(1);
+capA = caption();
+labA = bar_label();
+same_nan = isequal(isnan(dA.values), isnan(d0.values));
+shift_ok = same_nan && max(abs(d0.values(~isnan(d0.values)) - (dA.values(~isnan(dA.values)) - L))) < 1e-9;
+results = add(results, 'E1 the option is there, ticked; values less the lower limit; colours from 0; label and caption', ...
+    isscalar(box) && strcmp(get(box, 'String'), 'Zero at lower limit') && shift_ok && ...
+    max(abs(clim0 - (climA - L))) < 1e-9 && abs(clim0(1)) < 1e-12 && ...
+    strcmp(lab0, 'activation (ms, 0 = lower limit)') && contains(cap0, '0 = lower limit (') && ...
+    contains(cap0, ' ms as projected)'), sprintf('lower limit %.3f ms; CLim %s; "%s"; %s', L, mat2str(clim0, 4), lab0, cap0));
+
+%% E2 (unticked)
+results = add(results, 'E2 off: values and range as projected, label from the record, no "0 = lower limit"', ...
+    all(isnan(dA.offset) | dA.offset == 0) && strcmp(labA, 'activation (ms from start of averaged window)') && ...
+    ~contains(capA, '0 = lower limit'), sprintf('label "%s"; CLim %s', labA, mat2str(climA, 4)));
 
 %% E3
+set(box, 'Value', 1);
+box.Callback(box, []);
 low_ok = true;
 if isscalar(low) && strcmp(get(low, 'Enable'), 'on')
     v_before = get(low, 'Value');
@@ -119,39 +125,48 @@ if isscalar(low) && strcmp(get(low, 'Enable'), 'on')
     st = st(strcmp({st.role}, 'projected'));
     want = st.hidden;
     if 1 - v_before == 1, want = st.all; end
-    low_ok = isequaln(d2.values, want - p1);
+    low_ok = isequaln(d2.values, want - d2.offset) && abs(d2.offset - L) < 1e-9;
     set(low, 'Value', v_before);
     low.Callback(low, []);
 end
-set(box, 'Value', 0);
-box.Callback(box, []);
 d3 = getappdata(fig, 'reconstruction_activation');
-results = add(results, 'E3 the low-confidence toggle keeps the offset; off again restores values, range, label', low_ok && ...
-    isequaln(d3.values, d0.values) && max(abs(ax.CLim - clim0)) < 1e-9 && ...
-    strcmp(bar_label(), 'activation (ms from start of averaged window)') && ~contains(caption(), '0 = earliest'), ...
-    sprintf('low-confidence checked: %d; label "%s"', isscalar(low) && strcmp(get(low, 'Enable'), 'on'), bar_label()));
+results = add(results, 'E3 the low-confidence toggle keeps the offset; ticked again: the same values and range', low_ok && ...
+    isequaln(d3.values, d0.values) && max(abs(ax.CLim - clim0)) < 1e-9, ...
+    sprintf('low-confidence checked: %d', isscalar(low) && strcmp(get(low, 'Enable'), 'on')));
 
 %% E4
 results = add(results, 'E4 the saved files do not change', strcmp(fileread(cdf), cdf_before), '');
 
-%% E5 (R3)
+%% E5
 lim_box = findobj(fig, 'Tag', 'ReconstructionActivationLimits');
-typed = sprintf('%g %g', round(p1 + 10), round(p1 + 60));
+typed = sprintf('%g %g', round(L + 10), round(L + 60));
+tv = str2num(typed); %#ok<ST2NM>
 set(lim_box, 'String', typed);
 lim_box.Callback(lim_box, []);
-want = round(str2num(typed) - p1, 2); %#ok<ST2NM>
-set(box, 'Value', 1);
-box.Callback(box, []);
-on_txt = get(lim_box, 'String');
+d5 = getappdata(fig, 'reconstruction_activation');
 cap5 = caption();
-ok5 = max(abs(str2num(on_txt) - want)) < 1e-9 && max(abs(ax.CLim - want)) < 1e-9 && ...
-    contains(cap5, 'range shifted with the zero'); %#ok<ST2NM>
+ok5 = strcmp(get(lim_box, 'String'), typed) && max(abs(ax.CLim - [0, tv(2) - tv(1)])) < 1e-9 && ...
+    abs(d5.offset - tv(1)) < 1e-9 && contains(cap5, sprintf('0 = lower limit (%s ms as projected)', tab.viewer_number(tv(1))));
 set(box, 'Value', 0);
 box.Callback(box, []);
-ok5 = ok5 && strcmp(get(lim_box, 'String'), typed) && max(abs(ax.CLim - str2num(typed))) < 1e-9 && ...
-    ~contains(caption(), 'range shifted'); %#ok<ST2NM>
-results = add(results, 'E5 a typed range moves with the zero, into the box; caption names it; back on untick', ok5, ...
-    sprintf('typed "%s", ticked "%s", back "%s"', typed, on_txt, get(lim_box, 'String')));
+ok5 = ok5 && strcmp(get(lim_box, 'String'), typed) && max(abs(ax.CLim - tv)) < 1e-9;
+results = add(results, 'E5 a typed range moves the zero to its lower end; the box keeps the typed times', ok5, ...
+    sprintf('typed "%s": CLim %s', typed, mat2str(ax.CLim, 4)));
+
+%% E6
+set(box, 'Value', 1);
+box.Callback(box, []);
+d6 = getappdata(fig, 'reconstruction_activation');
+csv = [tempname '.csv'];
+csv_cleanup = onCleanup(@() delete(csv));
+tab.viewer_face_csv(fig, csv);
+T = readtable(csv, 'VariableNamingRule', 'preserve');
+a_ms = T.activation_ms;
+s_ms = T.activation_shown_ms;
+ok6 = any(isfinite(a_ms)) && isequal(isnan(a_ms), isnan(s_ms)) && ...
+    max(abs(s_ms(isfinite(a_ms)) - (a_ms(isfinite(a_ms)) - d6.offset))) < 1e-6;
+results = add(results, 'E6 per-face CSV: activation_ms as projected, activation_shown_ms less the lower limit', ok6, ...
+    sprintf('offset %.3f ms, %d faces with a value', d6.offset, nnz(isfinite(a_ms))));
 
 %% Summary
 n_pass = sum([results.ok]);

@@ -10,7 +10,8 @@ function probe_visualise_face_csv
 %   C1  Save... offers CSV among its file types; a .csv name writes the
 %       per-face data, not a picture
 %   C2  the header: face, activation_ms, cv_image_plane_m_s, cv_surface_m_s,
-%       activation_class, activation_views, cv_class, cv_views
+%       activation_class, activation_views, cv_class, cv_views,
+%       activation_shown_ms, apd_ms, apd_class, apd_views
 %       (one class and one views column per role); one row per
 %       mesh face, face = 1..n
 %   C3  the values read back are the projection's: activation as projected
@@ -101,7 +102,8 @@ txt = txt(strlength(txt) > 0);
 rp = fullfile(run_dir, 'outputs', 'reprojection');
 fa = read_cdf_values(fullfile(rp, 'activation_projected.cdf'));
 n = numel(fa);
-want_head = "face,activation_ms,cv_image_plane_m_s,cv_surface_m_s,activation_class,activation_views,cv_class,cv_views";   % R2
+want_head = "face,activation_ms,cv_image_plane_m_s,cv_surface_m_s,activation_class,activation_views,cv_class,cv_views," + ...
+    "activation_shown_ms,apd_ms,apd_class,apd_views";   % R2; D50 columns appended
 cells = split(txt(2:end), ',');
 results = add(results, 'C2 header with units, one row per face, face = 1..n', txt(1) == want_head && ...
     size(cells, 1) == n && isequal(str2double(cells(:, 1)), (1:n)'), sprintf('%s; %d rows, %d faces', txt(1), numel(txt) - 1, n));

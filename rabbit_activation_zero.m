@@ -121,5 +121,68 @@ classdef rabbit_activation_zero
                 t = 'activation (ms)';
             end
         end
+
+        function set_type(app, name)
+            %% The kind of map now in activation_map: Generate map's Type in lower case ('' = not known)
+            app.processed_data.map_type = lower(strtrim(char(name)));
+        end
+
+        function t = type_of(app)
+            %% The kind of map in activation_map ('' when not known)
+            t = '';
+            try
+                if isfield(app.processed_data, 'map_type'), t = char(app.processed_data.map_type); end
+            catch
+            end
+        end
+
+        function tf = is_activation(app)
+            %% False only when the map is known to be another kind (APD, df/dt max, ...)
+            t = rabbit_activation_zero.type_of(app);
+            tf = isempty(t) || strcmp(t, 'activation time');
+        end
+
+        function swap_previous_type(app)
+            %% Undo filtering: the kind of map goes back with the map
+            prev = '';
+            if isfield(app.processed_data, 'previous_map_type'), prev = char(app.processed_data.previous_map_type); end
+            app.processed_data.previous_map_type = rabbit_activation_zero.type_of(app);
+            app.processed_data.map_type = prev;
+        end
+
+        function v = ask(app, lo)
+            %% New zero's value: the dialog pre-filled with the lower Y limit lo; [] when cancelled
+            answer = inputdlg('Enter new zero value:', 'Zero input', [1 35], {num2str(lo, 12)});
+            v = [];
+            if isempty(answer), return; end
+            x = str2double(answer{1});
+            if isscalar(x) && isfinite(x)
+                v = x;
+            else
+                uialert(app.opticalmappingUIFigure, 'Enter a number.', 'New zero');
+            end
+        end
+
+        function lim = shifted_limits(lim, v, map)
+            %% The colour limits after New zero v: both moved by v, the lower one at least 0
+            % (the Lower Y limit fields take no negative value). A range
+            % left empty: 0 to the map's maximum.
+            lim = double(lim(:)') - v;
+            lim(1) = max(0, lim(1));
+            if ~(lim(2) > lim(1))
+                mx = double(max(map(:), [], 'omitnan'));
+                if isempty(mx) || ~isfinite(mx) || mx <= 0, mx = 1; end
+                lim = [0, mx];
+            end
+        end
+
+        function t = history_line(v, lo)
+            %% History after New zero v, the lower Y limit having been lo
+            if abs(v - lo) <= 1e-9 * max(1, abs(lo))
+                t = sprintf('New zero: %s ms (lower Y limit).', num2str(v, 12));
+            else
+                t = sprintf('New zero: %s ms.', num2str(v, 12));
+            end
+        end
     end
 end

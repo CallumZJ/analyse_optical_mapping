@@ -113,6 +113,9 @@ panoramic system: four views of one heart through mirrors, seen by one camera.
   colour ranges recorded at projection (`display_limits`), else auto: the
   1st-99th percentile of the values drawn, for the activation as for the CV
   panel; values outside show in their own colours. A typed range wins.
+- **APD on the mesh**: an APD map made on the Activation Map tab (Type APD) is
+  kept beside the activation map (`rabbit_apd_map.m`) and projected with the
+  activation map's weights (`apd_projected.ply`; its APD % is recorded).
 - **Activation spread caution**: Results and the activation caption warn when
   the 5-95 % spread of the activation the panel draws is above 80 ms (chosen
   for the rabbit data, not from a reference); a pacing cycle given in Step 2
@@ -565,7 +568,7 @@ checks that need no data still run. Their variables:
 
 | Variables | Probes | Data |
 |---|---|---|
-| `OM_REDO_DS`, `OM_REDO_STEM`, `OM_REDO_RUN` | probe_activation_relative, probe_activation_zero, probe_confidence_classes, probe_cv_arrow_gradient, probe_cv_arrows, probe_cv_projection, probe_cv_range, probe_cv_surface_speed, probe_edge_threshold, probe_export_visuals (X6), probe_reproject_redo, probe_results_box, probe_rhythm_marker (R3b), probe_saved_warnings, probe_view_orientation, probe_visualise_details_layout, probe_visualise_face_csv, probe_visualise_live_captions | a copy of `<stem>.matom` with a COMPLETED run: `<dataset folder>`, the stem, and the run id. A probe that changes it works on its own copy under `tempdir` (`tests/helpers/om_redo_copy.m`), removed afterwards; one that only reads it reads it in place and reports any change (`SHARED_COPY_CHANGED`) |
+| `OM_REDO_DS`, `OM_REDO_STEM`, `OM_REDO_RUN` | probe_activation_relative, probe_activation_zero, probe_apd_projection, probe_confidence_classes, probe_cv_arrow_gradient, probe_cv_arrows, probe_cv_projection, probe_cv_range, probe_cv_surface_speed, probe_edge_threshold, probe_export_visuals (X6), probe_reproject_redo, probe_results_box, probe_rhythm_marker (R3b), probe_saved_warnings, probe_view_orientation, probe_viewer_bottom_row, probe_visualise_details_layout, probe_visualise_face_csv, probe_visualise_live_captions | a copy of `<stem>.matom` with a COMPLETED run: `<dataset folder>`, the stem, and the run id. A probe that changes it works on its own copy under `tempdir` (`tests/helpers/om_redo_copy.m`), removed afterwards; one that only reads it reads it in place and reports any change (`SHARED_COPY_CHANGED`) |
 | `OM_EDGE_BASELINE_WEIFR` | probe_edge_threshold (E1b), probe_cv_projection (C1b) | the WEIFR baseline: a projection of those probes' map and frames at edge weight 0.55, made by `tests/helpers/make_weifr_edge_baseline.m` from the code to compare with (its `provenance.txt` names the commit and the filter variant); unset, E1b and C1b are reported as not run |
 | `OM_EDGE_MODE`, `OM_EDGE_REPO` | probe_edge_threshold | `OM_EDGE_MODE=baseline` writes the WEIFR baseline to `OM_EDGE_BASELINE_WEIFR` (the helper above sets both); `OM_EDGE_REPO` runs another app folder |
 | `OM_TEST_SPREAD_DS`, optional | probe_results_box, probe_visualise_live_captions | a dataset copy whose activation spreads more than 80 ms |
