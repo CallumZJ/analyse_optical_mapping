@@ -506,8 +506,9 @@ import check), or in the calibration window's two fields, or set
 
 ## Assembly tab (the rig with the vendors' CAD models)
 
-The rig published with the paper (the Zenodo package: an Autodesk Inventor
-assembly, its STEP file and the assembly guide) uses a stand-in for every
+The rig published with the paper (the package from JoVE, not part of this
+repository: an Autodesk Inventor assembly, its STEP file and the assembly
+guide) uses a stand-in for every
 bought part: a plain block with the part's outer size, because the vendors'
 CAD models may not be shared. The **Assembly** tab, right of
 Reconstruction/Reprojection, puts the models a user has downloaded into a
