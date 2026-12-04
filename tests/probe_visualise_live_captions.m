@@ -262,7 +262,7 @@ cap4 = caption(fig, 'projected');
 lim4 = findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').CLim;
 % the example is the 5th-95th percentile of the faces
 % shown, "or clear it for auto"
-w4 = ~isempty(regexp(cap4, 'white = later than the colour range; type a wider Range \(e\.g\. -?\d+ -?\d+\) or clear it for auto', 'once'));
+w4 = ~isempty(regexp(cap4, 'the top colour = later than the colour range too; type a wider Range \(e\.g\. -?\d+ -?\d+\) or clear it for auto', 'once'));
 w2 = strcmp(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2', 'View3', 'View4'}}, ...
     'iqr_ms', [4.8 5.2 4.2 4.9])), sprintf('2-D maps: middle half of each view within 4%s5 ms', char(8211))) && ...   % R12: no cause
     isempty(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1'}}, 'iqr_ms', 12))) && ...
@@ -403,10 +403,10 @@ ok17 = ok17 && strcmp(rabbit_reconstruction_tab.warning_tag([want_d ' as project
     'weight 0.30, default 0.55) (CV panel 4,088; see (i))']), 'WARN 3,820 steep-angle rim faces hidden');
 [out17, names17] = tab.viewer_out_colours('cv');
 sv17 = tab.viewer_saved_lines({'WARN 3 faces hidden (activation panel 4; see (i))', 'Rhythm: Paced', 'a (more in (i))'});
-ok17 = ok17 && isequal(out17, [0 0 0; 1 1 1]) && isequal(names17, {'black', 'white'}) && ...   % the CV outside colours
+ok17 = ok17 && isempty(out17) && isequal(names17, {'the bottom colour', 'the top colour'}) && ...   % the CV outside colours
     isequal(sv17, {'WARN 3 faces hidden (activation panel 4)', 'a'}) && ...   % S10
     strcmp(tab.viewer_arrows_line(), sprintf(['Arrows: direction lifted onto the surface (approximate); length ' ...
-    '0.4%s1 %s spacing; every arrow within the colour range'], char(8211), x)) && ...   % S10
+    '0.4%s1 %s spacing; outside the colour range at the end length'], char(8211), x)) && ...   % S10
     strcmp(rabbit_reconstruction_tab.cv_floor_words(3, 10), ['speeds below 0.3 m/s (distance max 3 mm / time max ' ...
     '10 ms) are not resolved; slow (transverse) conduction is not measured, so the median reads high']);   % T2
 results = add(results, 'L17 per-view WARNs in the captions, short tags with details off; the outside colours and arrow words', ...
@@ -598,13 +598,13 @@ function [ok, detail] = out_of_range(tab, fig, role, lim, suffix)
 key = 'reconstruction_activation';
 if strcmp(role, 'cv'), key = 'reconstruction_cv'; end
 d = getappdata(fig, key);
-[out, ~] = tab.viewer_out_colours(role);
+% outside values take the end colours of the panel's scale (as the 2-D
+% maps); white read as no data on the shaded mesh (owner, 3 Dec 2026)
 col = d.handle.FaceVertexCData;
 hi = isfinite(d.values) & d.values > lim(2);
 lo = isfinite(d.values) & d.values < lim(1);
-inside = isfinite(d.values) & ~hi & ~lo;
-own = all(ismember(col(hi, :), out(2, :), 'rows')) && all(ismember(col(lo, :), out(1, :), 'rows')) && ...
-    ~any(ismember(col(inside, :), out, 'rows'));
+own = all(ismember(col(hi, :), d.cmap(end, :), 'rows')) && all(ismember(col(lo, :), d.cmap(1, :), 'rows')) && ...
+    ~any(ismember(col(hi | lo, :), [0.75 0.75 0.75; 1 1 1], 'rows'));
 f = d.handle.Faces;
 n_hi = nnz(any(hi(f), 2));
 n_lo = nnz(any(lo(f), 2));

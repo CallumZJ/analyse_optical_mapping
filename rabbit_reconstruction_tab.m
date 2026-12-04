@@ -223,6 +223,42 @@ classdef rabbit_reconstruction_tab < handle
     end
 
     methods (Static)
+        function s = file_signature(paths)
+            %% A signature of files or folders for the tab's caches ('' if none exists)
+            % A file up to 4 MB: its size and the CRC-32 of its content (a
+            % manifest rewritten within the same second at the same size,
+            % PENDING to RUNNING, must not look unchanged). A larger file:
+            % its size and modification time in milliseconds. A folder: its
+            % files' names, sizes and times in milliseconds (not subfolders).
+            parts = {};
+            for k = 1:numel(paths)
+                p = paths{k};
+                if exist(p, 'file') == 2
+                    d = dir(p);
+                    jf = java.io.File(p);
+                    if d.bytes <= 4 * 2^20
+                        fid = fopen(p, 'r');
+                        if fid < 0, continue; end
+                        raw = fread(fid, inf, 'uint8=>int8');
+                        fclose(fid);
+                        crc = java.util.zip.CRC32();
+                        if ~isempty(raw), crc.update(raw); end
+                        parts{end + 1} = sprintf('%s:%d:c%d', p, d.bytes, crc.getValue()); %#ok<AGROW>
+                    else
+                        parts{end + 1} = sprintf('%s:%d:t%d', p, d.bytes, jf.lastModified()); %#ok<AGROW>
+                    end
+                elseif exist(p, 'dir') == 7
+                    d = dir(p);
+                    d = d(~[d.isdir]);
+                    if isempty(d), continue; end
+                    tms = arrayfun(@(x) java.io.File(fullfile(p, x.name)).lastModified(), d);
+                    parts{end + 1} = sprintf('%s:%d:%d:%d:%d', p, numel(d), sum([d.bytes]), max(tms), ...
+                        sum(mod(double(tms), 1e6))); %#ok<AGROW>
+                end
+            end
+            s = strjoin(parts, '|');
+        end
+
         function name = this_computer()
             %% Name of this computer, as written into a run lock
             % '' when it cannot be found; a lock naming a computer is then
@@ -1348,6 +1384,35 @@ classdef rabbit_reconstruction_tab < handle
             if isnumeric(record_fps) && isscalar(record_fps) && isfinite(record_fps) && record_fps > 0
                 cap = max(1, round(record_fps));
             end
+        end
+
+        function keep = viewer_data_cut(faces, has_value)
+            %% Faces kept by the atria cut: those without data that reach the open edge are left out
+            % has_value: per vertex. A face has data when its three vertices
+            % have values; faces without data joined by edges to the mesh's
+            % open edge are the part the projection does not reach. Holes
+            % without data inside the data are kept.
+            nf = size(faces, 1);
+            keep = true(nf, 1);
+            if nf == 0, return; end
+            nodata = ~all(has_value(faces), 2);
+            if ~any(nodata), return; end
+            E = sort([faces(:, [1 2]); faces(:, [2 3]); faces(:, [3 1])], 2);
+            fid = repmat((1:nf)', 3, 1);
+            [~, ~, e] = unique(E, 'rows');
+            n_use = accumarray(e, 1);
+            on_edge = false(nf, 1);
+            on_edge(fid(n_use(e) == 1)) = true;
+            % Faces without data that share an edge, as a graph
+            nd = nodata(fid);
+            [es, o] = sort(e(nd));
+            fs = fid(nd);
+            fs = fs(o);
+            pair = es(1:end-1) == es(2:end);
+            g = graph(fs([pair; false]), fs([false; pair]), [], nf);
+            comp = conncomp(g)';
+            cut_comp = unique(comp(nodata & on_edge));
+            keep(nodata & ismember(comp, cut_comp)) = false;
         end
 
         function s = viewer_tick_s(fps)
@@ -3644,6 +3709,41 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function r = run_report(obj, run_id)
+            %% run_report_read, remembered for a few seconds per run and record
+            % Selecting a run asks for its report several times (headers,
+            % Steps, Results, the enablement); each read opens every PLY the
+            % report counts, about 25 s on a 4-view run (3 Dec 2026). The
+            % report is read again when the run's manifest or its projection
+            % folder changes, or after 20 s.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            run_dir = obj.run_dir_for(run_id);
+            sig = '';
+            if ~isempty(run_dir)
+                sig = rabbit_reconstruction_tab.file_signature({fullfile(run_dir, 'manifest.json'), ...
+                    fullfile(run_dir, 'outputs', 'reprojection')});
+            end
+            key = [char(run_id) '|' char(run_dir)];
+            if ~isempty(sig) && isKey(cache, key)
+                c = cache(key);
+                if strcmp(c.sig, sig) && toc(c.t) < 20
+                    r = c.r;
+                    return;
+                end
+            end
+            r = obj.run_report_read(run_id);
+            if ~isempty(sig)
+                if cache.Count > 32, remove(cache, keys(cache)); end
+                cache(key) = struct('sig', sig, 't', tic, 'r', r);
+            end
+        end
+
+        function d = run_folder(obj, run_id)
+            %% The run's folder ('' if unknown), for the tab's caches
+            d = obj.run_dir_for(run_id);
+        end
+
+        function r = run_report_read(obj, run_id)
             %% What the run's record says, for the tab's headers and its Steps and Results boxes
             % Every number is read from the run's own record: the manifest
             % (step statuses and warnings, the projection's frame check),
@@ -4650,8 +4750,8 @@ classdef rabbit_reconstruction_tab < handle
             % mesh step's (rabbit_mesh_cleanup.membrane_verdicts: M7 PASS
             % median <= d/2, p95 <= d and >= 98 % of the vertices within d;
             % FAIL median > d or < 90 % of the vertices within d); M4 and
-            % M9 take theirs from the check's note. M8 names the loops
-            % besides the open edge and their share of the boundary length.
+            % M9 take theirs from the check's note.
+            % M8: the loops besides the open edge and their share of the boundary
             % Any other check, or a record without these values, keeps its
             % recorded note.
             m = struct();
@@ -4727,14 +4827,13 @@ classdef rabbit_reconstruction_tab < handle
                         other = sort(p(setdiff(1:numel(p), rim)), 'descend');
                         lens = strjoin(arrayfun(@(v) sprintf('%.1f', v), other(1:min(3, end)), 'UniformOutput', false), ', ');
                         if numel(other) > 3, lens = sprintf('%s, ...', lens); end
-                        loops = 'a loop';
-                        if numel(other) > 1, loops = sprintf('%d loops', numel(other)); end
-                        t = sprintf('M8 %s: %d boundary loops; besides the open edge (%.1f%s), %s of %s%s (%.1f %% of the boundary)', ...
-                            name, round(double(m.n_loops)), p(rim), d_unit, loops, lens, d_unit, ...
-                            100 * double(m.hole_fraction_by_perimeter));
+                        loops = '1 hole';
+                        if numel(other) > 1, loops = sprintf('%d holes', numel(other)); end
+                        t = sprintf('M8 %s: %s of %s%s besides the open edge (%.1f %% of the boundary)', ...
+                            name, loops, lens, d_unit, 100 * double(m.hole_fraction_by_perimeter));
                         lim = rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION * 100;
                         if ~isempty(pass), lim = str2double(pass{1}); end
-                        limits{end + 1} = sprintf('pass %s %g %% of the boundary besides the open edge', le, lim);
+                        limits{end + 1} = sprintf('pass %s %g %%', le, lim);
                     end
             end
             if isempty(t)
@@ -11889,6 +11988,16 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             sub_lines = struct();   % each panel's caption, for the confidence checkbox
             raw_lines = struct();   % the same before wrapping
             wrap_px = struct();     % the width each caption is wrapped to
+            % Atria cut: every mesh panel leaves out the faces without
+            % activation data that reach the open edge
+            cut = struct('keep', [], 'nv', 0);
+            pa = all_panels(strcmp(role_ids, 'projected'));
+            if isscalar(pa) && strcmp(pa.render_status, 'READY') && isfield(pa.info, 'scalar') && ...
+                    ~isempty(pa.info.scalar) && pa.info.has_faces && ~isempty(pa.info.faces)
+                cut.keep = rabbit_reconstruction_tab.viewer_data_cut(double(pa.info.faces), ...
+                    isfinite(double(pa.info.scalar(:))));
+                cut.nv = size(pa.info.pts, 1);
+            end
             for t = 1:n_tiles
                 role = order{t};
                 p = all_panels(strcmp(role_ids, role));
@@ -11967,6 +12076,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                             % The CV direction as arrows on the mesh
                             obj.viewer_cv_arrows_load(fig, ax, v, p);
+                    end
+                    % The panel's surface on the projection's mesh: only the kept faces
+                    for hp = findobj(ax, 'Type', 'patch')'
+                        if ~isempty(cut.keep) && size(hp.Faces, 1) == numel(cut.keep) && size(hp.Vertices, 1) == cut.nv
+                            hp.Faces = hp.Faces(cut.keep, :);
+                        end
                     end
                 else
                     % Nothing drawn to measure: no scale bar
@@ -12962,7 +13077,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         st.lim = lim;
                         st.status = 'READY';
                         st.tip = ['Arrows: the conduction velocity direction projected onto the surface ' ...
-                            '(approximate); ' obj.viewer_arrow_length_words() '; no arrow outside the colour range.'];
+                            '(approximate); ' obj.viewer_arrow_length_words() '; outside the colour range at the end length.'];
                     end
                 else
                     st.status = 'MISMATCH';
@@ -12985,9 +13100,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % Length = spacing x (0.4 + 0.6 x (v - lo) / (hi - lo)) over the
             % colour range [lo hi] (auto: the 1st to 99th percentile), so
             % 0.4 to 1 x the spacing: every direction can be read, and no
-            % arrow is a dot. No arrow on a face outside the colour range
-            % (its colour already marks it)
-            idx = idx(st.S(idx) >= st.lim(1) & st.S(idx) <= st.lim(2));
+            % arrow is a dot. Faces outside the colour range keep their
+            % arrow at the end length (0.4 or 1 x the spacing), as their
+            % colour is the end colour
+            idx = idx(isfinite(st.S(idx)));
             frac = (st.S(idx) - st.lim(1)) / max(st.lim(2) - st.lim(1), eps);
             len = r * min(max(0.4 + 0.6 * frac, 0.4), 1);
             base = st.C(idx, :) + 0.1 * r * st.N(idx, :);
@@ -13104,13 +13220,13 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function txt = viewer_arrows_line(~)
-            %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; every arrow within the colour range"
+            %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; outside the colour range at the end length"
             % One Arrows line, the same in the
             % caption and in the details, so a saved footer has it once
-            % (viewer_unique_lines). The arrows are drawn only on faces
-            % inside the CV colour range (viewer_cv_arrows_build).
+            % (viewer_unique_lines). Faces outside the CV colour range keep
+            % their arrows at the end length (viewer_cv_arrows_build).
             txt = sprintf(['Arrows: direction lifted onto the surface (approximate); length 0.4%s1 %s spacing; ' ...
-                'every arrow within the colour range'], char(8211), char(215));
+                'outside the colour range at the end length'], char(8211), char(215));
         end
 
         function txt = viewer_arrow_length_words(~, over)
@@ -14222,7 +14338,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     % already says ("atria up (from the cameras)"), and
                     % without each line's full stop before the dot
                     nl = splitlines(obj.viewer_orientation_note(orient));
-                    if any(strcmp(orient.source, {'cameras', 'long_axis'})), nl = nl(2:end); end
+                    if any(strcmp(orient.source, {'cameras', 'long_axis', 'atria_cut'})), nl = nl(2:end); end
                     nl = nl(~startsWith(nl, 'Wider end of the'));   % on line 1
                     nl = regexprep(nl, '\.$', '');
                     if ~isempty(nl), parts{end + 1} = strjoin(nl, g.dot); end
@@ -14628,8 +14744,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 % faces decide
                 vs = fd.values(shown & isfinite(fd.values(:)));
                 pq = prctile(vs, [5 95]);
-                caveats{end + 1} = sprintf(['white = later than the colour range; type a wider Range ' ...
-                    '(e.g. %d %d) or clear it for auto'], floor(pq(1)), ceil(pq(2)));
+                [~, nm] = obj.viewer_out_colours('projected');
+                caveats{end + 1} = sprintf(['%s = later than the colour range too; type a wider Range ' ...
+                    '(e.g. %d %d) or clear it for auto'], nm{2}, floor(pq(1)), ceil(pq(2)));
             end
             % Activation nearly simultaneous in the 2-D maps while the 3-D
             % spread warns: the spread comes from the
@@ -14935,7 +15052,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if ~isempty(act_side), full = [full ': ' act_side]; end
             elseif strcmp(role, 'cv') && strcmp(unit, 'faces') && n_drawn > 0 && n_out > 0
                 % CV: the faces and their share, and what each colour means,
-                % "<n> faces (<x> %) outside: white = faster, black = slower"
+                % "<n> faces (<x> %) outside: the top colour = faster, the bottom colour = slower"
                 % (the colours are viewer_out_colours')
                 [~, names] = obj.viewer_out_colours(role);
                 share = obj.viewer_percent(100 * n_out / n_drawn);
@@ -15604,6 +15721,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         function txt = viewer_orientation_words(obj, orient)
             %% The header's words on the orientation
             switch orient.source
+                case 'atria_cut'
+                    txt = 'atria up (from the cut at the top of the OM data)';
                 case 'cameras'
                     txt = 'atria up (from the cameras)';
                     % "Wider end on top: yes" on line 1, with Panel details
@@ -15781,7 +15900,36 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % A saved camera is restored over the atria-up view only when it
             % carries this tag, so a saved camera without it does not
             % override that view.
-            tag = 'atria_up_v1';
+            tag = 'atria_up_v2';   % v2: up from the cut at the top of the OM data
+        end
+
+        function [up, n_rim] = mesh_cut_up(~, pts, faces)
+            %% The normal of a trimmed mesh's open rim, pointing away from the mesh ([] if none)
+            % The rim: the largest loop of boundary edges (edges of one
+            % face); at least 20 vertices. Its plane by SVD; the normal
+            % points from the mesh's centroid towards the rim.
+            up = []; n_rim = 0;
+            pts = double(pts); faces = double(faces);
+            if isempty(faces) || size(faces, 2) ~= 3, return; end
+            E = sort([faces(:, [1 2]); faces(:, [2 3]); faces(:, [3 1])], 2);
+            [u, ~, j] = unique(E, 'rows');
+            cnt = accumarray(j, 1);
+            b = u(cnt == 1, :);
+            if size(b, 1) < 20, return; end
+            g = graph(b(:, 1), b(:, 2));
+            comp = conncomp(g);
+            used = unique(b(:));
+            [~, big] = max(accumarray(comp(used)', 1));
+            rim = used(comp(used) == big);
+            n_rim = numel(rim);
+            if n_rim < 20, return; end
+            R = pts(rim, :);
+            c = mean(R, 1);
+            [~, ~, V] = svd(R - c, 'econ');
+            n = V(:, 3)';
+            mid = mean(pts(unique(faces(:)), :), 1);
+            if dot(n, c - mid) < 0, n = -n; end
+            up = n / norm(n);
         end
 
         function orient = viewer_orientation(obj, run_dir, all_panels)
@@ -15819,7 +15967,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'view_source', '', 'n_views', 0, 'per_view', struct([]), ...
                 'pca_axis', [], 'pca_source', '', 'pca_angle_deg', NaN, ...
                 'pca_elongation', NaN, 'wider_end_up', [], 'warning', '', 'notes', {{}}, ...
-                'model_dir', '', 'transform_path', '', 'roi_path', '');
+                'model_dir', '', 'transform_path', '', 'roi_path', '', ...
+                'camera_up', [], 'cut_angle_deg', NaN, 'n_cut', 0);
             cam = struct('up', [], 'view_dirs', zeros(0, 3), 'rows', []);
             names = {};
             pca_pts = [];
@@ -15872,6 +16021,35 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     obj.viewer_orientation_role(orient.pca_source));
             else
                 orient.warning = 'Neither cameras nor a model to orient the view; MATLAB''s default (z up) is used.';
+            end
+
+            % Atria up from the cut at the top of the OM data: the
+            % projection trims the mesh above the OM data (mesh-trimmed.ply),
+            % so its open rim is the base and the rim's plane normal points
+            % to the atria. The camera up is how the heart hung in the
+            % images; a heart hanging at an angle then lay sideways in the
+            % viewer (36 deg on the sinus run, owner 3 Dec 2026). The
+            % camera up stays the fallback, and picks the rim's side.
+            if ~isempty(run_dir)
+                trimmed = fullfile(run_dir, 'outputs', 'mesh-trimmed.ply');
+                if exist(trimmed, 'file') == 2
+                    try
+                        mt = rabbit_rhythm_reproject.read_ply_mesh(trimmed);
+                        [cut_up, n_cut] = obj.mesh_cut_up(mt.pts, mt.faces);
+                    catch
+                        cut_up = [];
+                        n_cut = 0;
+                    end
+                    if ~isempty(cut_up)
+                        orient.camera_up = orient.up;
+                        if strcmp(orient.source, 'cameras')
+                            orient.cut_angle_deg = acosd(max(-1, min(1, dot(cut_up, orient.up / norm(orient.up)))));
+                        end
+                        orient.up = cut_up;
+                        orient.source = 'atria_cut';
+                        orient.n_cut = n_cut;
+                    end
+                end
             end
 
             % View direction: horizontal, from the cameras where they allow
@@ -16191,6 +16369,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         function txt = viewer_orientation_note(obj, orient)
             %VIEWER_ORIENTATION_NOTE The figure's short note on the orientation
             switch orient.source
+                case 'atria_cut'
+                    lines = {sprintf('Atria up, from the cut at the top of the OM data (its rim, %d vertices).', orient.n_cut)};
+                    if isfinite(orient.cut_angle_deg)
+                        lines{end+1} = sprintf('The cameras'' up (how the heart hung in the images) is %.0f deg from it.', ...
+                            orient.cut_angle_deg);
+                    end
                 case 'cameras'
                     lines = {sprintf('Atria up, from the cameras (%d views).', orient.n_views)};
                     if ~isempty(orient.wider_end_up)
@@ -16987,12 +17171,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [out, names] = viewer_out_colours(~, role)
             %VIEWER_OUT_COLOURS Colours of the values below and above the colour range
-            % Activation (turbo or parula): black below, white above. CV
-            % (parula, dark blue to yellow, with magenta arrows): the same
-            % (red would also read as the colour of a fast patch); its auto
-            % range is the 1st-99th percentile. out: [below; above] RGB; names: their words.
-            out = [0 0 0; 1 1 1];
-            names = {'black', 'white'};
+            % Every panel: the end colours of its scale, as the 2-D maps of
+            % the app. White above (H4-b) read as "no data" on the shaded
+            % mesh, next to the grey of the faces without data, and a narrow
+            % range then looked like a failed projection (owner, 3 Dec 2026).
+            % The captions count the faces outside. out: [] (the end
+            % colours); names: their words.
+            out = [];
+            names = {'the bottom colour', 'the top colour'};
         end
 
         function s = format_count(obj, n) %#ok<INUSL>
@@ -19490,7 +19676,34 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function [ok, err, info] = open_manifest(obj, manifest_path)
-            %OPEN_MANIFEST Validate a saved reconstruction run manifest
+            %% open_manifest_now, remembered for a few seconds per manifest
+            % Selecting a run opened every run's manifest 37 times, 20 s
+            % (3 Dec 2026). The result is reused while the manifest and the
+            % run's output and stage folders are unchanged, for 20 s.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            key = '';
+            if ischar(manifest_path) || isstring(manifest_path)
+                rd = fileparts(char(manifest_path));
+                key = rabbit_reconstruction_tab.file_signature({char(manifest_path), fullfile(rd, 'outputs'), ...
+                    fullfile(rd, 'outputs', 'reprojection'), fullfile(rd, '.lock')});
+            end
+            if ~isempty(key) && isKey(cache, key)
+                c = cache(key);
+                if toc(c.t) < 20
+                    ok = c.ok; err = c.err; info = c.info;
+                    return;
+                end
+            end
+            [ok, err, info] = obj.open_manifest_now(manifest_path);
+            if ~isempty(key)
+                if cache.Count > 64, remove(cache, keys(cache)); end
+                cache(key) = struct('t', tic, 'ok', ok, 'err', err, 'info', info);
+            end
+        end
+
+        function [ok, err, info] = open_manifest_now(obj, manifest_path)
+            %OPEN_MANIFEST_NOW Validate a saved reconstruction run manifest
             %and resolve the run it describes without changing anything
             %(read-only). The manifest and the source PLYs are
             %never rewritten; the caller registers the run in tab-state
@@ -22787,8 +23000,25 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % filesystem call. A lexical fallback is unsafe:
             % junctions/symlinks can make a path that looks in-run resolve
             % outside the run, so failure returns an empty result.
+            % A resolved path is remembered for 30 s: selecting a run
+            % resolved over 100,000 paths, 12 s (3 Dec 2026).
+            persistent seen
             c = '';
             if isempty(p) || ~ischar(p), return; end
+            if isempty(seen) || toc(seen.t) > 30
+                seen = struct('t', tic, 'map', containers.Map('KeyType', 'char', 'ValueType', 'char'));
+            end
+            if isKey(seen.map, p)
+                c = seen.map(p);
+                return;
+            end
+            c = obj.canonical_manifest_path_now(p);
+            if ~isempty(c), seen.map(p) = c; end
+        end
+
+        function c = canonical_manifest_path_now(~, p)
+            %% The canonical path, resolved now ('' on failure)
+            c = '';
             try
                 c = char(java.io.File(p).getCanonicalPath());
                 c = strrep(c, '\', '/');
@@ -22882,6 +23112,25 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function [txt, ok, err] = read_manifest_utf8_text(obj, path)
+            %% read_manifest_utf8_text_now, remembered while the file is unchanged
+            % Selecting a run read about 200 manifests, 8 s (3 Dec 2026).
+            % Keyed by path, modification time and size; the last 64 kept.
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
+            key = rabbit_reconstruction_tab.file_signature({path});
+            if ~isempty(key) && isKey(cache, key)
+                c = cache(key);
+                txt = c.txt; ok = c.ok; err = c.err;
+                return;
+            end
+            [txt, ok, err] = obj.read_manifest_utf8_text_now(path);
+            if ~isempty(key) && ok
+                if cache.Count >= 64, remove(cache, keys(cache)); end
+                cache(key) = struct('txt', txt, 'ok', ok, 'err', err);
+            end
+        end
+
+        function [txt, ok, err] = read_manifest_utf8_text_now(obj, path)
             %% Read UTF-8 text
             % Read project JSON with an explicit UTF-8 decode and
             % complete-read check.
@@ -26585,7 +26834,24 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function h = sha256_file(obj, path)
-            %SHA256_FILE Compute the sha256 of a file (lowercase hex).
+            %SHA256_FILE sha256_file_now, remembered while the file's time and size are unchanged
+            % Selecting a run hashed about 560 files, 5 s (3 Dec 2026).
+            persistent cache
+            if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'char'); end
+            key = rabbit_reconstruction_tab.file_signature({path});
+            if ~isempty(key) && isKey(cache, key)
+                h = cache(key);
+                return;
+            end
+            h = obj.sha256_file_now(path);
+            if ~isempty(key) && ~startsWith(h, 'size-')
+                if cache.Count >= 4096, remove(cache, keys(cache)); end
+                cache(key) = h;
+            end
+        end
+
+        function h = sha256_file_now(obj, path)
+            %SHA256_FILE_NOW Compute the sha256 of a file (lowercase hex).
             %Reads the file as uint8 and digests via Java MessageDigest.
             fid = fopen(path, 'rb');
             if fid < 0
