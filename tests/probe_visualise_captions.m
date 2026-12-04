@@ -1136,7 +1136,7 @@ fig = [];
 figs = findall(0, 'Type', 'figure');
 for k = 1:numel(figs)
     if ~isempty(excluded) && isequal(figs(k), excluded), continue; end
-    if endsWith(get(figs(k), 'Name'), ['Reconstruction visualisation - run ' run_id])   % a NOT FOR ANALYSIS prefix first (F13)
+    if endsWith(get(figs(k), 'Name'), ['Reconstruction visualisation - run ' run_id])   % a defect-rule prefix first (F13)
         fig = figs(k);
         return;
     end

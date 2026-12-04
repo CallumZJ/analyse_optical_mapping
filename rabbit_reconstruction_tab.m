@@ -30,7 +30,8 @@ classdef rabbit_reconstruction_tab < handle
     %   need its .vis to know which cameras see each point). The default
     %   is 'colmap' for a built run and 'both' on an existing sparse model
     %   (dense_default). A supplied run records manifest.pipeline only when
-    %   it leaves APDe-MVS out.
+    %   it leaves APDe-MVS out, or when the app records the run's OM video
+    %   choice (pipeline.om_video).
     %
     % Conventions
     %   - Methods that can fail return [ok, err, ...] and do not throw to
@@ -126,15 +127,18 @@ classdef rabbit_reconstruction_tab < handle
     %   Chapel Hill.
     %   APDe-MVS: Zeng, Wang & Guan 2025, Pattern Recognition 112593
     %   (apde-mvs). MIT, Copyright (c) 2025 Zhaojie Zeng.
-    %   RHYTHM: Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763
-    %   (rhythm). Software lineage: Laughner et al. 2012, AJP-Heart,
-    %   PMID 22821993 (laughner). Vendored licence:
-    %   third_party/RHYTHM/NOTICE.md (MIT, Efimov Lab GWU); the full notice
-    %   is carried by the reprojection adapter.
+    %   Reprojection: WEIFR, WEIghted reprojection of optical mapping data
+    %   from Uniklinik FReiburg (rabbit_rhythm_reproject); Collin
+    %   Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik
+    %   Freiburg. Its lineage: RHYTHM, Gloschat et al.
+    %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
+    %   2012, AJP-Heart, PMID 22821993 (laughner). No RHYTHM code is
+    %   vendored; the adapted cone filter (rabbit_mesh_cleanup.conefilt)
+    %   keeps its MIT notice (Efimov Lab GWU).
     %   Mesh cleanup: alphaShape (Edelsbrunner & Muecke 1994, alphashape);
     %   screened Poisson (Kazhdan & Hoppe 2013, poisson-2013) only if used;
     %   ICP (Besl & McKay 1992, icp) not used.
-    %   Membrane fit: MIT, Collin Snitchler / ColDSnit, ported from his
+    %   Membrane fit: Collin Snitchler / ColDSnit (licence pending), ported from his
     %   unpublished Python membrane_fit.py.
     %   Sparse model build (rabbit_sfm_build; the default recipe is the one
     %   that registered every image of the four reference rabbit
@@ -152,8 +156,7 @@ classdef rabbit_reconstruction_tab < handle
     %   silhouette filter of the dense cloud is the visual-hull idea
     %   (Laurentini 1994, laurentini). SIFT (Lowe
     %   2004, sift) and GLOMAP (Pan et al. 2024, colmap-glomap) only for
-    %   custom recipes that use them; LoMa (Nordstroem et al. 2026, loma)
-    %   was tested by the study and is not used.
+    %   custom recipes that use them.
     %   The citation keys above are the ones written to the run manifests.
 
     properties (Access = public)
@@ -444,6 +447,76 @@ classdef rabbit_reconstruction_tab < handle
             hex = hex(1:8);
         end
 
+        function t = duration_words(s)
+            %% A step's time in words: '42 s', '4 min 12 s' or '1 h 02 min'
+            s = round(double(s));
+            if s < 60
+                t = sprintf('%d s', s);
+            elseif s < 3600
+                t = sprintf('%d min %02d s', floor(s / 60), mod(s, 60));
+            else
+                t = sprintf('%d h %02d min', floor(s / 3600), floor(mod(s, 3600) / 60));
+            end
+        end
+
+        function [times, total] = step_time_words(m, stages)
+            %% Each step's time for the Steps list, and the run's total
+            % m: the run manifest. total stays '' until every step has
+            % passed or warned
+            times = repmat({''}, 1, numel(stages));
+            total = '';
+            recs = {};
+            if isstruct(m) && isfield(m, 'stages')
+                recs = m.stages;
+                if isstruct(recs), recs = num2cell(recs); end
+            end
+            names = cell(1, numel(recs));
+            for k = 1:numel(recs)
+                names{k} = '';
+                if isstruct(recs{k}) && isfield(recs{k}, 'name'), names{k} = char(recs{k}.name); end
+            end
+            done = ~isempty(stages);                                % every step passed or warned
+            known = true;                                           % every such step has a time
+            sum_s = 0;
+            for k = 1:numel(stages)
+                e = find(strcmp(names, stages{k}), 1, 'last');
+                if isempty(e), done = false; continue; end
+                r = recs{e};
+                status = '';
+                if isfield(r, 'status'), status = char(r.status); end
+                s = [];
+                if isfield(r, 'elapsed_s') && isnumeric(r.elapsed_s) && isscalar(r.elapsed_s) && isfinite(r.elapsed_s)
+                    s = double(r.elapsed_s);
+                end
+                switch status
+                    case {'PASSED', 'WARNED'}
+                        if isempty(s)
+                            times{k} = 'time not recorded';
+                            known = false;
+                        else
+                            times{k} = rabbit_reconstruction_tab.duration_words(s);
+                            sum_s = sum_s + s;
+                        end
+                    case {'FAILED', 'CANCELLED'}
+                        done = false;
+                        if isempty(s)
+                            times{k} = 'time not recorded';
+                        else
+                            times{k} = ['stopped after ' rabbit_reconstruction_tab.duration_words(s)];
+                        end
+                    otherwise
+                        done = false;
+                end
+            end
+            if done
+                if known
+                    total = ['Total ' rabbit_reconstruction_tab.duration_words(sum_s)];
+                else
+                    total = 'Total not available';
+                end
+            end
+        end
+
         function t = tool_path_names()
             %% The tool paths of step 3 and their environment variables
             % One row per tool: property / tab-state key, environment
@@ -641,8 +714,7 @@ classdef rabbit_reconstruction_tab < handle
         function ms = SPREAD_WARN_MS()
             %% The activation spread (5-95 %, ms) above which Results and the caption warn
             % 80 ms: chosen for the rabbit data, not taken from a
-            % reference. Above it, Results and the caption point to the
-            % scattered late faces (the cause is not known).
+            % reference.
             ms = 80;
         end
 
@@ -685,7 +757,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = focal_sweep_words(sw, rmse, lo, hi)
-            %% "focal length not determined by the cube (RMSE lowest at the shortest tried, 6000 px); mm per pixel changes −1.16 % to +0.83 % over 6000-16000 px, more if the true focal is shorter"
+            %% "focal sweep 6000-16000 px: RMSE lowest at 6000 px; mm per pixel changes −1.16 % to +0.83 %"
             % The sweep is not an uncertainty interval: it does not bracket
             % the optimum, so the words say where the RMSE is lowest. sw:
             % the focal lengths tried (px); rmse: their reprojection errors
@@ -694,24 +766,14 @@ classdef rabbit_reconstruction_tab < handle
             sw = double(sw(:)');
             rmse = double(rmse(:)');
             where = '';
-            more = '';
             if numel(rmse) == numel(sw) && numel(sw) > 1 && all(isfinite(rmse))
                 [~, i] = min(rmse);
-                [~, order] = sort(sw);
-                if i == order(1)
-                    where = sprintf(' (RMSE lowest at the shortest tried, %g px)', sw(i));
-                    more = ', more if the true focal is shorter';
-                elseif i == order(end)
-                    where = sprintf(' (RMSE lowest at the longest tried, %g px)', sw(i));
-                    more = ', more if the true focal is longer';
-                else
-                    where = sprintf(' (RMSE lowest at %g px)', sw(i));
-                end
+                where = sprintf(': RMSE lowest at %g px', sw(i));
             end
             % signed with a true minus sign (signed_text)
-            t = sprintf('focal length not determined by the cube%s; mm per pixel changes %s %% to %s %% over %g%s%g px%s', ...
-                where, rabbit_reconstruction_tab.signed_text(lo, 2), rabbit_reconstruction_tab.signed_text(hi, 2), ...
-                min(sw), char(8211), max(sw), more);
+            t = sprintf('focal sweep %g%s%g px%s; mm per pixel changes %s %% to %s %%', ...
+                min(sw), char(8211), max(sw), where, rabbit_reconstruction_tab.signed_text(lo, 2), ...
+                rabbit_reconstruction_tab.signed_text(hi, 2));
         end
 
         function t = surface_pose_words(fc)
@@ -753,6 +815,19 @@ classdef rabbit_reconstruction_tab < handle
             % the count with thousands commas, as format_count
             cnt = regexprep(sprintf('%d', round(double(ss.steep_faces_left_out))), '(\d)(?=(\d{3})+$)', '$1,');
             t = sprintf('surface speed left out on %s steep faces (correction > %g%s)', cnt, cap, char(215));
+        end
+
+        function t = weifr_outlier_lines(pm)
+            %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms later than their neighbours)", one per view; {} without the record
+            % From reprojection_manifest.json weifr.outliers (written by
+            % rabbit_multiview_projection.outlier_filter). For the Results
+            % box and History.
+            t = {};
+            if ~isstruct(pm) || ~isfield(pm, 'weifr') || ~isstruct(pm.weifr) || ...
+                    ~isfield(pm.weifr, 'outliers') || ~isstruct(pm.weifr.outliers)
+                return;
+            end
+            t = rabbit_multiview_projection.outlier_words(pm.weifr.outliers);
         end
 
         function t = cv_cut_words(cvm)
@@ -852,13 +927,10 @@ classdef rabbit_reconstruction_tab < handle
         function t = DO_NOT_USE_NEXT(simultaneous)
             %% The Results Next line under the defect rule (Help, Status and what to do)
             % simultaneous (optional, false by default): the near-simultaneous
-            % rule fires (sinus), so the 2-D CV tab is no way out either
-            t = 'Next (not for analysis): Redo projection cannot fix the mesh fit (M7); a new run is needed to clear it. ';
+            % rule fires too; the line then points to the CV row
+            t = 'Next: Redo projection does not re-run the mesh step (M7); a new run is needed to clear it.';
             if nargin >= 1 && isequal(simultaneous, true)
-                t = [t 'Until then, report activation from the 2-D Activation Map tab. Do not report CV from this ' ...
-                    'recording (near-simultaneous activation); use a paced recording.'];
-            else
-                t = [t 'Until then, report activation and CV from the 2-D Activation Map and CV tabs, not from the 3-D panels.'];
+                t = [t ' CV: near-simultaneous activation (see the CV row).'];
             end
         end
 
@@ -923,7 +995,7 @@ classdef rabbit_reconstruction_tab < handle
                 otherwise
                     k = 100;
                     if ~isempty(regexp(lab, '^View\d$', 'once')), k = 55; end   % geometry suspect, after the per-view rows
-                    if isempty(lab) && startsWith(txt, 'Report:'), k = 62; end   % the CV Report line, under the CV row
+                    if isempty(lab) && startsWith(txt, {'Surface speed median', 'Image plane median'}), k = 62; end   % the CV speed line, under the CV row
             end
         end
 
@@ -964,11 +1036,7 @@ classdef rabbit_reconstruction_tab < handle
             % 'projected vertices' (Results), '2-D map pixels' (the CV tab's
             % alert and History), 'faces shown' (the Visualise CV caption);
             % "values" without it.
-            % The words: "<x> % of <basis> > 1.5 m/s (surface speed <y> %),
-            % 99th percentile <p> m/s, max <m> m/s: outliers present; quote
-            % the median and IQR, and look at the red patches on the 2-D CV map (white faces on the 3-D CV panel)
-            % before removing anything (Remove local outliers with "median ±
-            % 3 MAD, edges too" can reach edges)". surface (optional):
+            % surface (optional):
             % the tilt-corrected surface speeds of the same values (m/s;
             % NaN none); without them (the 2-D CV tab) the bracket is left out.
             if nargin < 3 || isempty(basis), basis = 'values'; end
@@ -991,10 +1059,9 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(u)
                 surf_words = sprintf(' (surface speed %.1f %%)', 100 * nnz(u > lim) / numel(u));   % the tilt-corrected share
             end
-            t = sprintf(['%.1f %% of %s > %s m/s%s, 99th percentile %.1f m/s, max %.1f m/s: outliers present; ' ...
-                'quote the median and IQR, and look at the red patches on the 2-D CV map (white faces on the 3-D CV panel) before removing anything ' ...
-                '(Remove local outliers with "median %s 3 MAD, edges too" can reach edges)'], share, char(basis), ...
-                num2str(lim), surf_words, prctile(s, 99), max(s), char(177));
+            % warning_tag and the Results row order match "outliers present"
+            t = sprintf('%.1f %% of %s > %s m/s%s; 99th percentile %.1f m/s, max %.1f m/s: outliers present.', ...
+                share, char(basis), num2str(lim), surf_words, prctile(s, 99), max(s));
         end
 
         function v = SIMULTANEOUS_SPEED_MM_PER_MS()
@@ -1012,18 +1079,12 @@ classdef rabbit_reconstruction_tab < handle
             % names: View1-View4 (or {''} for single-view data, the whole
             % map); iqr_ms: each one's activation IQR, 25-75 % (ms; NaN = no
             % values; rabbit_cv_map.view_spreads). Only the views below
-            % SIMULTANEOUS_IQR_MS count, in that order, in whole ms.
+            % their limit count, in that order, in whole ms.
             % form 'plain' (default; the CV tab's alert, History and
-            % Results) says it in plain words:
-            % "Most of each view activates at almost the same moment
-            % (middle half of pixels within 4-5 ms, under 10 ms). ...", the
-            % views named when not all are hit, the ms range over the hit
-            % views' IQRs; form 'short' (the Visualise captions) is a short
-            % form with each view's IQR.
+            % Results) or 'short' (the Visualise captions).
             % lim: each view's limit in ms (rabbit_cv_map.simultaneous_limits,
             % its size / 3 mm/ms); a scalar, or none: one fixed limit
-            % (SIMULTANEOUS_IQR_MS, an older record), with words that name
-            % that one limit.
+            % (SIMULTANEOUS_IQR_MS, an older record).
             if nargin < 3 || isempty(form), form = 'plain'; end
             if nargin < 4, lim = []; end
             t = '';
@@ -1038,110 +1099,80 @@ classdef rabbit_reconstruction_tab < handle
                 if per_view
                     parts = arrayfun(@(k) strtrim(sprintf('%s %d ms < %s ms', names{k}, round(s(k)), num2str(lim(k), 2))), ...
                         hit, 'UniformOutput', false);
-                    % the limit in physics words
-                    t = sprintf(['Activation nearly simultaneous (middle half %s, under the time the middle half of ' ...
-                        'each view takes at 1.5 m/s, view size / 3): CV here is an apparent speed, not conduction ' ...
-                        'speed'], strjoin(parts, ', '));
+                    t = sprintf('Near-simultaneous: %s; speeds unreliable', strjoin(parts, ', '));
                 else
                     parts = arrayfun(@(k) strtrim(sprintf('%s %d ms', names{k}, round(s(k)))), hit, 'UniformOutput', false);
-                    t = sprintf(['Activation nearly simultaneous (middle half within %d ms: %s): CV here is an apparent ' ...
-                        'speed, not conduction speed'], lim(1), strjoin(parts, ', '));
+                    t = sprintf('Near-simultaneous (limit %d ms): %s; speeds unreliable', lim(1), strjoin(parts, ', '));
                 end
                 return;
             end
-            % Plain words: who, the hit views' IQR range, why
+            [who, within, limits] = rabbit_reconstruction_tab.simultaneous_fact_words(names, s, hit, lim, per_view);
+            if isempty(who)
+                t = sprintf('The middle half of the pixels activate within %s ms (%s); speeds are unreliable.', within, limits);
+            elseif isscalar(hit) && ~strcmp(who, 'Each view')
+                t = sprintf('%s: the middle half of its pixels activate within %s ms (%s); speeds here are unreliable.', ...
+                    who, within, limits);
+            elseif strcmp(who, 'Each view')
+                t = sprintf('Each view: the middle half of its pixels activate within %s ms (%s); speeds are unreliable.', ...
+                    within, limits);
+            else
+                t = sprintf('%s: the middle half of their pixels activate within %s ms (%s); speeds there are unreliable.', ...
+                    who, within, limits);
+            end
+        end
+
+        function [who, within, limits] = simultaneous_fact_words(names, s, hit, lim, per_view)
+            %% Near-simultaneous facts: who, their IQR range and their limits
+            % who: '' (the whole map), 'Each view' or the hit views;
+            % within: "6" or "4-6" ms; limits: "limit 9 ms" or "limits 8-9 ms"
             lo = round(min(s(hit)));
             hi = round(max(s(hit)));
             within = sprintf('%d', lo);
             if hi > lo, within = sprintf('%d%s%d', lo, char(8211), hi); end
             have = find(isfinite(s));
             if isscalar(names) && isempty(names{1})
-                who = 'Most of the map activates';
-            elseif isequal(hit, have)
-                who = 'Most of each view activates';
+                who = '';
+            elseif isequal(hit, have) && numel(have) > 1
+                who = 'Each view';
             else
-                hn = names(hit);
-                if isscalar(hn)
-                    who = sprintf('Most of %s activates', hn{1});
-                else
-                    who = sprintf('In %s and %s, most of each view activates', strjoin(hn(1:end - 1), ', '), hn{end});
-                end
+                who = strjoin(names(hit), ', ');
             end
-            limit_words = rabbit_reconstruction_tab.simultaneous_limit_words(lim, hit, per_view);
-            t = sprintf(['%s at almost the same moment (middle half of pixels within %s ms, %s). ' ...
-                'Speeds from such small time differences are not true conduction velocities %s typical of ' ...
-                'sinus rhythm. Do not report them as CV; use a paced recording.'], who, within, limit_words, char(8212));
+            if per_view
+                lo_l = min(lim(hit)); hi_l = max(lim(hit));
+                limits = sprintf('limit %s ms', num2str(lo_l, 2));
+                if round(hi_l, 1) > round(lo_l, 1)
+                    limits = sprintf('limits %s%s%s ms', num2str(lo_l, 2), char(8211), num2str(hi_l, 2));
+                end
+            else
+                limits = sprintf('limit %d ms', lim(1));
+            end
         end
 
         function t = simultaneous_cv_row(m, med)
             %% The Results WARN CV row when the near-simultaneous rule fires; '' when it does not
-            % The words: "not a conduction
-            % velocity: most of each view activates at almost the same moment
-            % (within each view, the middle half of pixels within 4-5 ms,
-            % under 10 ms). Apparent speed median 1.79 m/s; do not report it
-            % as CV. Use a paced recording." m: the CV projection's record
-            % (activation_spread); med: the median the CV row gives (m/s).
-            % When only some views are hit, they are named.
-            % The views and their limits are those of the CV alert (simultaneous_record_spread, simultaneous_hits):
-            % each view's size / 3 mm/ms as recorded, the fixed 10 ms only
-            % for an older record, so this row and the alert cannot disagree.
+            % m: the CV projection's record (activation_spread); med: the
+            % CV row's median (m/s). Same views and limits as the CV alert,
+            % so the two cannot disagree.
             t = '';
             [names, v, lim] = rabbit_reconstruction_tab.simultaneous_record_spread(m);
             if isempty(names) || numel(names) ~= numel(v), return; end
             [hit, lim, per_view] = rabbit_reconstruction_tab.simultaneous_hits(v, lim);
             if isempty(hit) || ~isfinite(med), return; end
-            lo = round(min(v(hit)));
-            hi = round(max(v(hit)));
-            within = sprintf('%d', lo);
-            if hi > lo, within = sprintf('%d%s%d', lo, char(8211), hi); end
-            % "under 10 ms", or "under 3.4-5.1 ms, the view's size / 3 mm/ms"
-            under = rabbit_reconstruction_tab.simultaneous_limit_words(lim, hit, per_view);
-            % With each view's own limit, in plain words: "in each view, the middle half of the pixels activate
-            % within 4-5 ms; a real wave at 1.5 m/s would take 7.5-9.6 ms."
-            if per_view
-                lo_l = min(lim(hit)); hi_l = max(lim(hit));
-                take = num2str(lo_l, 2);
-                if round(hi_l, 1) > round(lo_l, 1), take = sprintf('%s%s%s', take, char(8211), num2str(hi_l, 2)); end
-                wave = sprintf('a real wave at 1.5 m/s would take %s ms', take);
-                if isscalar(names) && isempty(names{1})
-                    where = 'in the map';
-                elseif isequal(hit, find(isfinite(v)))
-                    where = 'in each view';
-                else
-                    where = ['in ' strjoin(names(hit), ', ')];   % as the rows below name them
-                end
-                if any(strcmp(where, {'in the map', 'in each view'}))
-                    t = sprintf(['not a conduction velocity: %s, the middle half of the pixels activate within %s ms; ' ...
-                        '%s. Apparent speed median %.2f m/s; do not report it as CV. Use a paced recording.'], ...
-                        where, within, wave, med);
-                else
-                    % only some views hit: they are named, the median is over all
-                    t = sprintf(['not a conduction velocity %s: in each of these views, the middle half of the ' ...
-                        'pixels activate within %s ms; %s. Speed median %.2f m/s over all views; do not report it ' ...
-                        'as CV %s. Use a paced recording.'], where, within, wave, med, regexprep(where, '^in ', 'for '));
-                end
-                return;
-            end
-            if isscalar(names) && isempty(names{1})
-                t = sprintf(['not a conduction velocity: most of the map activates at almost the same moment ' ...
-                    '(the middle half of pixels within %s ms, %s). Apparent speed median %.2f m/s; ' ...
-                    'do not report it as CV. Use a paced recording.'], within, under, med);
-            elseif isequal(hit, find(isfinite(v)))
-                t = sprintf(['not a conduction velocity: most of each view activates at almost the same moment ' ...
-                    '(within each view, the middle half of pixels within %s ms, %s). Apparent speed ' ...
-                    'median %.2f m/s; do not report it as CV. Use a paced recording.'], within, under, med);
+            [who, within, limits] = rabbit_reconstruction_tab.simultaneous_fact_words(names, v, hit, lim, per_view);
+            if isempty(who)
+                t = sprintf('The map: middle half within %s ms (%s); speed median %.2f m/s, unreliable.', within, limits, med);
+            elseif strcmp(who, 'Each view')
+                t = sprintf('Each view: middle half within %s ms (%s); speed median %.2f m/s, unreliable.', within, limits, med);
             else
-                who = strjoin(names(hit), ', ');
-                t = sprintf(['not a conduction velocity in %s: most of each of these views activates at almost ' ...
-                    'the same moment (the middle half of pixels within %s ms, %s). Speed median %.2f m/s ' ...
-                    'over all views; do not report it as CV for %s. Use a paced recording.'], who, within, under, med, who);
+                t = sprintf('%s: middle half within %s ms (%s); speed median %.2f m/s over all views, unreliable there.', ...
+                    who, within, limits, med);
             end
         end
 
         function t = simultaneous_2d_words(a)
-            %% "2-D maps: middle half of each view within 4-5 ms; the 3-D spread comes from scattered late faces, also on directly seen faces; ..."
+            %% "2-D maps: middle half of each view within 4-5 ms"
             % The cause of the 3-D spread is not known, so these are the
-            % neutral words of the Results activation row, for the
+            % measured words only, for the
             % activation caption when its spread warns. a: a recorded activation_spread (views,
             % iqr_ms; rabbit_cv_map.view_spreads); '' unless a view is
             % below its limit. Only those views are named when not all are.
@@ -1164,8 +1195,7 @@ classdef rabbit_reconstruction_tab < handle
             else
                 who = strjoin(names(hit), ', ');
             end
-            t = sprintf(['2-D maps: middle half of %s within %s ms; the 3-D spread comes from scattered late ' ...
-                'faces, also on directly seen faces; check the activation (i), median time by face class'], who, within);
+            t = sprintf('2-D maps: middle half of %s within %s ms', who, within);
         end
 
         function t = simultaneous_from_record(m, form)
@@ -1219,20 +1249,6 @@ classdef rabbit_reconstruction_tab < handle
             hit = find(isfinite(s) & isfinite(lim) & s < lim);
         end
 
-        function w = simultaneous_limit_words(lim, hit, per_view)
-            %% "under 10 ms", or the hit views' limits "under 3.4-5.1 ms, the view's size / 3 mm/ms" (simultaneous_hits)
-            if per_view
-                % the hit views' limits, as a range
-                lo_l = min(lim(hit)); hi_l = max(lim(hit));
-                w = sprintf('under %s ms', num2str(lo_l, 2));
-                if round(hi_l, 1) > round(lo_l, 1)
-                    w = sprintf('under %s%s%s ms', num2str(lo_l, 2), char(8211), num2str(hi_l, 2));
-                end
-                w = [w ', the time the middle half of each view takes at 1.5 m/s (view size / 3)'];   % the limit in physics words
-            else
-                w = sprintf('under %d ms', lim(1));
-            end
-        end
 
         function same = same_file_path(a, b)
             %% True when two full paths name the same file
@@ -1290,9 +1306,8 @@ classdef rabbit_reconstruction_tab < handle
             % coverage_usual: heart coverage per OM view on the reference
             % rabbit data, %; expected_warn: checks that warn on every run
             % of that data; a2_usual:
-            % the A2 share those runs reached, %. The Results box gives
-            % them as what earlier runs usually show; probe_results_box
-            % checks that Help still says the same.
+            % the A2 share those runs reached, %. probe_results_box checks
+            % that Help still says the same.
             E = struct('coverage_usual', [85 95], 'expected_warn', {{'A2'}}, 'a2_usual', [62 64]);
         end
 
@@ -1325,6 +1340,35 @@ classdef rabbit_reconstruction_tab < handle
         function t = tex_escape(t)
             %% Text for a tex-interpreted string: _ ^ \ { } shown as themselves
             t = regexprep(char(t), '([_^\\{}])', '\\$1');
+        end
+
+        function cap = viewer_fps_cap(record_fps)
+            %% Highest playback speed: the recording's frame rate, or 1000 fps if not known
+            cap = 1000;
+            if isnumeric(record_fps) && isscalar(record_fps) && isfinite(record_fps) && record_fps > 0
+                cap = max(1, round(record_fps));
+            end
+        end
+
+        function s = viewer_tick_s(fps)
+            %% Playback timer period: one frame, at most 60 ticks a second (ms steps)
+            s = round(1000 * max(1 / fps, 1 / 60)) / 1000;
+        end
+
+        function [i, ended] = viewer_frame_at(f0, elapsed_s, fps, n, loop)
+            %% Video frame elapsed_s seconds after playing from frame f0 at fps
+            % Frames are skipped to keep to the clock. Past the last frame:
+            % on from the first with loop, else the last frame and ended.
+            i = f0 + floor(max(0, elapsed_s) * fps);
+            ended = false;
+            if i > n
+                if loop
+                    i = mod(i - 1, n) + 1;
+                else
+                    i = n;
+                    ended = true;
+                end
+            end
         end
     end
 
@@ -1475,13 +1519,13 @@ classdef rabbit_reconstruction_tab < handle
             obj.write_state();
         end
 
-        function set_step2_inputs(obj, inputs)
+        function [ok, err] = set_step2_inputs(obj, inputs)
             %% Remember step 2's Reconstruction images and Regions file in the tab state
             % inputs: struct with images_dir and roi_json. Kept in
             % tab-state.json as state.step2_inputs, so they are there again
-            % after a restart
+            % after a restart. ok is false (err says why) if not written.
             obj.state.step2_inputs = inputs;
-            obj.write_state();
+            [ok, err] = obj.write_state();
         end
 
         % ---- Rig calibration (pyCamSet) ----
@@ -1601,6 +1645,10 @@ classdef rabbit_reconstruction_tab < handle
                 if g_s == 0, commit = strtrim(g_o); end
             catch
                 commit = '';
+            end
+            % An archive download without git records its commit in a file
+            if isempty(commit) && exist(fullfile(co, 'PYCAMSET_COMMIT.txt'), 'file') == 2
+                commit = strtrim(strtok(fileread(fullfile(co, 'PYCAMSET_COMMIT.txt')), newline));
             end
             job = rabbit_calibration.make_job(spec, cal_dir, tiles, n_frames, co, commit);
             if ~isempty(camset)
@@ -1873,7 +1921,7 @@ classdef rabbit_reconstruction_tab < handle
                         'message', 'Alignment is MATLAB-native: it checks the mesh against the cameras and never moves it.');
                 case 'reprojection'
                     results(end+1) = struct('name', 'rhythm_adapter', 'ok', true, ...
-                        'message', 'Reprojection uses RHYTHM''s projection through rabbit_rhythm_reproject.');
+                        'message', 'Reprojection uses WEIFR (rabbit_rhythm_reproject).');
                 otherwise
                     results(end+1) = struct('name', 'unknown_stage', 'ok', false, ...
                         'message', sprintf('Unknown stage ''%s''.', stage));
@@ -1908,7 +1956,9 @@ classdef rabbit_reconstruction_tab < handle
             %          dense cloud the mesh is made from; 'fused' leaves the
             %          APDe-MVS steps out of the run), dense ('colmap' |
             %          'both': the dense clouds; with it the steps
-            %          follow dense, and cloud_source is 'fused' for 'colmap').
+            %          follow dense, and cloud_source is 'fused' for 'colmap'),
+            %          om_video ('map_and_video' | 'map_only': the answer to
+            %          the OM video question at Run, kept for Resume).
             %   Returns ok=true + run_dir on success; ok=false + err on
             %   failure (overwrite, snapshot failure).
             %
@@ -1961,6 +2011,15 @@ classdef rabbit_reconstruction_tab < handle
                 end
                 if strcmp(dense, 'colmap')
                     cloud_source = 'fused';   % only the COLMAP cloud is made
+                end
+            end
+            om_video = '';
+            if isfield(inputs, 'om_video') && ~isempty(inputs.om_video)
+                om_video = char(inputs.om_video);
+                if ~any(strcmp(om_video, {'map_and_video', 'map_only'}))
+                    ok = false;
+                    err = sprintf('Unknown OM video choice ''%s'' (map_and_video or map_only).', om_video);
+                    return;
                 end
             end
             recon_dir = fullfile(obj.dataset_root, [obj.dataset_stem '.matom'], 'reconstruction');
@@ -2077,6 +2136,11 @@ classdef rabbit_reconstruction_tab < handle
                     [~, cal_id] = fileparts(inputs.calibration_dir);
                     pipeline.calibration = rabbit_calibration.run_record(cal_id, cal_sha, inputs);
                 end
+            end
+            % The OM video answer at Run, for Resume
+            if ~isempty(om_video)
+                if isempty(pipeline), pipeline = struct(); end
+                pipeline.om_video = om_video;
             end
             % Write the .lock file (PID + computer + timestamp).
             [ok, err] = obj.write_run_lock(run_dir, run_id);
@@ -2201,6 +2265,20 @@ classdef rabbit_reconstruction_tab < handle
             recs.size = d.bytes;
             ok = true;
             err = '';
+        end
+
+        function t = weifr_outlier_history(obj, run_id)
+            %% The History lines of a run's projection: the pixels WEIFR left out per view ({} if none or unreadable)
+            t = {};
+            try
+                run_dir = obj.run_dir_for(run_id);
+                if isempty(run_dir), return; end
+                m = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
+                pm = obj.report_record(run_dir, m, 'reprojection', 'reprojection_manifest.json');
+                t = rabbit_reconstruction_tab.weifr_outlier_lines(pm);
+            catch
+                t = {};
+            end
         end
 
         function [ok, err] = record_run(obj, run_id, status)
@@ -2847,7 +2925,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function [rec, res, warn] = reprojection_cv(obj, opts, roi_json, view_flips, frame_check, ...
-                cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir)
+                cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir, act_op)
             %% The conduction velocity speed on the mesh, next to the activation map
             % opts.cv_map: the Conduction Velocity tab's CV_map (rows x
             % cols x 3: row and column components and speed, m/s), on the
@@ -2859,8 +2937,10 @@ classdef rabbit_reconstruction_tab < handle
             % is lifted onto the surface per face and saved as
             % cv_direction.mat (rabbit_rhythm_reproject
             % cv_face_directions); the speed files do not change with it.
+            % act_op: the activation's operator, so the CV keeps its views and drops
             % rec: the record for the manifests; res: the projection ([]
             % when none); warn: a warning for the step ('' when none).
+            if nargin < 15, act_op = []; end
             res = [];
             warn = '';
             rec = struct('status', 'not projected: no conduction velocity map was given', ...
@@ -2913,6 +2993,7 @@ classdef rabbit_reconstruction_tab < handle
                     'CvSettings', obj.vis_field(opts, 'cv_settings_record', []), ...
                     'CvActivationCut', obj.reprojection_cv_cut(rec.parameters, map), ...
                     'RecordingRhythm', obj.reprojection_recording_rhythm(opts), ...
+                    'MultiviewOperator', act_op, ...
                     'OutDir', out_dir);
             catch ME
                 res = [];
@@ -2943,10 +3024,9 @@ classdef rabbit_reconstruction_tab < handle
                 if isfield(rec.parameters, 'method') && strcmpi(rec.parameters.method, 'Nearest Neighbour')
                     rec.direction.note = [rec.direction.note '. Made with the Nearest Neighbour method, ' ...
                         'whose layer 1 comes from the column differences: the direction follows the ' ...
-                        'Conduction Velocity tab''s arrows (layer 1 down), which may be transposed for this method'];
-                    warn = ['Conduction velocity direction: the map was made with the Nearest Neighbour method, ' ...
-                        'whose row and column layers may be swapped against the Bayly method; the arrows follow ' ...
-                        'the Conduction Velocity tab''s own arrows.'];
+                        'Conduction Velocity tab''s arrows (layer 1 down)'];
+                    warn = ['Conduction velocity direction: CV map made with Nearest Neighbour: layer 1 holds the ' ...
+                        'column differences; the arrows follow the Conduction Velocity tab''s arrows.'];
                 end
             end
         end
@@ -2967,7 +3047,7 @@ classdef rabbit_reconstruction_tab < handle
         function v = reprojection_min_edge(~, opts)
             %% The edge faces' minimum edge weight for the projection step
             % opts.min_edge_edge (the Reconstruction tab's setting), else
-            % RHYTHM's 0.55; checked by rabbit_rhythm_reproject
+            % the default 0.55; checked by rabbit_rhythm_reproject
             v = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             if isstruct(opts) && isfield(opts, 'min_edge_edge') && ~isempty(opts.min_edge_edge)
                 v = rabbit_rhythm_reproject.check_min_edge_edge(opts.min_edge_edge);
@@ -3220,7 +3300,8 @@ classdef rabbit_reconstruction_tab < handle
             if isfield(next, 'result') && isstruct(next.result) && isfield(next.result, 'reprojection')
                 old_result = next.result.reprojection;
             end
-            next.result.reprojection = struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0);
+            next.result.reprojection = struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0, ...
+                'frame_check', []);
             hist = {};
             if isfield(next, 'redone_reprojections') && ~isempty(next.redone_reprojections)
                 hist = next.redone_reprojections;
@@ -3577,14 +3658,14 @@ classdef rabbit_reconstruction_tab < handle
                     r.verdict_words = r.defect.headline;
                 elseif n_warned > 0
                     r.verdict = 'CAUTIONS';
-                    r.headline = sprintf('USABLE, WITH CAUTIONS %s %d %s warned', char(8212), n_warned, ...
+                    r.headline = sprintf('COMPLETED %s %d %s warned', char(8212), n_warned, ...
                         obj.plural(n_warned, 'step', 'steps'));
-                    r.verdict_words = sprintf('usable, with cautions (%d %s warned)', n_warned, ...
+                    r.verdict_words = sprintf('completed, %d %s warned', n_warned, ...
                         obj.plural(n_warned, 'step', 'steps'));
                 else
                     r.verdict = 'READY';
-                    r.headline = 'READY TO USE';
-                    r.verdict_words = 'ready to use';
+                    r.headline = sprintf('COMPLETED %s all checks passed', char(8212));
+                    r.verdict_words = 'completed, all checks passed';
                 end
             end
             % What to do next. Under the defect rule its own line comes first
@@ -3666,18 +3747,13 @@ classdef rabbit_reconstruction_tab < handle
                 % header, every saved footer and Why? all say d.headline;
                 % d.why is its reason. The coverage first, then M7; the
                 % OM pose has its own WARN row (report_rows), not here.
-                % "the mesh covers only 76 % of the heart in View1 and 78 %
-                % in View2 (rule: 80 %), and the mesh fit warned (M7)"
+                % "mesh coverage below 80 % (View1 76 %, View2 78 %) and
+                % mesh fit M7 WARN"
                 lv = d.low_views;
-                seen = arrayfun(@(v) sprintf('%.0f %% in View%d', 100 * d.cover(v), v), lv, 'UniformOutput', false);
-                seen{1} = sprintf('%.0f %% of the heart in View%d', 100 * d.cover(lv(1)), lv(1));
-                if isscalar(seen)
-                    where = seen{1};
-                else
-                    where = sprintf('%s and %s', strjoin(seen(1:end - 1), ', '), seen{end});
-                end
-                d.why = sprintf('the mesh covers only %s (rule: %.0f %%), and the mesh fit warned (M7)', where, 100 * d.limit);
-                d.headline = sprintf('NOT FOR ANALYSIS (defect rule, Help > Limitations and checks): %s.', d.why);
+                seen = arrayfun(@(v) sprintf('View%d %.0f %%', v, 100 * d.cover(v)), lv, 'UniformOutput', false);
+                d.why = sprintf('mesh coverage below %.0f %% (%s) and mesh fit M7 %s', 100 * d.limit, ...
+                    strjoin(seen, ', '), d.m7_verdict);
+                d.headline = sprintf('WARN %s.', d.why);
                 d.line = d.headline;
             elseif ~d.m7_found
                 d.line = 'The defect rule not checked: the mesh check record (M7) cannot be read.';
@@ -3852,21 +3928,20 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = pose_next_words(obj, run_dir, m, fc)
-            %% "Next: if the lab notes give the frame ..." for an automatically chosen, uncertain OM pose
-            % Results and Details give this one text. fc: the frame check
-            % record (report_frame_check).
-            t = 'Next: if the lab notes give the frame at which the OM was recorded, type it in "OM pose frame" (Step 2) and press Redo projection.';
-            if ~isfield(fc, 'ambiguous_turn_deg') || isempty(fc.ambiguous_turn_deg), return; end
-            % Positions as distances on the heart when the run is in mm
-            turn = max(double(fc.ambiguous_turn_deg(:)));
-            [~, mm_txt] = obj.pose_position_words(run_dir, m, turn);
-            if isempty(mm_txt)
-                t = sprintf('%s Without it, treat directions and positions as uncertain by up to %.0f%s.', ...
-                    t, turn, char(176));
-            else
-                t = sprintf('%s Without it, treat directions as uncertain by up to %.0f%s, and positions %s.', ...
-                    t, turn, char(176), mm_txt);
+            %% "Next: OM pose ambiguous (frames 37, 67 fit as well, turned up to 18°); set ..." for an automatically chosen, uncertain OM pose
+            % Results and Details give this one text (Details turns "Next: "
+            % into "Next step: "). fc: the frame check record
+            % (report_frame_check); run_dir and m are unused.
+            fr = '';
+            if isfield(fc, 'ambiguous_frames') && ~isempty(fc.ambiguous_frames)
+                fr = sprintf('frames %s fit as well', strjoin(arrayfun(@(f) sprintf('%d', f), ...
+                    double(fc.ambiguous_frames(:)'), 'UniformOutput', false), ', '));
             end
+            if isfield(fc, 'ambiguous_turn_deg') && ~isempty(fc.ambiguous_turn_deg)
+                fr = sprintf('%s, turned up to %.0f%s', fr, max(double(fc.ambiguous_turn_deg(:))), char(176));
+            end
+            t = sprintf(['Next: OM pose ambiguous (%s); set "OM pose frame" (Step 2) and press Redo projection ' ...
+                'to choose one.'], fr);
         end
 
         function s = and_list(~, c)
@@ -4039,10 +4114,9 @@ classdef rabbit_reconstruction_tab < handle
             %% One WARN Activation text per view whose directly seen faces spread far more than its 2-D map; {} otherwise
             % From reprojection_manifest.json
             % activation_consistency (views, iqr_3d_direct_ms, iqr_2d_ms,
-            % warn). "View4: directly seen faces spread 69 ms (IQR) against
-            % 14 ms in its 2-D map; this view's projection does not
-            % reproduce its map".
-            % The text names which 2-D map ("against 22 ms in its 2-D map as
+            % warn). "View4: directly seen faces IQR 69 ms, 2-D map IQR
+            % 14 ms".
+            % The text names which 2-D map ("2-D map IQR 22 ms as
             % projected (unsmoothed; 14 ms after the CV step's 3×3 median)",
             % the second IQR from the CV projection's record cvm,
             % activation_spread, when given) and gives the limit
@@ -4078,8 +4152,7 @@ classdef rabbit_reconstruction_tab < handle
             w = logical(a.warn(:)');
             if numel(names) ~= numel(w) || numel(i3) ~= numel(w) || numel(i2) ~= numel(w), return; end
             for k = find(w)
-                t{end + 1} = sprintf(['%s: directly seen faces spread %.0f ms (IQR) against %.0f ms in its 2-D map%s; ' ...
-                    'this view''s projection does not reproduce its map%s'], names{k}, i3(k), i2(k), ...
+                t{end + 1} = sprintf('%s: directly seen faces IQR %.0f ms, 2-D map IQR %.0f ms%s%s', names{k}, i3(k), i2(k), ...
                     obj.h3_map_words(names{k}, cvm, a), lim_txt); %#ok<AGROW>
             end
         end
@@ -4130,7 +4203,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = h3_outside_words(obj, pm)
-            %% "mesh outside the OM outline V1 7 % ... (warn > 10 %; mesh larger than the OM outline: ...; not missing mesh)" when a view warns; '' otherwise
+            %% "mesh outside the OM outline V1 7 % ... (warn > 10 %)" when a view warns; '' otherwise
             % From reprojection_manifest.json
             % mesh_outside_om (views, fraction, warn), View1..View4.
             t = '';
@@ -4145,13 +4218,13 @@ classdef rabbit_reconstruction_tab < handle
             % so a wrapped row never parts "V4 26 %"; a recorded text with
             % plain spaces gets them here
             nb = char(160);
-            % The limit, and the causes without asserting pose or scale
+            % The warn limit
             why = obj.h3_outside_why();
             if isfield(o, 'text') && ~isempty(o.text)
                 t = obj.h3_strip_tag(char(o.text), 'Projection');
                 t = regexprep(t, '(?<=V\d) (?=\d|n/a)', nb);
                 t = regexprep(t, '(?<=\d) %', [nb '%']);
-                % a recorded text with the short bracket gets the full one
+                % An older recorded bracket is replaced by the limit
                 t = strrep(t, '(pose or scale mismatch, not missing mesh)', why);
                 return;
             end
@@ -4160,9 +4233,8 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = h3_outside_why(~)
-            %% "(warn > 10 %; mesh larger than the OM outline: pose, scale or the OM tissue outline; not missing mesh)"
-            t = sprintf(['(warn > %.0f %%; mesh larger than the OM outline: pose, scale or the OM tissue outline; ' ...
-                'not missing mesh)'], 100 * rabbit_rhythm_reproject.MESH_OUTSIDE_WARN);
+            %% "(warn > 10 %)"
+            t = sprintf('(warn > %.0f %%)', 100 * rabbit_rhythm_reproject.MESH_OUTSIDE_WARN);
         end
 
         function rows = report_rows(obj, run_dir, m, recs)
@@ -4170,7 +4242,6 @@ classdef rabbit_reconstruction_tab < handle
             W = struct('stage', {}, 'tag', {}, 'label', {}, 'text', {}, 'limit', {});
             rows = W;
             L = rabbit_rhythm_reproject.frame_check_limits();
-            E = rabbit_reconstruction_tab.results_expected();
             mid = char(183);
             names = arrayfun(@(s) char(s.name), recs, 'UniformOutput', false);
             covered = {};   % warnings that a row below already says
@@ -4181,14 +4252,9 @@ classdef rabbit_reconstruction_tab < handle
                         isfield(fc, 'ambiguous_turn_deg') && ~isempty(fc.ambiguous_turn_deg)
                     % ambiguous_turn_deg holds one value per frame in
                     % ambiguous_frames: how far the heart is turned there
-                    % from the chosen frame. The largest is the uncertainty.
-                    turn = max(double(fc.ambiguous_turn_deg(:)));
-                    % The turn as distances on the heart, for a run in mm
-                    % (pose_position_words); the row in the words of
-                    % pose_row_words. Its own WARN row, out of the headline
-                    rows(end + 1) = row('reprojection', 'WARN', 'Projection', ...
-                        regexprep(sprintf('%s; %s', obj.pose_row_words(fc), obj.pose_position_words(run_dir, m, turn)), ...
-                        '; $', ''), '');   % one paragraph
+                    % from the chosen frame. Its own WARN row, out of the
+                    % headline
+                    rows(end + 1) = row('reprojection', 'WARN', 'Projection', obj.pose_row_words(fc), '');
                 end
                 % The frame check lists its values per ROI row; they are
                 % shown per view, View1 to View4 (run_row_views)
@@ -4218,8 +4284,7 @@ classdef rabbit_reconstruction_tab < handle
                     % line
                     rows(end + 1) = row('reprojection', obj.ternary_text(any(cov < 100 * L.covered_warn), 'WARN', ''), ...
                         'Coverage', 'share of the heart in each OM view covered by the mesh', ...
-                        sprintf('%s\nwarn < %.0f %%; earlier runs usually %d%s%d %%', obj.by_view('', cov, '%.0f %%', mid), ...
-                        100 * L.covered_warn, E.coverage_usual(1), char(8211), E.coverage_usual(2)));
+                        sprintf('%s\nwarn < %.0f %%', obj.by_view('', cov, '%.0f %%', mid), 100 * L.covered_warn));
                 end
                 covered{end + 1} = 'Projection check';
             end
@@ -4234,14 +4299,14 @@ classdef rabbit_reconstruction_tab < handle
                 edge = double(pm.edge_thresholds.min_edge_edge);
             end
             if ~isempty(edge) && edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
-                t = sprintf('edge weight %.2f (RHYTHM default %.2f)', edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
+                t = sprintf('edge weight %.2f (default %.2f)', edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if isstruct(pm) && isfield(pm, 'confidence_classes') && isfield(pm.confidence_classes, 'counts') && ...
                         numel(pm.confidence_classes.counts) >= 4
                     % What it means: the class-4 faces
                     % and their share of the mesh faces (the classes' total)
                     cc = double(pm.confidence_classes.counts(:));
                     t = sprintf(['%s rim faces (%s) are coloured from a camera that sees them at a steep angle ' ...
-                        '(edge weight %s %.2f; RHYTHM''s default needs %.2f); hidden unless Low-confidence fills ' ...
+                        '(edge weight %s %.2f; the default needs %.2f); hidden unless Low-confidence fills ' ...
                         'is ticked'], obj.format_count(cc(4)), obj.viewer_percent(100 * cc(4) / max(1, sum(cc))), ...
                         char(8805), edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 else
@@ -4267,10 +4332,9 @@ classdef rabbit_reconstruction_tab < handle
                 % spreads; its basis named (the CV row counts every class)
                 basis = sprintf('the %s vertices on faces shown', obj.format_count(numel(act_v)));
                 if act_hidden, basis = [basis ' (low-confidence fills hidden)']; end
-                rows(end + 1) = row('reprojection', 'WARN', 'Activation', sprintf(['over the whole heart, 5 %% to ' ...
-                    '95 %% of %s activate within %d ms (limit %d ms)%s; scattered late faces, also on directly ' ...
-                    'seen faces; check the activation (i), median time by face class'], basis, round(spread), ...
-                    rabbit_reconstruction_tab.SPREAD_WARN_MS, cyc_txt), '');   % the cause is not known
+                rows(end + 1) = row('reprojection', 'WARN', 'Activation', sprintf(['over the whole heart, 5%s95 %% ' ...
+                    'of %s activate within %d ms (limit %d ms)%s'], char(8211), basis, round(spread), ...
+                    rabbit_reconstruction_tab.SPREAD_WARN_MS, cyc_txt), '');
             end
             % ---- Projection: activation nearly simultaneous in a view ----
             % A caution only: over each view's pixels of
@@ -4330,10 +4394,6 @@ classdef rabbit_reconstruction_tab < handle
                     outl = regexprep(outl, '\(surface speed ([\d.]+) %\)', ...
                         sprintf('(surface speed $1 %% of the %s vertices that have one)', ...
                         obj.format_count(nnz(isfinite(sv_out) & sv_out > 0))), 'once');
-                    % What to report is the Report line's
-                    if ~isempty(rep)
-                        outl = strrep(outl, 'quote the median and IQR', 'report as in the Report line');
-                    end
                     rows(end + 1) = row('reprojection', 'WARN', 'CV', outl, '');
                 end
             end
@@ -4363,6 +4423,10 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(mo)
                 rows(end + 1) = row('reprojection', 'WARN', 'Projection', mo, '');
             end
+            % ---- Projection: the pixels WEIFR left out as late outliers ----
+            for t = rabbit_reconstruction_tab.weifr_outlier_lines(pm)
+                rows(end + 1) = row('reprojection', '', 'Projection', t{1}, ''); %#ok<AGROW>
+            end
             % ---- Projection: a view whose geometry is suspect ----
             % One message when two or more of its per-view checks fire
             gs = obj.geometry_suspect(run_dir, m);
@@ -4377,7 +4441,6 @@ classdef rabbit_reconstruction_tab < handle
                     gk = a.gates.(codes{k});
                     if ~isfield(gk, 'verdict') || strcmp(char(gk.verdict), 'PASS'), continue; end
                     tag = char(gk.verdict);
-                    expected = any(strcmp(E.expected_warn, codes{k})) && strcmp(tag, 'WARN');
                     smry = '';
                     if isfield(gk, 'measured') && isstruct(gk.measured) && isfield(gk.measured, 'summary'), smry = char(gk.measured.summary); end
                     if strcmp(codes{k}, 'A2') && isfield(gk, 'measured') && isfield(gk.measured, 'matched_fraction')
@@ -4422,18 +4485,10 @@ classdef rabbit_reconstruction_tab < handle
                             limit = sprintf('pass %s %s %%, fail < %s %%', char(8805), lim{1}, lim{2});
                         end
                     else
-                        t = strtrim(sprintf('%s %s: %s', codes{k}, obj.check_name(codes{k}), smry));
+                        % No summary: the code and name; the row's tag gives the verdict
+                        t = sprintf('%s %s', codes{k}, obj.check_name(codes{k}));
+                        if ~isempty(strtrim(smry)), t = sprintf('%s: %s', t, strtrim(smry)); end
                         limit = '';
-                    end
-                    if expected
-                        % What earlier runs on the reference rabbit data
-                        % showed, as Help says
-                        usual = 'common on this rig';
-                        if strcmp(codes{k}, 'A2')
-                            usual = sprintf('earlier runs usually %d%s%d %%', E.a2_usual(1), char(8211), E.a2_usual(2));
-                        end
-                        limit = strjoin([{limit}, {usual}], '; ');
-                        limit = regexprep(limit, '^; ', '');
                     end
                     rows(end + 1) = row('alignment', tag, 'Alignment', t, limit); %#ok<AGROW>
                 end
@@ -4521,8 +4576,10 @@ classdef rabbit_reconstruction_tab < handle
             % mesh step's (rabbit_mesh_cleanup.membrane_verdicts: M7 PASS
             % median <= d/2, p95 <= d and >= 98 % of the vertices within d;
             % FAIL median > d or < 90 % of the vertices within d); M4 and
-            % M9 take theirs from the check's note. Any other check, or a
-            % record without these values, keeps its recorded note.
+            % M9 take theirs from the check's note. M8 names the loops
+            % besides the open edge and their share of the boundary length.
+            % Any other check, or a record without these values, keeps its
+            % recorded note.
             m = struct();
             if isfield(gk, 'measured') && isstruct(gk.measured), m = gk.measured; end
             name = obj.check_name(code);
@@ -4583,9 +4640,33 @@ classdef rabbit_reconstruction_tab < handle
                             limits{end + 1} = v;
                         end
                     end
+                case 'M8'
+                    if isfield(m, 'reason') && ~isempty(m.reason)
+                        t = sprintf('M8 %s: %s', name, char(m.reason));
+                    elseif all(isfield(m, {'n_loops', 'rim_loop', 'loop_perimeters', 'hole_fraction_by_perimeter'})) && ...
+                            double(m.n_loops) > 1
+                        % The open edge is the loop boundary_gate recorded
+                        % (rim_loop); the others are holes, the three
+                        % longest named
+                        p = double(m.loop_perimeters(:));
+                        rim = double(m.rim_loop);
+                        other = sort(p(setdiff(1:numel(p), rim)), 'descend');
+                        lens = strjoin(arrayfun(@(v) sprintf('%.1f', v), other(1:min(3, end)), 'UniformOutput', false), ', ');
+                        if numel(other) > 3, lens = sprintf('%s, ...', lens); end
+                        loops = 'a loop';
+                        if numel(other) > 1, loops = sprintf('%d loops', numel(other)); end
+                        t = sprintf('M8 %s: %d boundary loops; besides the open edge (%.1f%s), %s of %s%s (%.1f %% of the boundary)', ...
+                            name, round(double(m.n_loops)), p(rim), d_unit, loops, lens, d_unit, ...
+                            100 * double(m.hole_fraction_by_perimeter));
+                        lim = rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION * 100;
+                        if ~isempty(pass), lim = str2double(pass{1}); end
+                        limits{end + 1} = sprintf('pass %s %g %% of the boundary besides the open edge', le, lim);
+                    end
             end
             if isempty(t)
-                t = strtrim(sprintf('%s %s: %s', code, name, note));
+                % No note: the code and name; the row's tag gives the verdict
+                t = sprintf('%s %s', code, name);
+                if ~isempty(note), t = sprintf('%s: %s', t, note); end
                 limits = {};
             end
             limit = strjoin(limits, newline);
@@ -4669,11 +4750,11 @@ classdef rabbit_reconstruction_tab < handle
         function fc = report_frame_check(~, m)
             %% The projection's frame check from the manifest ([] when there is none)
             fc = [];
-            try
+            if isstruct(m) && isscalar(m) && isfield(m, 'result') && isstruct(m.result) && isscalar(m.result) && ...
+                    isfield(m.result, 'reprojection') && isstruct(m.result.reprojection) && ...
+                    isscalar(m.result.reprojection) && isfield(m.result.reprojection, 'frame_check') && ...
+                    isstruct(m.result.reprojection.frame_check)
                 fc = m.result.reprojection.frame_check;
-                if ~isstruct(fc), fc = []; end
-            catch
-                fc = [];
             end
         end
 
@@ -5096,7 +5177,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = report_line_words(~, info)
-            %% "Report: surface speed median 0.78 m/s (IQR 0.62-1.08; view medians 0.63-0.99), image plane 0.70 m/s (IQR 0.52-0.94), from this box (...)"
+            %% "Surface speed median 0.78 m/s (IQR 0.62-1.08; view medians 0.63-0.99), image plane 0.70 m/s (IQR 0.52-0.94) (...)"
             % info: report_cv_words' numbers. The basis of each number as
             % the CV row gives it: the surface speed over the faces that
             % have one, the image-plane speed over the vertices.
@@ -5109,14 +5190,14 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(info.surface)
                 vs = '';
                 if numel(info.view_surface) >= 2, vs = vm(info.view_surface); end
-                t = sprintf(['Report: surface speed median %.2f m/s (IQR %.2f%s%.2f%s), image plane %.2f m/s ' ...
-                    '(IQR %.2f%s%.2f), from this box (surface on faces, image plane on vertices)'], ...
+                t = sprintf(['Surface speed median %.2f m/s (IQR %.2f%s%.2f%s), image plane %.2f m/s ' ...
+                    '(IQR %.2f%s%.2f) (surface on faces, image plane on vertices)'], ...
                     info.surface(2), info.surface(1), en, info.surface(3), vs, ...
                     info.image(2), info.image(1), en, info.image(3));
             else
                 vs = '';
                 if numel(info.view_image) >= 2, vs = vm(info.view_image); end
-                t = sprintf('Report: image plane median %.2f m/s (IQR %.2f%s%.2f%s), from this box (vertices)', ...
+                t = sprintf('Image plane median %.2f m/s (IQR %.2f%s%.2f%s) (vertices)', ...
                     info.image(2), info.image(1), en, info.image(3), vs);
             end
         end
@@ -5149,7 +5230,7 @@ classdef rabbit_reconstruction_tab < handle
                         k = str2double(regexp(sv{j}, '\d+$', 'match', 'once'));
                         if ~(k >= 1 && k <= 4), continue; end
                         txt = regexprep(strtrim(wr{j}), '^WARN\s+View\d+\s+', '');
-                        g(end + 1) = struct('view', k, 'text', sprintf('%s %s', txt, strtrim(nx{j}))); %#ok<AGROW>
+                        g(end + 1) = struct('view', k, 'text', strtrim(sprintf('%s %s', txt, strtrim(nx{j})))); %#ok<AGROW>
                     end
                     return;
                 end
@@ -5192,8 +5273,8 @@ classdef rabbit_reconstruction_tab < handle
             end
             for k = 1:4
                 if numel(words{k}) < 2, continue; end
-                g(end + 1) = struct('view', k, 'text', sprintf(['geometry suspect: %s. Next: treat View%d''s 3-D ' ...
-                    'values as unreliable; use its 2-D map.'], strjoin(words{k}, ', '), k)); %#ok<AGROW>
+                g(end + 1) = struct('view', k, 'text', sprintf('%d of 3 view checks fired: %s.', numel(words{k}), ...
+                    strjoin(words{k}, ', '))); %#ok<AGROW>
             end
         end
 
@@ -5637,7 +5718,7 @@ classdef rabbit_reconstruction_tab < handle
 
 
         function s = run_unit_scale(obj, run_dir)
-            %% RHYTHM's UnitScale: 1 when the model is in mm, else the 1000 it has always had
+            %% UnitScale: 1 for a model in mm, else 1000
             ms = obj.run_metric(run_dir);
             s = 1000;
             if ~isempty(ms) && ms.applied, s = 1; end
@@ -7031,9 +7112,9 @@ classdef rabbit_reconstruction_tab < handle
                         'a6_fail_edge', rabbit_mesh_alignment.A6_FAIL_EDGE, ...
                         'a6_pass_inside', rabbit_mesh_alignment.A6_PASS_INSIDE));
                 case 'reprojection'
-                    % RHYTHM reprojection front end. No external command:
-                    % the RHYTHM adapter (rabbit_rhythm_reproject) runs
-                    % in-process. Inputs: the undistorted-workspace
+                    % Reprojection front end (WEIFR). No external command:
+                    % rabbit_rhythm_reproject
+                    % runs in-process. Inputs: the undistorted-workspace
                     % cameras.bin (the cameras that image the undistorted
                     % frames the activation maps are extracted from), the
                     % run's saved ROI JSON (inputs/roi.json), the mesh
@@ -7269,8 +7350,8 @@ classdef rabbit_reconstruction_tab < handle
                     val.warnings = r.warnings;
                     val.artifacts = r.artifacts;
                 case 'reprojection'
-                    % RHYTHM reprojection front end.
-                    % Runs the RHYTHM adapter in-process on the
+                    % Reprojection front end (WEIFR). Runs
+                    % rabbit_rhythm_reproject in-process on the
                     % run's undistorted-workspace cameras + saved ROI
                     % JSON + the mesh (or the alignment FAIL-path
                     % rebuilt shell) + the activation canvas map passed
@@ -7606,7 +7687,8 @@ classdef rabbit_reconstruction_tab < handle
                         'provenance', fov_provenance);
                     try
                         % Optional OM frame stack (same canvas as the map),
-                        % projected as a per-face video by RHYTHM.
+                        % for a per-face video; the projection says when it
+                        % maps the activation map only.
                         frames = [];
                         fps = 1;
                         if isfield(opts, 'frames'), frames = opts.frames; end
@@ -7733,9 +7815,11 @@ classdef rabbit_reconstruction_tab < handle
                     [artifacts, warnings] = obj.write_pixel_size(run_dir, ply_path, pose_view_cameras, ...
                         cameras, images, artifacts, warnings);
                     % The OM video: projected, or why not
-                    if ~isempty(frames)
+                    if ~isempty(frames) && isfield(r, 'series') && ~isempty(r.series)
                         video_rec = sprintf('projected too: %d OM frames at %g frames/s ("Map and video")', ...
                             size(frames, 3), fps);
+                    elseif ~isempty(frames)
+                        video_rec = 'not projected: the projection maps the activation map only';
                     elseif isfield(opts, 'video_note') && ~isempty(opts.video_note)
                         video_rec = ['not projected: ' char(opts.video_note)];
                     else
@@ -7746,9 +7830,11 @@ classdef rabbit_reconstruction_tab < handle
                     % Conduction Velocity tab's CV_map), with the cameras,
                     % regions and flips of the activation map. It never
                     % fails the step: a problem is a warning
+                    act_op = [];
+                    if isfield(r, 'weifr_operator'), act_op = r.weifr_operator; end
                     [cv_rec, cv_res, cv_warn] = obj.reprojection_cv(opts, roi_json, view_flips, ...
                         frame_check, cameras_bin, mesh_use, meta, shifts, no_mapping, fov, ...
-                        pose_view_cameras, flip_rows, out_dir);
+                        pose_view_cameras, flip_rows, out_dir, act_op);
                     if ~isempty(cv_warn), warnings{end+1} = cv_warn; end
                     obj.write_stage_note(run_dir, stage, ['Conduction velocity ' cv_rec.status]);
                     if ~isempty(cv_res)
@@ -7762,16 +7848,14 @@ classdef rabbit_reconstruction_tab < handle
                     % A changed edge threshold is said
                     if isfield(r, 'min_edge_edge') && r.min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
                         kinds = r.stats.nDirectOverlapEdge;
-                        warnings{end+1} = sprintf(['Edge threshold %.2f (RHYTHM %.2f), because %s: ' ...
+                        warnings{end+1} = sprintf(['Edge threshold %.2f (default %.2f), because %s: ' ...
                             '%d of the %d assigned faces are edge faces.'], r.min_edge_edge, ...
                             rabbit_rhythm_reproject.MIN_EDGE_EDGE, rabbit_rhythm_reproject.EDGE_RATIONALE, ...
                             kinds(3), r.stats.nAssigned);
                     end
-                    % When RHYTHM's own projection could not run, say so
-                    % in the stage (e.g. the OM video was not projected)
-                    if isfield(r, 'method') && strcmp(r.method, 'reimplementation') && ...
-                            isfield(r, 'method_note') && ~isempty(r.method_note)
-                        warnings{end+1} = r.method_note;
+                    % OM frames given but no video projected: said in the stage
+                    if ~isempty(frames) && ~(isfield(r, 'series') && ~isempty(r.series))
+                        warnings{end+1} = 'The OM video was not projected: the projection maps the activation map only.';
                     end
                     ok = all([checks.result]);
                     err = '';
@@ -8365,16 +8449,29 @@ classdef rabbit_reconstruction_tab < handle
                     known = [];
                 end
             end
+            % Outer view turns from the calibration's camera roll, if the
+            % run has one; otherwise the orientation builds decide them
+            cal_in = fullfile(run_dir, 'inputs', 'calibration');
+            cal_turns = [];
+            if isfolder(cal_in)
+                try
+                    cal_turns = rabbit_calibration.calibration_turns(cal_in, R);
+                catch ME
+                    obj.write_stage_note(run_dir, 'sparse_build', ...
+                        sprintf('the calibration''s turns could not be read (%s); orientation builds', ME.message));
+                end
+            end
             try
                 r = rabbit_sfm_build.build(R, stage_dir, prep_dir, obj.colmap_exe, obj.colmap_models_dir, ...
-                    @run_one, @(d) obj.read_sparse_model(d), @(t) obj.write_stage_note(run_dir, 'sparse_build', t), known);
+                    @run_one, @(d) obj.read_sparse_model(d), @(t) obj.write_stage_note(run_dir, 'sparse_build', t), ...
+                    known, cal_turns);
             catch ME
                 r = struct('ok', false, 'err', sprintf('The sparse model build stopped with an error: %s', ME.message), ...
                     'exit_code', 1, 'summary', struct(), 'commands_run', {{}});
             end
             % A run with a calibration: the rig of the model against the
-            % calibrated rig, and the model scaled to mm when they agree
-            cal_in = fullfile(run_dir, 'inputs', 'calibration');
+            % calibrated rig (a gross misfit fails the step), and the model
+            % scaled to mm when they agree
             if r.ok && isfolder(cal_in)
                 try
                     q = rabbit_calibration.apply_to_model(R, stage_dir, cal_in, obj.colmap_exe, @run_one, ...
@@ -8527,10 +8624,7 @@ classdef rabbit_reconstruction_tab < handle
             if strcmp(chk.verdict, 'FAIL')
                 ok = false;
                 if chk.checked
-                    err = sprintf(['Projection check failed. %s The OM views and the reconstruction views do not ' ...
-                        'show the heart in the same position: check that both recordings are of the same heart and ' ...
-                        'that the ROI file is the one the reconstruction was cut with. A view that matches badly ' ...
-                        'can also be mirrored (om_tile_transform.json of the sparse model).'], chk.summary);
+                    err = sprintf('Projection check failed: %s', chk.summary);
                 else
                     err = sprintf('Projection check failed: %s', chk.summary);
                 end
@@ -9725,8 +9819,9 @@ classdef rabbit_reconstruction_tab < handle
             %   run_dir (optional): the new run's folder, whose inputs give
             %   the recorded FOV mapping and image discovery.
             %   pipeline (optional): struct written once as
-            %   manifest.pipeline (runs that build their sparse model); it
-            %   is never changed afterwards.
+            %   manifest.pipeline (runs that build their sparse model, or
+            %   that record their OM video choice); it is never changed
+            %   afterwards.
             if nargin < 4, run_dir = ''; end
             if nargin < 5, pipeline = []; end
             roi_json = '';
@@ -9762,7 +9857,8 @@ classdef rabbit_reconstruction_tab < handle
             manifest.resource_checks = struct('at', {}, 'ram_free_gb', {}, 'cpu_pct', {}, 'gpu_mem_pct', {});
             manifest.citations = obj.citations();
             manifest.result = struct('status', 'CREATED', 'canonical_output', '', ...
-                'reprojection', struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0));
+                'reprojection', struct('cdf', '', 'ply', '', 'manifest', '', 'n_faces', 0, 'n_assigned', 0, ...
+                'frame_check', []));
         end
 
         function write_matlab_stage_log(obj, run_dir, stage, status, err)
@@ -9982,7 +10078,7 @@ classdef rabbit_reconstruction_tab < handle
             c(end+1) = struct('citation_key', 'alphashape', ...
                 'reference', 'Edelsbrunner & Muecke 1994, Three-Dimensional Alpha Shapes, ACM TOG 13(1):43-72');
             c(end+1) = struct('citation_key', 'membrane-fit', ...
-                'reference', 'Snitchler 2026, membrane fit, MIT licence (ported to MATLAB for this app)');
+                'reference', 'Snitchler 2026, membrane fit, licence pending (ported to MATLAB for this app)');
             c(end+1) = struct('citation_key', 'poisson-2013', ...
                 'reference', 'Kazhdan & Hoppe 2013, Screened Poisson Surface Reconstruction, ACM TOG 32(3):29 (only if used)');
             c(end+1) = struct('citation_key', 'poisson-2006', ...
@@ -10022,9 +10118,7 @@ classdef rabbit_reconstruction_tab < handle
                 'reference', 'Tomasi & Kanade 1992, Shape and motion from image streams under orthography: a factorization method, IJCV 9(2):137-154 (reconstruction up to a reflection; the depth guard)');
             c(end+1) = struct('citation_key', 'szeliski-kang', ...
                 'reference', 'Szeliski & Kang 1997, Shape ambiguities in structure from motion, IEEE PAMI 19(5):506-512 (the depth guard)');
-            c(end+1) = struct('citation_key', 'loma', ...
-                'reference', 'Nordstroem, Edstedt, Boekman et al. 2026, LoMa: Local Feature Matching Revisited, arXiv 2604.04931 (tested by the SfM study on the reference rabbit data, not used: about 12 times slower; its weights are not shipped)');
-            c(end+1) = struct('citation_key', 'laurentini', ...
+c(end+1) = struct('citation_key', 'laurentini', ...
                 'reference', 'Laurentini 1994, The Visual Hull Concept for Silhouette-Based Image Understanding, IEEE PAMI 16(2):150-162 (silhouette filter of the dense cloud: a point is kept when it lies inside the tissue outlines)');
             % Calibration, recording placement and image steps
             c(end+1) = struct('citation_key', 'pycamset', ...
@@ -10060,11 +10154,11 @@ classdef rabbit_reconstruction_tab < handle
                 case {'apde_scene_prep', 'apde_run'}
                     s = 'APDe-MVS (Zeng et al. 2025, Pattern Recognition; github.com/whoiszzj/APDe-MVS)';
                 case 'mesh_cleanup'
-                    s = 'Membrane fit (Snitchler 2026, MIT) by default, or the alpha shape (Edelsbrunner & Muecke 1994); outlier removal (Rusu et al. 2008); silhouette filter of built runs (visual hull, Laurentini 1994)';
+                    s = 'Membrane fit (Snitchler 2026, licence pending) by default, or the alpha shape (Edelsbrunner & Muecke 1994); outlier removal (Rusu et al. 2008); silhouette filter of built runs (visual hull, Laurentini 1994)';
                 case 'alignment'
                     s = 'alignment check (the mesh is checked, never moved) with the COLMAP camera model (Schoenberger and Frahm 2016, CVPR); RHYTHM projection lineage (Gloschat et al. 2018, PMID 29440763; Laughner et al. 2012, PMID 22821993); no ICP (Besl and McKay 1992 not used)';
                 case 'reprojection'
-                    s = 'RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763); algorithm lineage Laughner et al. 2012, PMID 22821993';
+                    s = 'WEIFR (Snitchler and Zgierski-Johnston 2026, Uniklinik Freiburg); following RHYTHM (Gloschat et al. 2018, Sci Rep 8:2921, PMID 29440763) and Laughner et al. 2012, PMID 22821993';
                 otherwise
                     s = '';
             end
@@ -10788,8 +10882,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function txt = unconfirmed_stop_note(obj) %#ok<MANU>
             %UNCONFIRMED_STOP_NOTE What a cancel or timeout cannot promise, in plain words
-            txt = ['It cannot be confirmed that every helper program the step started has stopped; ' ...
-                'if the computer stays busy, check its running processes (e.g. Task Manager on Windows).'];
+            txt = 'Helper programs the step started may still be running.';
         end
 
         function txt = viewer_status_text(obj, status) %#ok<INUSL>
@@ -11499,7 +11592,8 @@ classdef rabbit_reconstruction_tab < handle
             if ~isnumeric(opt.video_fps) || ~isscalar(opt.video_fps) || ~isfinite(opt.video_fps)
                 opt.video_fps = 8;
             end
-            opt.video_fps = min(60, max(1, round(opt.video_fps)));
+            % The recording's own rate bounds it once the video is read
+            opt.video_fps = min(obj.viewer_fps_cap([]), max(1, round(opt.video_fps)));
             opt.max_points = obj.vis_field(vis, 'max_points', 150000);
             if ~isnumeric(opt.max_points) || ~isscalar(opt.max_points) || opt.max_points < 1
                 opt.max_points = 150000;
@@ -11676,7 +11770,7 @@ classdef rabbit_reconstruction_tab < handle
                             if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                         case 'video'
                             video = obj.viewer_draw_video(ax, v, opt.video_limits);
-                            video.fps = opt.video_fps;
+                            video.fps = min(opt.video_fps, obj.viewer_fps_cap(video.record_fps));
                             lights(end+1) = camlight(ax, 'headlight'); %#ok<AGROW>
                         case 'cv'
                             [h, cv_state] = obj.viewer_draw_cv(ax, v, opt.cv_limits);
@@ -12322,14 +12416,14 @@ classdef rabbit_reconstruction_tab < handle
             %% Checkbox: show or hide the low-confidence fills of the projection
             % Each projection saves a confidence class per face
             % (<stem>_confidence.mat; rabbit_rhythm_reproject.CLASS_NAMES).
-            % Class 4 is low confidence: with RHYTHM, an EDGE face assigned
-            % only because the edge threshold was lowered below 0.55.
+            % Class 4 is low confidence: an EDGE face assigned only because
+            % the edge threshold was lowered below the default 0.55.
             % Unticked, those faces are grey like unassigned ones in the
             % activation, OM video and conduction velocity panels: the
             % vertices they touch take the mean of their other assigned
             % faces only (grey if none), and every other vertex keeps its
             % value. The checkbox starts unticked when the projection has
-            % class-4 faces (only an edge weight below RHYTHM's 0.55 makes
+            % class-4 faces (only an edge weight below the default 0.55 makes
             % them), so those fills are hidden by default; the caller then
             % hides them
             % (viewer_set_low_confidence). Otherwise it is ticked, and
@@ -12388,7 +12482,7 @@ classdef rabbit_reconstruction_tab < handle
             enable = 'on';
             value = 0;
             tip = ['Low-confidence fills: edge faces assigned only because the edge weight is below ' ...
-                'RHYTHM''s 0.55. Unticked (the default for such a projection), they are grey in the ' ...
+                'the default 0.55. Unticked (the default for such a projection), they are grey in the ' ...
                 'activation, OM video and conduction velocity panels; tick to show them.'];
             if isempty(states) || (missing && n_low == 0)
                 enable = 'off';
@@ -12397,7 +12491,7 @@ classdef rabbit_reconstruction_tab < handle
             elseif n_low == 0
                 enable = 'off';
                 value = 1;
-                tip = 'This projection has no low-confidence faces: it used RHYTHM''s edge weight of 0.55.';
+                tip = 'This projection has no low-confidence faces: it used the default edge weight of 0.55.';
             end
             h = uicontrol(fig, 'Style', 'checkbox', 'String', label, 'Value', value, ...
                 'BackgroundColor', get(fig, 'Color'), 'Tag', 'ReconstructionLowConfidence', ...
@@ -12798,7 +12892,7 @@ classdef rabbit_reconstruction_tab < handle
                 c.slider = uicontrol(fig, 'Style', 'slider', 'Min', 1, 'Max', max(n, 1 + eps), ...
                     'Value', 1, 'SliderStep', step, 'Tag', 'ReconstructionVideoSlider', ...
                     'TooltipString', 'Frame of the OM video', ...
-                    'Callback', @(src, ~) obj.viewer_show_frame(fig, round(get(src, 'Value'))));
+                    'Callback', @(src, ~) obj.viewer_seek(fig, round(get(src, 'Value'))));
                 obj.viewer_place(fig, c.slider, 'video1', Inf, 0);
                 if n == 1, set(c.slider, 'Enable', 'off'); end
                 c.time = uicontrol(fig, 'Style', 'text', 'String', '', ...
@@ -12806,9 +12900,10 @@ classdef rabbit_reconstruction_tab < handle
                     'Tag', 'ReconstructionVideoTime', ...
                     'TooltipString', 'Frame shown and its time; then the playback speed');
                 obj.viewer_place(fig, c.time, 'video2', 112, -4);
-                c.fps = uicontrol(fig, 'Style', 'edit', 'String', sprintf('%d', opt.video_fps), ...
+                c.fps = uicontrol(fig, 'Style', 'edit', 'String', sprintf('%d', video.fps), ...
                     'Tag', 'ReconstructionVideoFps', ...
-                    'TooltipString', 'Playback speed in frames per second (1 to 60)', ...
+                    'TooltipString', sprintf('Playback speed in frames per second (1 to %d)', ...
+                    obj.viewer_fps_cap(video.record_fps)), ...
                     'Callback', @(src, ~) obj.viewer_set_fps(fig, str2double(get(src, 'String'))));
                 obj.viewer_place(fig, c.fps, 'video2', 32, 0);
                 obj.viewer_place(fig, obj.viewer_label(fig, 'fps', 'left'), 'video2', 24, -4);
@@ -12819,9 +12914,10 @@ classdef rabbit_reconstruction_tab < handle
                 video.controls = c;
                 setappdata(fig, 'reconstruction_video', video);
                 % The timer is passed to each tick, so it can stop and
-                % remove itself when the figure has gone
+                % remove itself when the figure has gone. Each tick shows
+                % the frame the clock has reached (viewer_step)
                 t = timer('Name', 'ReconstructionVideoTimer', 'ExecutionMode', 'fixedRate', ...
-                    'BusyMode', 'drop', 'Period', round(1000 / opt.video_fps) / 1000, ...
+                    'BusyMode', 'drop', 'Period', obj.viewer_tick_s(video.fps), ...
                     'TimerFcn', @(tmr, ~) obj.viewer_step(fig, tmr));
                 setappdata(fig, 'reconstruction_video_timer', t);
                 obj.viewer_show_frame(fig, 1);
@@ -13451,7 +13547,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function viewer_step(obj, fig, tmr)
-            %VIEWER_STEP Timer tick: next frame, looping or stopping at the end
+            %VIEWER_STEP Timer tick: the frame the clock has reached, looping or stopping at the end
             if ~isgraphics(fig)
                 % The figure has gone: stop and remove this timer
                 if nargin >= 3 && ~isempty(tmr) && isvalid(tmr)
@@ -13462,18 +13558,33 @@ classdef rabbit_reconstruction_tab < handle
             end
             video = getappdata(fig, 'reconstruction_video');
             if isempty(video), return; end
-            i = video.frame + 1;
-            if i > video.n_frames
-                if get(video.controls.loop, 'Value')
-                    i = 1;
-                else
-                    t = getappdata(fig, 'reconstruction_video_timer');
-                    if ~isempty(t) && isvalid(t), stop(t); end
-                    set(video.controls.play, 'String', 'Play');
-                    return;
-                end
+            if ~isfield(video, 'play_t0'), video = obj.viewer_restart_clock(fig); end
+            [i, ended] = obj.viewer_frame_at(video.play_f0, toc(video.play_t0), video.fps, ...
+                video.n_frames, get(video.controls.loop, 'Value'));
+            if ended
+                % Stops on the last frame
+                if video.frame ~= i, obj.viewer_show_frame(fig, i); end
+                t = getappdata(fig, 'reconstruction_video_timer');
+                if ~isempty(t) && isvalid(t), stop(t); end
+                set(video.controls.play, 'String', 'Play');
+                return;
             end
+            if i ~= video.frame, obj.viewer_show_frame(fig, i); end
+        end
+
+        function video = viewer_restart_clock(~, fig)
+            %VIEWER_RESTART_CLOCK Play on from the frame shown, timed from now
+            video = getappdata(fig, 'reconstruction_video');
+            video.play_t0 = tic;
+            video.play_f0 = video.frame;
+            setappdata(fig, 'reconstruction_video', video);
+        end
+
+        function viewer_seek(obj, fig, i)
+            %VIEWER_SEEK Frame chosen on the slider; playing goes on from it
             obj.viewer_show_frame(fig, i);
+            if ~isgraphics(fig) || isempty(getappdata(fig, 'reconstruction_video')), return; end
+            obj.viewer_restart_clock(fig);
         end
 
         function viewer_toggle_play(obj, fig)
@@ -13488,25 +13599,28 @@ classdef rabbit_reconstruction_tab < handle
                 if video.frame >= video.n_frames
                     obj.viewer_show_frame(fig, 1);
                 end
+                obj.viewer_restart_clock(fig);
                 start(t);
                 set(video.controls.play, 'String', 'Pause');
             end
         end
 
         function viewer_set_fps(obj, fig, fps)
-            %VIEWER_SET_FPS Change the playback speed (1 to 60 frames per second)
+            %VIEWER_SET_FPS Change the playback speed (1 to the recording's frame rate)
             video = getappdata(fig, 'reconstruction_video');
             t = getappdata(fig, 'reconstruction_video_timer');
             if isempty(video) || isempty(t) || ~isvalid(t), return; end
             if ~isfinite(fps), fps = video.fps; end
-            fps = min(60, max(1, round(fps)));
+            fps = min(obj.viewer_fps_cap(video.record_fps), max(1, round(fps)));
             set(video.controls.fps, 'String', sprintf('%d', fps));
             running = strcmp(t.Running, 'on');
             if running, stop(t); end
-            t.Period = round(1000 / fps) / 1000;
-            if running, start(t); end
+            t.Period = obj.viewer_tick_s(fps);
             video.fps = fps;
             setappdata(fig, 'reconstruction_video', video);
+            % The new speed is timed from the frame shown now
+            obj.viewer_restart_clock(fig);
+            if running, start(t); end
             % The video caption names the playback speed
             obj.viewer_refresh_captions(fig);
         end
@@ -14219,9 +14333,8 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(spread) && spread > rabbit_reconstruction_tab.SPREAD_WARN_MS
                 % In the Results row's words; the
                 % cycle is in the Rhythm line
-                caveats{end + 1} = sprintf(['WARN over the whole heart, 5%s95 %% activate within %d ms (limit %d ms); ' ...
-                    'scattered late faces, see the per-view activation check'], char(8211), round(spread), ...
-                    rabbit_reconstruction_tab.SPREAD_WARN_MS);
+                caveats{end + 1} = sprintf('WARN over the whole heart, 5%s95 %% activate within %d ms (limit %d ms)', ...
+                    char(8211), round(spread), rabbit_reconstruction_tab.SPREAD_WARN_MS);
             end
             % The per-view checks' WARNs, as Results gives them
             caveats = [caveats, obj.viewer_h3_caveats(p)];
@@ -14354,14 +14467,9 @@ classdef rabbit_reconstruction_tab < handle
             % Paced, with outliers among the values the median is over
             % (the Results box says the same)
             outl = rabbit_reconstruction_tab.cv_outlier_warning(vals, rr_cv, 'faces shown', ss);   % its basis named; the surface speeds' share too
-            % The sentence is a WARN; what to report is the Results box's
-            % Report line
-            reportable = strcmp(rr_cv.state, 'paced') && isempty(sim);
+            % The sentence is a WARN
             if ~isempty(outl)
-                if reportable, outl = strrep(outl, 'quote the median and IQR', 'for reporting, use the Results box'); end
                 caveats{end + 1} = ['WARN ' outl];
-            elseif reportable && ~isempty(vals)
-                caveats{end + 1} = 'for reporting, use the Results box';
             end
             % The speed floor of the fit's limits, as recorded
             % with the CV projection
@@ -14683,20 +14791,20 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function caveats = viewer_edge_caveat(obj, fig, role, class_role)
-            %% "WARN edge weight 0.30 (RHYTHM default 0.55): N low-confidence faces hidden"
+            %% "WARN edge weight 0.30 (default 0.55): N low-confidence faces hidden"
             % When the edge weight was changed. class_role: the panel whose
             % face classes count (the video uses the activation's). {} when
-            % the edge weight is RHYTHM's. "Edge weight" is the setting's
+            % the edge weight is the default. "Edge weight" is the setting's
             % one name (Step 4, Results, Help).
             caveats = {};
             fd = obj.viewer_face_entry(fig, role);
             if isempty(fd.edge), return; end
-            txt = sprintf('WARN edge weight %.2f (RHYTHM default %.2f)', fd.edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
+            txt = sprintf('WARN edge weight %.2f (default %.2f)', fd.edge, rabbit_rhythm_reproject.MIN_EDGE_EDGE);
             fc = obj.viewer_face_entry(fig, class_role);
             if ~isempty(fc.cls)
                 n_low = nnz(fc.cls == 4);
                 % In meaning first, the setting after
-                setting = sprintf('low confidence; edge weight %.2f, RHYTHM default %.2f', fd.edge, ...
+                setting = sprintf('low confidence; edge weight %.2f, default %.2f', fd.edge, ...
                     rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if n_low > 0 && ~obj.viewer_low_shown(fig)
                     txt = sprintf('WARN %s steep-angle rim faces hidden (%s)', obj.format_count(n_low), setting);
@@ -14723,7 +14831,7 @@ classdef rabbit_reconstruction_tab < handle
             % "<N> edge faces in all; <M> of them are below 0.55
             % (low-confidence)", counted on the panel's own confidence
             % classes (3 and 4 are edge faces, 4 those only an edge weight
-            % below RHYTHM's 0.55 assigns). The activation and the CV map
+            % below the default 0.55 assigns). The activation and the CV map
             % are projected each on its own, and a face is classed by the
             % views that have a value there; the CV map has values on
             % other pixels than the activation map, so the two counts
@@ -14908,7 +15016,7 @@ classdef rabbit_reconstruction_tab < handle
             %   values    projected value per face ([] when not known)
             %   assigned  faces with a value
             %   cls       confidence class per face ([] without the file)
-            %   edge      the edge weight when it is not RHYTHM's 0.55, else []
+            %   edge      the edge weight when it is not the default 0.55, else []
             % Activation: the run record's face values (CANONICAL), else
             % activation_projected.cdf; CV: cv_projected.cdf (a speed of 0
             % or less is no value, as viewer_draw_cv); the video counts its
@@ -15022,7 +15130,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function thr = viewer_edge_weight(obj, p) %#ok<INUSL>
-            %% The edge weight a projection used when it is not RHYTHM's 0.55, else []
+            %% The edge weight a projection used when it is not the default 0.55, else []
             % From reprojection_manifest.json next to the shown file
             thr = [];
             if ~isfield(p, 'source_path') || isempty(p.source_path), return; end
@@ -15467,9 +15575,8 @@ classdef rabbit_reconstruction_tab < handle
                     [w_up, w_down] = obj.end_widths(pca_pts - median(pca_pts, 1), cam.up);
                     orient.wider_end_up = w_up > w_down;
                     if ~orient.wider_end_up
-                        orient.warning = sprintf(['The %s is wider at the bottom than at the top along ' ...
-                            'the up found from the cameras, so the atria may be at the bottom; the camera ' ...
-                            'up is used.'], obj.viewer_orientation_role(orient.pca_source));
+                        orient.warning = sprintf('The %s is wider at the bottom along the camera up; the camera up is used.', ...
+                            obj.viewer_orientation_role(orient.pca_source));
                     end
                 end
             elseif ~isempty(orient.pca_axis)
@@ -16130,9 +16237,6 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(p.source_display)
                 tip = sprintf('%s\nFile: %s', tip, rabbit_reconstruction_tab.display_path(p.source_display));
             end
-            if any(strcmp(p.role_id, {'projected', 'cv'}))
-                tip = sprintf('%s\nColour steps along a view boundary can come from the view seam, not from the heart.', tip);
-            end
             if strcmp(p.role_id, 'rebuilt')
                 [~, cloud] = obj.viewer_mesh_method(p.source_path);
                 tip = sprintf('%s\nMade from the %s.', tip, cloud);
@@ -16532,7 +16636,7 @@ classdef rabbit_reconstruction_tab < handle
             end
             if isfield(m, 'edge_thresholds') && isfield(m.edge_thresholds, 'min_edge_edge') && ...
                     double(m.edge_thresholds.min_edge_edge) ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
-                thr = sprintf('edge weight %.2f (RHYTHM default %.2f)', double(m.edge_thresholds.min_edge_edge), ...
+                thr = sprintf('edge weight %.2f (default %.2f)', double(m.edge_thresholds.min_edge_edge), ...
                     rabbit_rhythm_reproject.MIN_EDGE_EDGE);
                 if isempty(txt), txt = ['Projected with ' thr]; else, txt = [txt '; ' thr]; end
             end
@@ -19704,21 +19808,18 @@ classdef rabbit_reconstruction_tab < handle
             %% The log window's projection-check warning with the pose in the Results words
             % The recorded warning gives the frame choice and the frames
             % that fit as well in the frame check's own sentences; they are
-            % replaced by the Results pose row (pose_row_words,
-            % pose_position_words), so the two windows say it one way. Any
+            % replaced by the Results pose row (pose_row_words), so the two
+            % windows say it one way. Any
             % other warning, or a record without the frame check, is kept.
             if ~startsWith(w, 'Projection check') || isempty(m), return; end
             fc = obj.report_frame_check(m);
             if isempty(fc) || ~isfield(fc, 'frame') || isempty(fc.frame), return; end
             pose = obj.pose_row_words(fc);
-            if isfield(fc, 'ambiguous_turn_deg') && ~isempty(fc.ambiguous_turn_deg)
-                pos = obj.pose_position_words(run_dir, m, max(double(fc.ambiguous_turn_deg(:))));
-                if ~isempty(pos), pose = sprintf('%s; %s', pose, pos); end
-            end
             pose = strrep(pose, char(160), ' ');
             w2 = regexprep(w, 'Frame \d+ chosen for the cameras: .*?registered\)\.\s*', '', 'once');
-            w2 = regexprep(w2, ['Frames? \d+ \(\d+ deg\).*?Set "OM pose frame" to a frame number if another ' ...
-                'frame is known to show the OM position\.\s*'], '', 'once');
+            % The frame check's ambiguity sentence, older and current wording
+            w2 = regexprep(w2, ['Frames? \d+ \(\d+ deg\).*?Set "OM pose frame" (to a frame number if another ' ...
+                'frame is known to show the OM position|to choose one)\.\s*'], '', 'once');
             if strcmp(w2, w), return; end   % not the recorded words: kept as they are
             w = regexprep(w2, '(read the numbers\.)\s*', ['$1 ' regexprep(pose, '\$', '\\$') '. '], 'once');
             if strcmp(w, w2), w = sprintf('%s %s.', strtrim(w2), pose); end
@@ -26227,12 +26328,12 @@ classdef rabbit_reconstruction_tab < handle
                 % MATLAB licence (algorithm citation n/a).
                 licence = ['MATLAB (R' version('-release') ') - alphaShape/delaunayTriangulation are MATLAB functions (MathWorks licence)'];
             elseif strcmp(citation_key, 'membrane-fit')
-                licence = 'MIT, Copyright (c) 2026 Collin Snitchler (ColDSnit) (membrane fit, ported to MATLAB)';
+                licence = 'Licence pending, Copyright (c) 2026 Collin Snitchler (ColDSnit) (membrane fit, ported to MATLAB)';
             elseif strcmp(citation_key, 'sfm-prep')
                 licence = 'MATLAB-native, this app (analyse_optical_mapping)';
             elseif strcmp(citation_key, 'rhythm') || strcmp(citation_key, 'laughner')
-                % The RHYTHM adapter - vendored RHYTHM-2.0
-                % (MIT, Efimov Lab GWU) + the algorithm lineage.
+                % RHYTHM-2.0: the projection's lineage and the adapted
+                % cone filter (MIT, Efimov Lab GWU).
                 licence = 'MIT, Copyright (c) 2017 Efimov Lab, The George Washington University (RHYTHM-2.0, github.com/optocardiography/RHYTHM-2.0)';
             else
                 licence = 'MIT, Copyright (c) 2025 Zhaojie Zeng';

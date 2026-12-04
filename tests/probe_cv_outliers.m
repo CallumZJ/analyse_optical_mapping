@@ -4,19 +4,17 @@ function probe_cv_outliers
 % 25.11.2026
 % For a recording marked Paced, when more than 5 % of the
 % CV values are above 1.5 m/s, or more than 1 % above 5 m/s: "WARN CV  <x> %
-% of <basis> > 1.5 m/s (surface speed <y> %), 99th percentile <p> m/s, max <m>
-% m/s: outliers present; quote the median and IQR, and look at the red
-% patches on the CV map before removing anything (Remove local outliers with
-% "median ± 3 MAD, edges too" can reach edges)" (the bracket only with
-% surface speeds). Display only: nothing computed changes.
+% of <basis> > 1.5 m/s (surface speed <y> %); 99th percentile <p> m/s, max <m>
+% m/s: outliers present." (the bracket only with surface speeds; no advice).
+% Display only: nothing computed changes.
 %   O1  the rule: 6 % above 1.5 m/s warns with the exact words; 5 % (not
 %       more) and max 4.9 m/s does not; one value of 5.1 m/s in 1000 no
 %       longer warns, 2 % above 5 m/s does; the surface speed's share
 %       in brackets when given; Sinus rhythm and Not stated never warn; NaN
 %       and 0 are no values
 %   O2  through the app (CV map button), marked Paced, a map whose CV is
-%       above 5 m/s: the words in History and in the one CV map alert
-%       (with the near-simultaneous warning there too); marked Sinus
+%       above 5 m/s: the words are in neither History nor the one CV map
+%       alert (the near-simultaneous warning is there); marked Sinus
 %       rhythm, the same map: neither; the CV map the same both times
 %   O3  the Visualise CV caption of a projection whose record says Paced
 %       carries the words; Sinus rhythm: not
@@ -34,9 +32,8 @@ pass = 0; fail = 0;                                         % check counters
         if ok, pass = pass + 1; else, fail = fail + 1; end
     end
 % the words: share, 99th percentile p, max y
-words = @(x, y, p) sprintf(['%.1f %% of values > 1.5 m/s, 99th percentile %.1f m/s, max %.1f m/s: outliers ' ...
-    'present; quote the median and IQR, and look at the red patches on the 2-D CV map (white faces on the 3-D CV panel) before removing anything ' ...
-    '(Remove local outliers with "median %s 3 MAD, edges too" can reach edges)'], x, p, y, char(177));
+words = @(x, y, p) sprintf('%.1f %% of values > 1.5 m/s; 99th percentile %.1f m/s, max %.1f m/s: outliers present.', ...
+    x, p, y);
 p99 = @(v) prctile(v(isfinite(v) & v > 0), 99);
 % each place names what its share is of
 words_b = @(x, y, p, b) strrep(words(x, y, p), '% of values >', ['% of ' b ' >']);
@@ -54,8 +51,8 @@ s2 = [repmat(0.7, 98, 1); 6; 7];                           % 2 % above 5 m/s (an
 surf = [repmat(0.8, 90, 1); repmat(2, 10, 1)];             % its surface speeds: 10 % above 1.5 m/s
 w_s = rabbit_reconstruction_tab.cv_outlier_warning(s6, paced, '', surf);
 check('O1', strcmp(W(s6, paced), words(6, 2, p99(s6))) && isempty(W(s5, paced)) && isempty(W(s1, paced)) && ...
-    strcmp(W(s2, paced), words(2, 7, p99(s2))) && strcmp(w_s, strrep(words(6, 2, p99(s6)), '1.5 m/s, 99th', ...
-    '1.5 m/s (surface speed 10.0 %), 99th')) && ...
+    strcmp(W(s2, paced), words(2, 7, p99(s2))) && strcmp(w_s, strrep(words(6, 2, p99(s6)), '1.5 m/s; 99th', ...
+    '1.5 m/s (surface speed 10.0 %); 99th')) && ...
     isempty(W(s6, sinus)) && isempty(W(s1, none)) && strcmp(W(s6n, paced), words(6, 2, p99(s6))) && isempty(W([], paced)) && ...
     rabbit_reconstruction_tab.CV_OUTLIER_SPEED_M_S == 1.5 && rabbit_reconstruction_tab.CV_OUTLIER_SHARE_PCT == 5 && ...
     rabbit_reconstruction_tab.CV_OUTLIER_MAX_M_S == 5 && rabbit_reconstruction_tab.CV_OUTLIER_MAX_SHARE_PCT == 1, ...
@@ -99,8 +96,8 @@ sp = cv_p(:, :, 3);
 sp = sp(isfinite(sp) & sp > 0);
 want = ['WARN CV  ' words_b(100 * mean(sp > 1.5), max(sp), p99(sp), '2-D map pixels')];
 [cv_s, al_s, h_s] = press({'Sinus rhythm'});
-check('O2', ~isempty(sp) && isscalar(al_p) && contains(al_p{1}, want) && startsWith(al_p{1}, 'Most of the map activates') && ...
-    any(strcmp(h_p, want)) && ~any(contains(h_s, 'WARN CV')) && ~any(contains(al_s, 'WARN CV')) && isequaln(cv_p, cv_s), ...
+check('O2', ~isempty(sp) && isscalar(al_p) && ~contains(al_p{1}, want) && ~contains(al_p{1}, 'WARN CV') && startsWith(al_p{1}, 'The middle half of the pixels activate within ') && ...
+    ~any(strcmp(h_p, want)) && ~any(contains(h_p, 'WARN CV')) && ~any(contains(h_s, 'WARN CV')) && ~any(contains(al_s, 'WARN CV')) && isequaln(cv_p, cv_s), ...
     sprintf('alert: %s | %d values, median %.2f m/s', strrep(strjoin(al_p, ' '), newline, ' / '), numel(sp), median(sp)));
 
 %% O3: the Visualise CV caption, from the projection's record
@@ -120,11 +117,11 @@ for k = 1:2
     [~, cap{k}] = tab.viewer_cv_caption(fig, p);
     delete(fig);
 end
-% the caption's sentence is a WARN (S10) and, paced, sends
-% the reader to the Results box for what to report (T1)
-want_o3 = ['WARN ' strrep(words_b(10, 2, p99(vals), 'faces shown'), 'quote the median and IQR', ...
-    'for reporting, use the Results box')];   % the 2-D map and the 3-D panel named in the words
-check('O3', any(strcmp(cap{1}, want_o3)) && ~any(contains(cap{2}, 'outliers present')), ...
+% the caption's sentence is a WARN (S10) and gives no
+% reporting advice (no "for reporting, use the Results box")
+want_o3 = ['WARN ' words_b(10, 2, p99(vals), 'faces shown')];
+check('O3', any(strcmp(cap{1}, want_o3)) && ~any(contains(cap{2}, 'outliers present')) && ...
+    ~any(contains(cap{1}, 'for reporting, use the Results box')), ...
     sprintf('paced: %s | sinus: %s', strjoin(cap{1}, ' / '), strjoin(cap{2}, ' / ')));
 
 fprintf('\nPROBE_CV_OUTLIERS RESULT: %d passed, %d failed\n', pass, fail);

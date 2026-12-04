@@ -26,9 +26,10 @@ function probe_rhythm_marker
 %       before the marker existed loads as Not stated
 %   R5  mismatch, on the near-simultaneous warning's own basis (each view's
 %       IQR against SIMULTANEOUS_IQR_MS): marked Paced and every view
-%       nearly simultaneous gives a caution with the CV map's warning (alert
-%       and History), in Results and in the Visualise CV caption; none for
-%       a wider map or for Sinus rhythm (which says "apparent speed"); the
+%       nearly simultaneous gives
+%       no caution (not with the CV map's warning, in CV mean, in Results or
+%       in the Visualise CV caption), and CV mean has no rhythm lines, nor
+%       does a wider map; Sinus rhythm adds no "apparent speed" line; the
 %       CV map is the same marked or not
 %   R6  headless/batch: set_recording_rhythm sets it without a dialog; a
 %       bad cycle or state is refused; Sinus rhythm (no cycle) makes Step 2
@@ -195,29 +196,29 @@ app.set_recording_rhythm('Not stated');
 app.set_recording_rhythm('Paced', 500);
 [cv_paced, al_paced] = press_cv(app, ramp(4));
 hist = app.history_field.Value;
-% the limit is the map's size / 3 mm/ms, named per view;
-% said in physics words
-caution_words = ['Caution: Marked as paced, but every view activates nearly simultaneously (middle half within ' ...
-    'the time it takes at 1.5 m/s, view size / 3: the map '];
-cv_ok = isscalar(al_paced) && startsWith(al_paced{1}, 'Most of the map activates at almost the same moment') && ...   % plain words
-    contains(al_paced{1}, caution_words) && any(startsWith(hist, caution_words)) && ...
+% the removed caution's words: absent everywhere
+caution_words = 'Marked as paced, but every view activates nearly simultaneously';
+cv_ok = isscalar(al_paced) && startsWith(al_paced{1}, 'The middle half of the pixels activate within ') && ...   % plain words
+    ~contains(al_paced{1}, caution_words) && ~contains(al_paced{1}, 'Caution') && ~any(contains(hist, caution_words)) && ...
+    ~any(startsWith(hist, 'Caution: ')) && ...
     isscalar(al_unset) && ~contains(al_unset{1}, 'Caution') && isequaln(cv_unset, cv_paced);
 [~, al_wide] = press_cv(app, ramp(60));
 wide_ok = isempty(al_wide) && isempty(rabbit_recording_rhythm.mismatch(app.recording_rhythm(), ...
     app.processed_data.CV_activation_spread));
-% CV mean: the rhythm lines
+% CV mean: no rhythm lines
 press_cv(app, ramp(4));
 n0 = numel(getappdata(groot, 'om_headless_dialogs'));
 app.CVmean.ButtonPushedFcn(app.CVmean, []);
 dl = getappdata(groot, 'om_headless_dialogs');
 mean_msg = '';
 if numel(dl) > n0, mean_msg = dl(end).message; end
-mean_ok = contains(mean_msg, 'Rhythm: Paced, 500 ms cycle, pacing site not known (as stated)') && contains(mean_msg, caution_words);
+mean_ok = ~contains(mean_msg, 'Rhythm: Paced, 500 ms cycle, pacing site not known (as stated)') && ~contains(mean_msg, caution_words) && ...
+    ~contains(mean_msg, 'Caution');
 % the median leads, the mean comes after the
-% count above 3 m/s, and the rhythm lines stay after them
+% count above 3 m/s, and no rhythm lines follow them
 at = @(w) min([strfind(mean_msg, w), Inf]);   % first position, Inf when absent
 mean_ok = mean_ok && startsWith(mean_msg, 'Median: ') && isfinite(at('Above 1.5 m/s')) && ...
-    at('Above 1.5 m/s') < at('Absolute mean') && at('Absolute mean') < at('Rhythm: Paced');
+    at('Above 1.5 m/s') < at('Absolute mean') && isfinite(at('Absolute mean')) && ~isfinite(at('Rhythm: '));
 % Results and the Visualise CV caption, from the records
 spread = app.processed_data.CV_activation_spread;
 mm_dir = fake_run(tmp, 'mismatch', struct('recording_rhythm', rabbit_recording_rhythm.record(app.recording_rhythm(), spread)));
@@ -230,15 +231,15 @@ fig_cleanup = onCleanup(@() delete(fig));
 p = struct('source_path', fullfile(mm_dir, 'outputs', 'reprojection', 'cv_projected.cdf'), ...
     'info', struct('scalar', [0.5; 0.6; 0.7]));
 [~, caveats] = tab.viewer_cv_caption(fig, p);
-caption_ok = any(strcmp(caveats, 'Rhythm: Paced, 500 ms cycle, pacing site not known (as stated)')) && any(startsWith(caveats, caution_words));
+caption_ok = any(strcmp(caveats, 'Rhythm: Paced, 500 ms cycle, pacing site not known (as stated)')) && ~any(contains(caveats, caution_words));
 app.set_recording_rhythm('Sinus rhythm');
 lines = rabbit_recording_rhythm.cv_lines(app.recording_rhythm(), spread);
-sinus_ok = numel(lines) == 2 && contains(lines{2}, 'CV is an apparent speed, not conduction speed') && ...
-    contains(lines{2}, 'middle half within the time it takes at 1.5 m/s, view size / 3') && ...
+sinus_ok = numel(lines) == 1 && ~any(contains(lines, 'CV is an apparent speed, not conduction speed')) && ...
+    ~any(contains(lines, 'middle half within the time it takes at 1.5 m/s, view size / 3')) && ...
     isempty(rabbit_recording_rhythm.mismatch(app.recording_rhythm(), spread));
-results = add(results, ['R5 marked Paced but every view nearly simultaneous (IQR basis): a caution with the CV ' ...
-    'warning, in CV mean, Results and the CV caption; none wider or for Sinus rhythm; the CV map unchanged'], ...
-    cv_ok && wide_ok && mean_ok && startsWith(['Caution: ' results_caution], caution_words) && caption_ok && sinus_ok, ...
+results = add(results, ['R5 marked Paced but every view nearly simultaneous (IQR basis): no caution with the CV ' ...
+    'warning, in CV mean, Results or the CV caption; none wider; no Sinus rhythm note; the CV map unchanged'], ...
+    cv_ok && wide_ok && mean_ok && isempty(results_caution) && caption_ok && sinus_ok, ...
     sprintf('cv %d wide %d mean %d results "%s" caption %d sinus %d | "%s"', cv_ok, wide_ok, mean_ok, ...
     results_caution, caption_ok, sinus_ok, strrep(strjoin(al_paced, ' '), newline, ' / ')));
 

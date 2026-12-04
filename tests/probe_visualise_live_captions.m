@@ -10,7 +10,7 @@ function probe_visualise_live_captions
 %       disabled; no edge weight warning in the captions
 %   L2  0.30: the checkbox starts unticked and the class-4 fills are hidden
 %       (the drawn values are those without class 4); the captions say
-%       "WARN edge weight 0.30 (RHYTHM default 0.55): N low-confidence
+%       "WARN edge weight 0.30 (default 0.55): N low-confidence
 %       faces hidden"
 %   L3  ticking and unticking recounts: activation coverage, CV median and
 %       video vertices match a recount from the projection's files, and
@@ -143,10 +143,10 @@ d = getappdata(fig, 'reconstruction_activation');
 s_act = st(strcmp({st.role}, 'projected'));
 cap_a = caption(fig, 'projected');
 % in meaning first, the setting after
-warn = sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, RHYTHM default 0.55)', tab.format_count(n4));
+warn = sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, default 0.55)', tab.format_count(n4));
 l2 = n4 > 0 && isscalar(cb) && strcmp(cb.Enable, 'on') && cb.Value == 0 && ~isempty(s_act) && ...
     isequaln(d.values, s_act.hidden) && contains(cap_a, warn) && contains(caption(fig, 'video'), 'edge weight 0.30') && ...
-    contains(caption(fig, 'cv'), sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, RHYTHM default 0.55)', ...
+    contains(caption(fig, 'cv'), sprintf('WARN %s steep-angle rim faces hidden (low confidence; edge weight 0.30, default 0.55)', ...
     tab.format_count(nnz(cv_cls == 4))));
 results = add(results, 'L2 0.30: unticked by default, class-4 fills hidden, captions say so', l2, ...
     sprintf('class 4: %d | %s', n4, cap_a));
@@ -215,13 +215,13 @@ results = add(results, 'L9 activation shares both ways, CV median over shown fac
 %% L16
 % each caveat on its own line (no drawn line holds
 % the edge weight warning and the rhythm both); a wrapped line breaks after a
-% phrase, not inside "(5-95 %) > 80 ms" or "(RHYTHM default 0.55)"; the video
+% phrase, not inside "(5-95 %) > 80 ms" or "(default 0.55)"; the video
 % counts faces; differing low-confidence counts are named in the caption
 sub_p = cellstr(findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').Subtitle.String);
 sub_c = cellstr(findobj(fig, 'Type', 'axes', 'Tag', 'panel_cv').Subtitle.String);
 one_each = ~any(contains(sub_p, 'edge weight 0.30') & contains(sub_p, 'Rhythm:')) && ...
     ~any(contains(sub_c, 'edge weight 0.30') & contains(sub_c, 'Rhythm:'));
-no_mid = ~any(endsWith([sub_p(:); sub_c(:)], {'(RHYTHM', '(5', ['(5' char(8211) '95'], '>'}));
+no_mid = ~any(endsWith([sub_p(:); sub_c(:)], {'(default', '(5', ['(5' char(8211) '95'], '>'}));
 video_faces = contains(caption(fig, 'video'), 'of mesh faces shown (') && contains(caption(fig, 'video'), ' have data') && ...
     ~contains(caption(fig, 'video'), 'of vertices');
 n4c = nnz(cv_cls == 4);
@@ -264,15 +264,11 @@ lim4 = findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').CLim;
 % shown, "or clear it for auto"
 w4 = ~isempty(regexp(cap4, 'white = later than the colour range; type a wider Range \(e\.g\. -?\d+ -?\d+\) or clear it for auto', 'once'));
 w2 = strcmp(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2', 'View3', 'View4'}}, ...
-    'iqr_ms', [4.8 5.2 4.2 4.9])), sprintf(['2-D maps: middle half of each view within 4%s5 ms; the 3-D spread comes ' ...
-    'from scattered late faces, also on directly seen faces; check the activation (i), median time by face ' ...
-    'class'], char(8211))) && ...   % R12
+    'iqr_ms', [4.8 5.2 4.2 4.9])), sprintf('2-D maps: middle half of each view within 4%s5 ms', char(8211))) && ...   % R12: no cause
     isempty(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1'}}, 'iqr_ms', 12))) && ...
     ... % each view's recorded limit, as the CV alert: View2 (12 < 13 ms) only
     strcmp(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2', 'View3', 'View4'}}, ...
-    'iqr_ms', [18.7 12 14.3 22.3], 'warn_below_ms', [15 13 13 20])), ['2-D maps: middle half of View2 within 12 ms; ' ...
-    'the 3-D spread comes from scattered late faces, also on directly seen faces; check the activation (i), ' ...
-    'median time by face class']) && ...   % R12
+    'iqr_ms', [18.7 12 14.3 22.3], 'warn_below_ms', [15 13 13 20])), '2-D maps: middle half of View2 within 12 ms') && ...   % R12
     isempty(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2'}}, ...
     'iqr_ms', [4.8 5.2], 'warn_below_ms', [3.4 4.0]))) && ...
     strcmp(tab.viewer_range_how('app', 'projected'), 'recorded with the projection, Activation Map tab limits');
@@ -387,7 +383,7 @@ fid17 = fopen(mj17, 'w', 'n', 'UTF-8'); fwrite(fid17, jsonencode(pm17), 'char');
 fig = open_vis(tab, run_id);
 full_a = strjoin(tab.viewer_caption(fig, 'projected'), ' | ');
 full_c = strjoin(tab.viewer_caption(fig, 'cv'), ' | ');
-want_d = sprintf('WARN View4 spread 3.3%s its 2-D map: directly seen faces spread 74 ms (IQR) against 22 ms', char(215));
+want_d = sprintf('WARN View4 spread 3.3%s its 2-D map: directly seen faces IQR 74 ms, 2-D map IQR 22 ms', char(215));
 ok17 = contains(full_a, want_d) && contains(full_a, 'WARN mesh outside the OM outline: ') && ...
     contains(full_c, want_d) && contains(full_c, 'WARN mesh outside the OM outline: ');
 % Panel details off: the live caption keeps at most 4 lines, the tags are short
@@ -404,7 +400,7 @@ ok17 = ok17 && strcmp(rabbit_reconstruction_tab.warning_tag([want_d ' as project
     strcmp(rabbit_reconstruction_tab.warning_tag('WARN 8.7 % of faces shown > 1.5 m/s, max 25 m/s: outliers present'), ...
     'WARN outliers: 8.7 % > 1.5 m/s') && ...
     strcmp(rabbit_reconstruction_tab.warning_tag(['WARN 3,820 steep-angle rim faces hidden (low confidence; edge ' ...
-    'weight 0.30, RHYTHM default 0.55) (CV panel 4,088; see (i))']), 'WARN 3,820 steep-angle rim faces hidden');
+    'weight 0.30, default 0.55) (CV panel 4,088; see (i))']), 'WARN 3,820 steep-angle rim faces hidden');
 [out17, names17] = tab.viewer_out_colours('cv');
 sv17 = tab.viewer_saved_lines({'WARN 3 faces hidden (activation panel 4; see (i))', 'Rhythm: Paced', 'a (more in (i))'});
 ok17 = ok17 && isequal(out17, [0 0 0; 1 1 1]) && isequal(names17, {'black', 'white'}) && ...   % the CV outside colours
@@ -867,7 +863,7 @@ q = prctile(v, [5 95]);
 s = q(2) - q(1);
 lines = tab.viewer_caption(fig, 'projected');   % line 1, line 2 (the caveats), the range, unwrapped
 % in the Results row's words
-want = sprintf('WARN over the whole heart, 5%s95 %% activate within %d ms (limit %d ms); scattered late faces, see the per-view activation check', ...
+want = sprintf('WARN over the whole heart, 5%s95 %% activate within %d ms (limit %d ms)', ...
     char(8211), round(s), lim);
 if s > lim
     % each caveat on its own line, after line 1

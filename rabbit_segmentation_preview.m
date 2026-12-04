@@ -367,34 +367,19 @@ classdef rabbit_segmentation_preview < handle
 
         function load_keep_crops(obj)
             %% Crop the confirmed keep-area mask per view
-            % From processed_data.keep_area_poly (NaN = excluded). If it
-            % is missing or all ones, keep_crops stays empty.
-            keep = [];
-            if isprop(obj.main_app, 'processed_data') ...
-                    && isfield(obj.main_app.processed_data, 'keep_area_poly')
-                keep = obj.main_app.processed_data.keep_area_poly;
-            end
+            % From processed_data.keep_area_poly (NaN = excluded), one crop
+            % per ROI bounds row in the recording's frame
+            % (rabbit_segmentation_masks.keep_crops_for: the views panel of
+            % Regions and binning undone). Empty when there is no area.
             obj.keep_crops = {};
-            if isempty(keep)
+            if ~isprop(obj.main_app, 'processed_data')
                 return;
             end
-            kd = double(keep);
-            if all(kd(:) == 1) || all(~isfinite(kd(:)))
-                return;   % all-ones or all-NaN = no effective mask
-            end
-            for v = 1:4
-                r1 = obj.bounds(v, 1); c1 = obj.bounds(v, 2);
-                r2 = obj.bounds(v, 3); c2 = obj.bounds(v, 4);
-                if r2 > size(keep, 1) || c2 > size(keep, 2)
-                    continue;   % keep mask smaller than the source: guard only
-                end
-                crop = kd(r1:r2, c1:c2);
-                if all(~isfinite(crop(:)))
-                    obj.keep_crops{v} = [];   % fully excluded view
-                else
-                    obj.keep_crops{v} = isfinite(crop);
-                end
-            end
+            data = struct();
+            if isprop(obj.main_app, 'data'), data = obj.main_app.data; end
+            fits = isprop(obj.main_app, 'file_info') && isfield(obj.main_app.file_info, 'type') && ...
+                strcmpi(char(obj.main_app.file_info.type), '.fits');   % loaded upside down
+            obj.keep_crops = rabbit_segmentation_masks.keep_crops_for(obj.main_app.processed_data, data, obj.bounds, fits);
         end
 
         function build_figure(obj)

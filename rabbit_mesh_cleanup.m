@@ -97,11 +97,12 @@ classdef rabbit_mesh_cleanup
     %   COLMAP model ........... "= read_colmap_model("
 
     properties (Constant)
-        MIN_ANGLE_DIRECT = 95;  % RHYTHM dataProjection02 minangleDIRECT
-        MIN_EDGE_DIRECT = 0.9;  % RHYTHM dataProjection02 minedgeDIRECT
-        EDGE_FILT_VAL = 16;     % RHYTHM dataProjection02 edgefiltval
+        MIN_ANGLE_DIRECT = 95;  % RHYTHM's minangleDIRECT (Gloschat et al. 2018)
+        MIN_EDGE_DIRECT = 0.9;  % RHYTHM's minedgeDIRECT
+        EDGE_FILT_VAL = 16;     % RHYTHM's edgefiltval
         MIN_M4_WITHIN_10DEG = 0.98;  % membrane M4 FAIL limit (membrane_verdicts)
         MIN_VERTEX_DIRECT = 0.75;    % membrane M9 FAIL limit (membrane_verdicts)
+        MAX_M8_HOLE_FRACTION = 0.05; % M8 PASS limit: boundary length besides the open edge (boundary_gate)
         MIN_VIEW_SILHOUETTE_IOU = 0.6;  % view_silhouette_check: a view's masks fit the mesh below this
     end
 
@@ -343,7 +344,7 @@ classdef rabbit_mesh_cleanup
                     [m9_pass, m9_meas] = rabbit_mesh_cleanup.direct_visibility_gate( ...
                         work, b9.nrm_o, b9.faces, cameras, images, vis(keep), lookns);
                     r.gates.M9 = struct('pass', m9_pass, 'measured', m9_meas, ...
-                        'criterion', 'langle >= 95 AND ledge >= 0.9 (RHYTHM dataProjection02; Gloschat 2018 PMID 29440763; Laughner 2012 PMID 22821993)', ...
+                        'criterion', 'langle >= 95 AND ledge >= 0.9 (RHYTHM''s view rule; Gloschat 2018 PMID 29440763; Laughner 2012 PMID 22821993)', ...
                         'candidate', struct('alpha_mult', b9.alpha_mult, 'alpha', b9.alpha, 'n_faces', b9.n_faces));
                 end
                 r.err = sprintf(['Alpha shape: none of the %d tried surfaces passed the surface checks; ' ...
@@ -505,7 +506,7 @@ classdef rabbit_mesh_cleanup
                     r.silhouette_filter.field_band_sides = rabbit_mesh_cleanup.band_sides_text(band_rec);
                 end
                 if ~any(sil_keep)
-                    r.err = 'The silhouette filter left no point of the dense cloud; the masks do not fit the cameras.';
+                    r.err = 'The silhouette filter left no point of the dense cloud.';
                     return;
                 end
                 xyz = xyz(sil_keep, :);
@@ -729,10 +730,8 @@ classdef rabbit_mesh_cleanup
             r.ok = ~any(failed);
             for k = find(warned)
                 note = gate_notes(strcmp({gate_notes.code}, gate_names{k}));
-                r.warnings{end+1} = sprintf(['Mesh check WARN - %s (%s): the mesh is usable, but this check ' ...
-                    'is below its ideal value. Measured: %s. The mesh was kept and the run continues; see ' ...
-                    'Help, Limitations.'], rabbit_mesh_cleanup.check_names(gate_names(k)), ...
-                    gate_names{k}, note(1).text);
+                r.warnings{end+1} = sprintf('Mesh check WARN - %s (%s): %s. The run continues.', ...
+                    rabbit_mesh_cleanup.check_names(gate_names(k)), gate_names{k}, note(1).text);
             end
             if ~r.ok
                 r.err = sprintf(['Membrane fit: the mesh was written for review, but these checks failed: %s. ' ...
@@ -1125,11 +1124,8 @@ classdef rabbit_mesh_cleanup
                 'left out) over the silhouette cameras, or over the silhouette frames when the cap is off']);
             if any(low)
                 others = med(~low);
-                chk.warning = sprintf(['Silhouette check WARN: the masks of view %s fit the mesh poorly ' ...
-                    '(median silhouette IoU %s; the other views %.2f-%.2f; limit %.2f). Such a mask holds much ' ...
-                    'more than the heart (e.g. a bright object beside it) or misses part of it, so in that ' ...
-                    'view the silhouette filter and the mask checks (silhouette A4, outline A6) cannot see surface the mask ' ...
-                    'wrongly includes. Its cameras are not used to cap the mesh; check the masks of that view.'], ...
+                chk.warning = sprintf(['Silhouette check WARN: view %s median silhouette IoU %s (other views ' ...
+                    '%.2f-%.2f; limit %.2f). Its cameras are not used to cap the mesh.'], ...
                     strjoin(arrayfun(@(v) sprintf('%g', v), views(low), 'UniformOutput', false), ', '), ...
                     strjoin(arrayfun(@(x) sprintf('%.2f', x), med(low), 'UniformOutput', false), ', '), ...
                     min([others NaN]), max([others NaN]), min_iou);
@@ -1411,6 +1407,19 @@ classdef rabbit_mesh_cleanup
                     'vertices have a DIRECT camera (%.0f %% needed)'], 100 * m.aggregate_direct, ...
                     numel(m.cameras_below_95), 100 * m.vertices_with_direct_fraction, ...
                     100 * rabbit_mesh_cleanup.MIN_VERTEX_DIRECT));
+            end
+            % ---- M8: holes (boundary_gate's limit) ----
+            m = gates.M8.measured;
+            if ~gates.M8.pass
+                if isfield(m, 'reason') && ~isempty(m.reason)
+                    notes = rabbit_mesh_cleanup.add_note(notes, 'M8', gates.M8.verdict, m.reason);
+                elseif all(isfield(m, {'n_loops', 'rim_perimeter', 'total_boundary_perimeter', 'hole_fraction_by_perimeter'}))
+                    notes = rabbit_mesh_cleanup.add_note(notes, 'M8', gates.M8.verdict, sprintf(['%d boundary loops; ' ...
+                        'besides the open edge (%.3g in the mesh''s units), %.3g in other loops: %.1f %% of the ' ...
+                        'boundary length (%.0f %% for PASS)'], m.n_loops, m.rim_perimeter, ...
+                        m.total_boundary_perimeter - m.rim_perimeter, 100 * m.hole_fraction_by_perimeter, ...
+                        100 * rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION));
+                end
             end
         end
 
@@ -1922,7 +1931,7 @@ classdef rabbit_mesh_cleanup
             [~, li] = max(perims);
             rim = li;
             hole_frac = 1 - perims(rim) / sum(perims);
-            pass = hole_frac <= 0.05;
+            pass = hole_frac <= rabbit_mesh_cleanup.MAX_M8_HOLE_FRACTION;
             meas = struct('n_boundary_edges', n_boundary, 'n_loops', n_loops, ...
                 'watertight', false, ...
                 'rim_loop', rim, 'rim_perimeter', perims(rim), ...
@@ -1998,7 +2007,7 @@ classdef rabbit_mesh_cleanup
 
         % =============================================================
         % M9: RHYTHM DIRECT visibility gate (langle >= 95 deg and
-        % ledge >= 0.9; the dataProjection02 constants). Per-vertex, using
+        % ledge >= 0.9; RHYTHM's constants). Per-vertex, using
         % the .vis association and the COLMAP camera model (SIMPLE_PINHOLE
         % exact; the RHYTHM camera conversion reproduces COLMAP pinhole
         % pixels to ~3e-14 px).
@@ -2036,7 +2045,7 @@ classdef rabbit_mesh_cleanup
             % ledge per (vertex, seeing camera): cone-filtered edge weight
             % of the view's silhouette (RHYTHM conefilt, replicated inline;
             % EDGE_FILT_VAL = 16). Only front faces (langle > 90). As in
-            % dataProjection02 the silhouette is the whole projected mesh,
+            % RHYTHM the silhouette is the whole projected mesh,
             % hole-filled; building it from only the vertices that see the
             % camera left a scatter of dots, so ledge stayed near 0.1.
             ledge = cell(n, 1);
@@ -2133,7 +2142,7 @@ classdef rabbit_mesh_cleanup
             % neighbouring samples land at most half a pixel apart, the
             % samples are rounded to pixels and the result is hole-filled
             % (the same sampling rabbit_rhythm_reproject uses for the
-            % dataProjection02 silhouettes).
+            % RHYTHM's silhouettes).
             R = rabbit_mesh_cleanup.qvec2rot(im.qvec);
             f = par(1); cx = par(2); cy = par(3);
             Xc = xyz * R' + im.tvec(:)';
@@ -2239,9 +2248,9 @@ classdef rabbit_mesh_cleanup
         end
 
         function out = conefilt(data, width, slope)
-            %CONEFILT Replicates the vendored RHYTHM conefilt.m (ORIENT
-            %files, dataProjection02 edgefiltval 16): a cone kernel
-            %convolved with the mask ('same').
+            %CONEFILT Adapted from RHYTHM-2.0's ORIENT_files/conefilt.m
+            %(MIT, Efimov Lab GWU; see third_party/RHYTHM/NOTICE.md),
+            %edgefiltval 16: a cone kernel convolved with the mask ('same').
             kernel = zeros(width, width);
             for i = 0:width - 1
                 for j = 0:width - 1

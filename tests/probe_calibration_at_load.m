@@ -129,7 +129,7 @@ a.recon.ReconstructionImagesField.Value = cut_dir;
 a.recon.ReconstructionRoiField.Value = roi;
 rabbit_calibration_scale.offer_after_cut(a);
 d = last_dialog('Rig calibration');
-check('O3', strcmp(d.kind, 'uiconfirm') && strcmp(d.answer, 'Later') && contains(d.message, 'not run again') && ...
+check('O3', strcmp(d.kind, 'uiconfirm') && strcmp(d.answer, 'Later') && ~contains(d.message, 'not run again') && ...
     isempty(a.recon.reconstruction_calibration_window), 'the question; Later (the default) opens nothing');
 user_text{end + 1} = d.message;
 

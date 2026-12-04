@@ -9,8 +9,9 @@ classdef rabbit_recording_rhythm
     %          While it is Not stated, the app asks once, at the first CV
     %          map or projection (ask_once; never with OM_APP_HEADLESS=1,
     %          where scripts use app.set_recording_rhythm). When Remove
-    %          artefact frames finds artefacts at a steady interval, the top
-    %          line suggests "Paced?"; only the user's choice marks it.
+    %          artefact frames finds artefacts at a steady interval, History
+    %          and the question name the interval; only the user's choice
+    %          marks it.
     %          Display and labelling only: no value the app computes
     %          changes with the marker.
     % Headless (OM_APP_HEADLESS=1): ask_once returns without asking, and
@@ -374,10 +375,11 @@ classdef rabbit_recording_rhythm
         end
 
         function txt = status(r)
-            %% The marker in the main window's top line, with the suggestion when there is one
+            %% The marker in the main window's top line
+            % The artefact interval is shown in History, not here
             txt = rabbit_recording_rhythm.line_of(r);
             if strcmp(r.state, 'not_stated') && isstruct(r.suggestion) && ~isempty(r.suggestion)
-                txt = sprintf('%s (Paced? %s; File > Recording rhythm)', txt, r.suggestion.why);
+                txt = sprintf('%s (File > Recording rhythm)', txt);
             elseif strcmp(r.state, 'not_stated')
                 txt = [txt ' (File > Recording rhythm)'];
             end
@@ -430,72 +432,16 @@ classdef rabbit_recording_rhythm
             end
         end
 
-        function txt = mismatch(r, spread)
-            %% The caution when the marker and the data disagree; '' when they do not
-            % Marked paced, but every view with values activates nearly
-            % simultaneously on the near-simultaneous warning's own basis
-            % (spread: rabbit_cv_map.simultaneous_check, or the
-            % activation_spread a record keeps): a paced wave usually takes
-            % longer to cross a view. A caution only.
+        function txt = mismatch(r, spread) %#ok<INUSD>
+            %% The caution when the marker and the data disagree: none
+            % The CV map's near-simultaneous warning already gives each
+            % view's IQR and limit
             txt = '';
-            if ~strcmp(r.state, 'paced') || ~isstruct(spread) || ~isfield(spread, 'iqr_ms') || ...
-                    ~isfield(spread, 'views'), return; end
-            s = spread.iqr_ms;
-            if iscell(s), s = cellfun(@rabbit_reconstruction_tab.nan_if_empty, s); end
-            s = double(s(:)');
-            names = spread.views;
-            if ischar(names) || isstring(names), names = cellstr(names); end
-            if isempty(names), names = {''}; end
-            if numel(names) ~= numel(s), return; end
-            % each view's limit as recorded (its size / 3 mm/ms), else the
-            % fixed 10 ms of an older record
-            lim = rabbit_reconstruction_tab.SIMULTANEOUS_IQR_MS;
-            per_view = false;
-            if isfield(spread, 'warn_below_ms')
-                l = spread.warn_below_ms;
-                if iscell(l), l = cellfun(@rabbit_reconstruction_tab.nan_if_empty, l); end
-                l = double(l(:)');
-                if numel(l) == numel(s) && ~all(l == lim)
-                    lim = l; per_view = true;
-                elseif ~isempty(l)
-                    lim = l(1);
-                end
-            end
-            if isscalar(lim), lim = repmat(lim, 1, numel(s)); end
-            have = isfinite(s);
-            if ~any(have) || any(s(have) >= lim(have)), return; end
-            parts = {};
-            for k = find(have)
-                who = names{k};
-                if isempty(who), who = 'the map'; end
-                if per_view
-                    parts{end + 1} = sprintf('%s %d ms < %s ms', who, round(s(k)), num2str(lim(k), 2)); %#ok<AGROW>
-                else
-                    parts{end + 1} = sprintf('%s %d ms', who, round(s(k))); %#ok<AGROW>
-                end
-            end
-            if per_view
-                % the limit in physics words
-                txt = sprintf(['Marked as paced, but every view activates nearly simultaneously (middle half within ' ...
-                    'the time it takes at 1.5 m/s, view size / 3: %s). Check the rhythm marker (File > Recording rhythm).'], ...
-                    strjoin(parts, ', '));
-            else
-                txt = sprintf(['Marked as paced, but every view activates nearly simultaneously (middle half within ' ...
-                    '%d ms: %s). Check the rhythm marker (File > Recording rhythm).'], lim(1), strjoin(parts, ', '));
-            end
-        end
-
-        function txt = sinus_cv_note()
-            %% The CV words for a recording marked Sinus rhythm
-            % the near-simultaneous limit in physics words
-            txt = ['Sinus rhythm: where a view activates nearly simultaneously (middle half within the time it ' ...
-                'takes at 1.5 m/s, view size / 3), CV is an apparent speed, not conduction speed.'];
         end
 
         function lines = cv_lines(r, spread)
             %% The rhythm lines under a CV result (Conduction Velocity tab, Visualise CV caption)
             lines = {rabbit_recording_rhythm.line_of(r)};
-            if strcmp(r.state, 'sinus'), lines{end + 1} = rabbit_recording_rhythm.sinus_cv_note(); end
             c = rabbit_recording_rhythm.mismatch(r, spread);
             if ~isempty(c), lines{end + 1} = ['Caution: ' c]; end
             w = rabbit_recording_rhythm.cycle_warning(r);   % stated cycle vs beats found
@@ -518,8 +464,7 @@ classdef rabbit_recording_rhythm
             if isfield(r.detected, 'n_beats') && ~isempty(r.detected.n_beats)
                 how = sprintf('%s, median of %d intervals', how, r.detected.n_beats - 1);
             end
-            txt = sprintf(['WARN Rhythm  stated cycle %s ms, detected %s ms (%s): %.0f %% different (more than %.0f %%); ' ...
-                'check the rhythm marker (File > Recording rhythm) and the beats'], ...
+            txt = sprintf('WARN Rhythm  stated cycle %s ms, detected %s ms (%s): %.0f %% different (more than %.0f %%)', ...
                 rabbit_recording_rhythm.num(r.pacing_cycle_ms), rabbit_recording_rhythm.num(d), how, pct, ...
                 100 * rabbit_recording_rhythm.CYCLE_MISMATCH());
         end
@@ -577,7 +522,7 @@ classdef rabbit_recording_rhythm
             d = diff(double(locations(:))) / fps * 1000;
             ms = median(d);
             if ms <= 0 || any(abs(d - ms) > 0.1 * ms), return; end
-            s = struct('pacing_cycle_ms', ms, 'why', sprintf('pacing artefacts about every %s ms', ...
+            s = struct('pacing_cycle_ms', ms, 'why', sprintf('artefact frames about every %s ms', ...
                 rabbit_recording_rhythm.num(ms)), 'from', 'Remove artefact frames');
         end
 
@@ -661,8 +606,8 @@ classdef rabbit_recording_rhythm
             if isempty(s), return; end
             r.suggestion = s;
             rabbit_recording_rhythm.mark(app, r, 'quiet');
-            rabbit_recording_rhythm.history(app, sprintf(['Paced? %s were found. The rhythm is still Not stated: ' ...
-                'mark it with File > Recording rhythm.'], s.why));
+            rabbit_recording_rhythm.history(app, sprintf(['Artefact frames about every %s ms (Remove artefact ' ...
+                'frames). Rhythm: Not stated.'], rabbit_recording_rhythm.num(s.pacing_cycle_ms)));
         end
 
         function menu = attach_menu(app, file_menu)
@@ -712,10 +657,9 @@ classdef rabbit_recording_rhythm
             r = rabbit_recording_rhythm.of(app.data);
             msg = sprintf('Is this recording in sinus rhythm or paced?\nNow: %s.', rabbit_recording_rhythm.words(r));
             if strcmp(r.state, 'not_stated') && isstruct(r.suggestion) && ~isempty(r.suggestion)
-                msg = sprintf('%s\nPaced? %s. Choose Paced... to confirm it.', msg, r.suggestion.why);
+                msg = sprintf('%s\nArtefact frames about every %s ms.', msg, ...
+                    rabbit_recording_rhythm.num(r.suggestion.pacing_cycle_ms));
             end
-            msg = sprintf(['%s\n\nIt is shown with the results and saved pictures, and recorded with each ' ...
-                'projection. No value is changed. Later: File > Recording rhythm.'], msg);
             current = struct('sinus', 'Sinus rhythm', 'paced', 'Paced...', 'not_stated', 'Not stated');
             choice = uiconfirm(fig, msg, 'Recording rhythm', 'Options', {'Sinus rhythm', 'Paced...', 'Not stated'}, ...
                 'DefaultOption', current.(r.state), 'CancelOption', current.(r.state));

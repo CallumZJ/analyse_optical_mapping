@@ -1,0 +1,98 @@
+# Exact versions of an existing environment for the Reconstruction tab's rig
+# calibration (pyCamSet); used by setup/setup_python.ps1 -Locked and
+# setup/setup_python.sh --locked. environment.yml is the same list with lower
+# bounds only.
+#
+# How it was made: from an existing Windows pyCamSet environment
+# (Python 3.12.9), the packages environment.yml names and everything they
+# require there, with the version installed (importlib.metadata, read in that
+# environment; conda env export --no-builds gave the conda part). Left out:
+# the environment's path, its local channels and file:// wheels, pyCamSet's
+# editable install and PuzzleBoard (the setup script installs both, as for
+# environment.yml), and the packages environment.yml does not need.
+# Two Windows-only requirements keep their platform marker. numpy, scipy and
+# matplotlib came from conda there; here they are the PyPI wheels of the same
+# versions. Python 3.12.9 rather than environment.yml's 3.11: the version of
+# that environment.
+name: om-analysis
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12.9
+  - pip=26.2.1
+  - cairo=1.18.4
+  - pip:
+      - attrs==26.1.0
+      - blosc==1.11.4
+      - cairocffi==1.7.1
+      - cairosvg==2.9.1
+      - certifi==2026.7.22
+      - cffi==2.1.1
+      - charset-normalizer==3.5.1
+      - cloudpickle==3.1.2
+      - colorama==0.4.6; sys_platform == "win32"
+      - coloredlogs==15.0.1
+      - contourpy==1.4.0
+      - cssselect2==0.10.1
+      - cycler==0.12.1
+      - cyclopts==4.25.2
+      - defusedxml==0.7.1
+      - dill==0.4.1
+      - docstring-parser==0.18.0
+      - fonttools==4.65.0
+      - humanfriendly==10.0
+      - idna==3.19
+      - imageio==2.37.4
+      - iniconfig==2.3.0
+      - joblib==1.6.0
+      - kiwisolver==1.5.1
+      - lazy-loader==0.5
+      - llvmlite==0.49.0
+      - markdown-it-py==4.2.0
+      - matplotlib==3.11.2
+      - mdurl==0.1.2
+      - narwhals==2.26.0
+      - natsort==8.4.0
+      - networkx==3.6.1
+      - numba==0.67.0
+      - numpy==2.5.2
+      - opencv-contrib-python==5.0.0.93
+      - packaging==26.3
+      - pillow==12.3.0
+      - platformdirs==4.11.8
+      - pluggy==1.6.0
+      - pooch==1.9.0
+      - pycparser==3.0
+      - pygments==2.21.0
+      - pyparsing==3.3.2
+      - pyreadline3==3.5.6; sys_platform == "win32"
+      - pyside6==6.11.2
+      - pyside6-addons==6.11.2
+      - pyside6-essentials==6.11.2
+      - pytest==9.1.1
+      - python-dateutil==2.9.0.post0
+      - pyvista==0.49.0
+      - pyvista-validation==0.2.2
+      - pyvistaqt==0.13.1
+      - qtpy==2.4.3
+      - readchar==4.2.2
+      - requests==2.34.2
+      - rich==15.0.0
+      - rich-rst==2.1.0
+      - scikit-image==0.26.0
+      - scikit-learn==1.9.1
+      - scipy==1.18.1
+      - scooby==0.12.0
+      - shiboken6==6.11.2
+      - six==1.17.0
+      - svgwrite==1.4.3
+      - threadpoolctl==3.7.0
+      - tifffile==2026.9.9
+      - tinycss2==1.5.1
+      - tqdm==4.70.1
+      - typing-extensions==4.16.0
+      - uniplot==0.23.2
+      - urllib3==2.7.0
+      - vtk==9.7.0
+      - webencodings==0.6.1

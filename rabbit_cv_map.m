@@ -693,11 +693,9 @@ classdef rabbit_cv_map
                 app.CV_method.Tooltip = {['Bayly: a quadratic surface fitted within the distance max. ' ...
                     'Nearest Neighbour: the 3x3 pixels around each point, unsmoothed.']};
             end
-            % CV mean tooltip, with the CV map's note on red streaks
+            % CV mean tooltip
             if isprop(app, 'CVmean') && ~isempty(app.CVmean) && isvalid(app.CVmean)
-                note = rabbit_cv_map.ARTEFACT_NOTE();
-                app.CVmean.Tooltip = {'Summarise the speeds of the CV map.'; ...
-                    ['On the CV map: ' upper(note(1)) note(2:end) '.']};
+                app.CVmean.Tooltip = {'Summarise the speeds of the CV map.'};
             end
             % Beside Time max, the slowest speed
             % the window fully resolves (distance max / time max), kept up
@@ -789,11 +787,6 @@ classdef rabbit_cv_map
             catch
                 % a test double without the panel
             end
-        end
-
-        function t = ARTEFACT_NOTE()
-            %% The 2-D CV map's note on red streaks (a note only; the colour map is not changed)
-            t = 'red streaks along a view seam or edge are fitting artefacts, not fast tissue';
         end
 
         function t = speed_bar_label(app) %#ok<INUSD>

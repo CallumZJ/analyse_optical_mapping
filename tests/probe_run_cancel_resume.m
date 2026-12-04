@@ -105,7 +105,7 @@ d5.record_run(rid5, 'RUNNING');
 d5.execution_mode = 'exit130';
 [p5_ok, p5_err] = d5.run_pipeline(rid5, struct('start_stage', 'stereo_fusion'));
 m5 = d5.read_manifest(fullfile(runs_dir, rid5));
-CR5 = ~p5_ok && contains(p5_err, 'cannot be confirmed that every helper program') && ...
+CR5 = ~p5_ok && contains(p5_err, 'Helper programs the step started may still be running') && ...
     strcmp(m5.stages(end).status, 'CANCELLED') && ...
     m5.stages(end).validation.exit_code == 130 && ...
     strcmp(m5.result.status, 'CANCELLED');
@@ -150,9 +150,9 @@ tab.record_stage_entry(rdir6, canonical_8{1}, meta6, 'injected_wrapper', 130, ..
 [~, ~] = tab.cancel_run(rid6);
 gui_app.recon.reconstruction_render_status(rid6);
 cancel_lines = strjoin(gui_app.recon.ReconstructionResultsText.Value, ' | ');
-% The notice says in plain words that it cannot be confirmed the helper
-% programs stopped.
-CR6 = contains(cancel_lines, 'cannot be confirmed that every helper program');
+% The notice says in plain words that the helper programs may still be
+% running.
+CR6 = contains(cancel_lines, 'Helper programs it started may still be running.');
 fprintf('CR6 cancellation feedback discloses UNVERIFIED descendant termination: %s\n', tf(CR6));
 if CR6, pass = pass + 1; else, fail = fail + 1; end
 

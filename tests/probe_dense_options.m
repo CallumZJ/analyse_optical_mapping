@@ -157,10 +157,17 @@ if isempty(getenv('OM_DENSE_SKIP_GUI'))
     r = app.recon;
     r.ReconstructionSparseSourceDropDown.Value = 'built';
     r.reconstruction_sparse_source_changed();
-    built_def = strcmp(r.ReconstructionDenseDropDown.Value, 'colmap') && ...
-        strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'off') && numel(r.ReconstructionStageList.Items) == 8;
+    % pre-selected: "APDe-MVS + COLMAP" and the APDe-MVS cloud
+    built_def = strcmp(r.ReconstructionDenseDropDown.Value, 'both') && ...
+        strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'on') && ...
+        strcmp(r.ReconstructionCloudSourceDropDown.Value, 'apd') && numel(r.ReconstructionStageList.Items) == 10;
+    set_dense(r, 'colmap');
+    colmap_only = strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'off') && ...
+        strcmp(r.ReconstructionCloudSourceDropDown.Value, 'fused') && numel(r.ReconstructionStageList.Items) == 8;
     set_dense(r, 'both');
-    both = strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'on') && numel(r.ReconstructionStageList.Items) == 10;
+    both = strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'on') && ...
+        strcmp(r.ReconstructionCloudSourceDropDown.Value, 'apd') && numel(r.ReconstructionStageList.Items) == 10;
+    both = both && colmap_only;
     set_dense(r, 'colmap');
     r.ReconstructionSparseSourceDropDown.Value = 'supplied';
     r.reconstruction_sparse_source_changed();
@@ -171,7 +178,8 @@ if isempty(getenv('OM_DENSE_SKIP_GUI'))
     r.reconstruction_sparse_source_changed();
     kept = strcmp(r.ReconstructionDenseDropDown.Value, 'colmap');
     ok5 = built_def && both && supplied_def && supplied_colmap && kept;
-    fprintf(['D5 app: built default COLMAP, 8 steps, from off %s; APDe-MVS + COLMAP 10 steps, from on %s; existing ' ...
+    fprintf(['D5 app: built default APDe-MVS + COLMAP and the APDe-MVS cloud, 10 steps %s; COLMAP 8 steps (COLMAP cloud, ' ...
+        'disabled), APDe-MVS + COLMAP again 10 (APDe-MVS cloud) %s; existing ' ...
         'model default APDe-MVS + COLMAP, 8 steps %s; COLMAP 6 steps %s; choice kept per source %s -> %s\n'], ...
         tf(built_def), tf(both), tf(supplied_def), tf(supplied_colmap), tf(kept), tf(ok5));
     if ok5, pass = pass + 1; else, fail = fail + 1; end
@@ -210,7 +218,7 @@ if isempty(getenv('OM_DENSE_SKIP_GUI'))
         g = r.ReconstructionCloudSourceLabel.Parent;
         fits = inside(2) >= 0 && inside(2) + inside(4) <= g.Position(4) + 1;
         % the drop-down needs about 95 px for "APDe-MVS" in full; at the
-        % narrow width the label column is set by "Edge weight (RHYTHM
+        % narrow width the label column is set by "Edge weight (default
         % 0.55)" (about 150 px) already, so only a usable width is asked there
         dw_min = 95 - 25 * (size_k{1}(1) < default_size(1));
         room_ok = room_ok && lw >= 140 && dw >= dw_min && isempty(over) && fits;

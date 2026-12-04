@@ -1,17 +1,20 @@
 function probe_segmentation_checkbox
-%% Probe: the assisted area segmentation window's reconstruction checkbox
+%% Probe: the assisted area segmentation window has no reconstruction checkbox; runs use their own masks
 % Collin Snitchler
-% 20.11.2026
-% The user: keep the window as it was, with one checkbox for
-% applying the same segmentation settings to the reconstruction images.
-%   S1  no reconstruction preview or COLMAP mask button; the checkbox sits
-%       in row 2, columns 7-9; no other control shares a cell with
-%       Confirm polygon changes (the hidden-button regression)
-%   S2  ticked, Confirm area records apply, threshold and smoothen
-%   S3  the window opens again with the last choice; unticked is recorded
-%   S4  a Run's masks are written from the recorded settings into the
-%       reconstruction images' own cut, without a picker
-% Usage: matlab -batch "addpath('<repo>'); addpath('<repo>/tests/helpers'); probe_segmentation_checkbox"
+% 03.12.2026
+% The owner: "Remove the tick, it should just use its own masks".
+%   S1  the window has no checkbox, no reconstruction preview or COLMAP
+%       mask button; no other control shares a cell with Confirm polygon
+%       changes (the hidden-button regression)
+%   S2  Confirm area records threshold and smoothen, with no apply field
+%   S3  an older record with apply ticked (a saved workspace): the window
+%       opens, and Confirm area replaces it with one without apply
+%   S4  a run uses its own masks: the default recipe makes its own tissue
+%       masks (log Otsu), and the reconstruction tab neither reads the
+%       segmentation record nor writes inputs/segmentation.json
+% Usage: OM_APP_HEADLESS=1:
+%   matlab -noFigureWindows -batch "addpath('<repo>'); addpath('<repo>/tests/helpers'); probe_segmentation_checkbox"
+assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 pass = 0; fail = 0;
 main = seg_main_double();
 main.opticalmappingUIFigure = uifigure('Visible', 'off');
@@ -22,7 +25,6 @@ st(10:30, 15:45, :) = 1;                                   % a bright "heart" on
 main.processed_data = struct('image_stack', {{st}}, 'height', H, 'width', W, 'keep_area_poly', []);
 
 s = segmentationAssist(main);
-cb = s.ApplyToReconstructionCheckBox;
 ctl = findall(s.GridLayout.Children, 'flat');
 txt = arrayfun(@(c) string(get_text(c)), ctl);
 cp = s.ConfirmpolygonchangesButton.Layout;
@@ -33,48 +35,37 @@ for k = 1:numel(ctl)
     share = share || (any(ismember(L.Row(1):L.Row(end), cp.Row(1):cp.Row(end))) && ...
         any(ismember(L.Column(1):L.Column(end), cp.Column(1):cp.Column(end))));
 end
-record('S1 window: checkbox in row 2, columns 7-9; no reconstruction buttons; Confirm polygon changes uncovered', ...
-    isequal(cb.Layout.Row, 2) && isequal(cb.Layout.Column, [7 9]) && ~cb.Value && ~share && ...
-    ~any(contains(txt, ["Preview on reconstruction", "COLMAP"])), strjoin(txt, ' | '));
-cb.Value = true;
+boxes = findall(s.segmentationAssistUIFigure, 'Type', 'uicheckbox');
+record('S1 window: no checkbox; no reconstruction buttons; Confirm polygon changes uncovered', ...
+    isempty(boxes) && ~isprop(s, 'ApplyToReconstructionCheckBox') && ~share && ...
+    ~any(contains(txt, ["Preview on reconstruction", "COLMAP", "reconstruction images"])), strjoin(txt, ' | '));
 feval(s.ConfirmareaButton.ButtonPushedFcn, s.ConfirmareaButton, []);
 rs = main.processed_data.reconstruction_segmentation;
-record('S2 ticked: Confirm area records apply, threshold 0.83, smoothen 4', ...
-    rs.apply && rs.threshold == 0.83 && rs.sigma_gauss == 4, jsonencode(rs));
+record('S2 Confirm area records threshold 0.83 and smoothen 4, no apply field', ...
+    ~isfield(rs, 'apply') && rs.threshold == 0.83 && rs.sigma_gauss == 4, jsonencode(rs));
 
-s = segmentationAssist(main);
-was = s.ApplyToReconstructionCheckBox.Value;
-s.ApplyToReconstructionCheckBox.Value = false;
-feval(s.ConfirmareaButton.ButtonPushedFcn, s.ConfirmareaButton, []);
-record('S3 opens with the last choice; unticked is recorded', was && ~main.processed_data.reconstruction_segmentation.apply, '');
-
-% S4: a cut of the reconstruction images (four views) and an ROI file
-root = tempname; mkdir(root);
-c2 = onCleanup(@() rmdir(root, 's'));
-cut = fullfile(root, 'cut_tiffs_reconstruction_rec');
-mkdir(cut);
-b4 = [1 1 20 15; 1 16 20 30; 21 1 40 15; 21 16 40 30];
-for v = 1:4
-    im = zeros(20, 15, 'uint16'); im(5:15, 4:12) = 1000;
-    imwrite(im, fullfile(cut, sprintf('rec_f001_view%d.tiff', v)));
+main.processed_data.reconstruction_segmentation = struct('apply', true, 'threshold', 0.6, 'sigma_gauss', 2);
+main.processed_data.segmented = true;
+threw = '';
+try
+    s = segmentationAssist(main);
+    feval(s.ConfirmareaButton.ButtonPushedFcn, s.ConfirmareaButton, []);
+catch ME
+    threw = getReport(ME, 'basic');
 end
-js = fullfile(root, 'roi.json');
-rabbit_stack_io.save_roi_json(js, struct('schema_version', 1, 'region_bounds_src', b4, 'regions', 4, ...
-    'rotation', 3, 'rabbit_panoramic', true, 'source_dims', struct('height', H, 'width', W), ...
-    'coordinate_origin', 'top-left', 'unmirrored_coordinates', true, 'reconstruction_path', fullfile(root, 'rec.fits')));
-app = om_app_double();
-app.file_info = struct('file', fullfile(root, 'om.fits'), 'name', 'om.fits', 'path', root, 'type', '.fits');
-app.processed_data = struct('keep_area_poly', []);
-n_dlg = numel(getappdata(groot, 'om_headless_dialogs'));   % every file or folder picker is recorded there
-[ok, mroot, msg] = rabbit_segmentation_masks.write_for_run(app, js, cut, struct('threshold', 0.5, 'sigma_gauss', 1));
-pngs = dir(fullfile(mroot, '*.png'));
-m1 = [];
-if numel(pngs) == 4, m1 = imread(fullfile(mroot, 'rec_f001_view1.tiff.png')); end
-record('S4 Run masks: four COLMAP masks from the recorded settings, no picker', ok && numel(pngs) == 4 && ...
-    endsWith(mroot, 'masks_reconstruction_rec') && ~isempty(m1) && m1(10, 8) == 255 && m1(1, 1) == 0 && ...
-    numel(getappdata(groot, 'om_headless_dialogs')) == n_dlg, sprintf('%d, %s %s', ok, mroot, msg));
-d = rabbit_sfm_build.find_mask(mroot, 'rec_f001_view2.tiff');
-record('S4b the sparse build finds each image''s mask by its name', ~isempty(d), d);
+rs = main.processed_data.reconstruction_segmentation;
+record('S3 an older record with apply ticked: the window opens; Confirm area records one without apply', ...
+    isempty(threw) && ~isfield(rs, 'apply') && rs.threshold == 0.83, sprintf('%s %s', threw, jsonencode(rs)));
+
+% S4: the run's masks
+R = rabbit_sfm_build.defaults();
+ui_src = fileread(which('rabbit_reconstruction_ui'));
+tab_src = fileread(which('rabbit_reconstruction_tab'));
+gone = ~any(ismember({'segmentation_for_run', 'reconstruction_segmentation_choice'}, methods('rabbit_reconstruction_ui'))) && ...
+    ~contains(ui_src, 'reconstruction_segmentation') && ~contains(tab_src, 'segmentation.json');
+record('S4 a run uses its own masks: default recipe log Otsu; the segmentation record is not read, segmentation.json not written', ...
+    logical(R.masks.use) && strcmp(R.masks.source, 'log_otsu') && gone, ...
+    sprintf('masks.use %d, source %s; tick path gone %d', logical(R.masks.use), R.masks.source, gone));
 
 fprintf('\nPROBE_SEGMENTATION_CHECKBOX RESULT: %d passed, %d failed\n', pass, fail);
 if fail > 0

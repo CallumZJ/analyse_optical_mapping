@@ -218,10 +218,11 @@ close_app = onCleanup(@() delete(app));
 grid = app.recon.StageRowsGrid;
 rows = @() findall(grid, 'Type', 'uibutton');
 n0 = numel(app.recon.ReconstructionStageList.Items);
-h = cell2mat(grid.RowHeight);
+h = cell2mat(grid.RowHeight);                                   % the steps, then the total (0 px with no run)
 check('S1', strcmp(char(grid.Scrollable), 'on') && strcmp(char(app.recon.ReconstructionStageList.Visible), 'off') && ...
-    numel(rows()) == n0 && all(h == h(1)) && h(1) >= 22 && h(1) <= 30 && ...
-    numel(findall(grid, 'Type', 'uilabel')) == n0, sprintf('%d one-line tiles of %d px with chips, scrolling', n0, h(1)));
+    numel(rows()) == n0 && numel(h) == n0 + 1 && all(h(1:n0) == h(1)) && h(1) >= 22 && h(1) <= 30 && h(end) == 0 && ...
+    numel(findall(grid, 'Type', 'uilabel')) == 2 * n0 + 1, ...   % a chip and a time per step, and the total
+    sprintf('%d one-line rows of %d px with chips and times, total row %d px, scrolling', n0, h(1), h(end)));
 app.recon.ReconstructionSparseSourceDropDown.Value = 'built';
 app.recon.reconstruction_sparse_source_changed();
 app.recon.ReconstructionDenseDropDown.Value = 'both';   % "APDe-MVS + COLMAP"
@@ -230,13 +231,13 @@ n10 = numel(app.recon.ReconstructionStageList.Items);
 b = rows();
 b_order = sort_by_row(b);
 txt = cellfun(@(x) strjoin(cellstr(x), ' '), {b_order.Text}, 'UniformOutput', false);
-check('S2', n10 == 10 && numel(b) == 10 && numel(grid.RowHeight) == 10 && contains(txt{2}, ...
+check('S2', n10 == 10 && numel(b) == 10 && numel(grid.RowHeight) == 11 && contains(txt{2}, ...   % and the total row
     'Sparse model (COLMAP structure from motion)') && startsWith(txt{10}, '10  ') && ...
     contains(txt{7}, 'Dense cloud (COLMAP fusion, for the visibility check)'), sprintf('10 steps; row 2: %s; row 7: %s', txt{2}, txt{7}));
 app.recon.ReconstructionDenseDropDown.Value = 'colmap';
 app.recon.reconstruction_dense_changed();
 b = rows();
-check('S3', numel(b) == 8 && numel(grid.RowHeight) == 8, sprintf('back to %d rows', numel(b)));
+check('S3', numel(b) == 8 && numel(grid.RowHeight) == 9, sprintf('back to %d rows', numel(b)));
 b_order = sort_by_row(b);
 feval(b_order(3).ButtonPushedFcn, b_order(3), []);
 stages = app.recon.ReconstructionStageList.ItemsData;
@@ -259,7 +260,7 @@ pause(1);
 y = grid.ScrollableViewportLocation(2);
 % One-line tiles: all of them normally fit, so row 7 is in view without
 % scrolling; when they do not fit, the list scrolls to it
-need = numel(grid.RowHeight) * (cell2mat(grid.RowHeight(1)) + grid.RowSpacing);
+need = (numel(grid.RowHeight) - 1) * (cell2mat(grid.RowHeight(1)) + grid.RowSpacing);   % the steps; the total row is 0 px here
 check('S6', y < 1 || grid.Position(4) >= need, sprintf('row 7 in view: position %.0f, %d of %d px', ...
     y, round(grid.Position(4)), round(need)));
 [t, chip] = app.recon.reconstruction_stage_row_text('> RESUME HERE Step 2 of 8: Depth maps (COLMAP) [PASSED WITH WARNINGS]');

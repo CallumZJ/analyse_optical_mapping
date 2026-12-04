@@ -18,7 +18,7 @@ function probe_saved_warnings
 %   S2  "(more in (i))" is in no saved text
 %   S3  the colour range is stated once: in the footer's last line, not in
 %       the picture's captions or the footer's caption blocks
-%   S4  NOT FOR ANALYSIS (when the run is under the defect rule) is once in
+%   S4  WARN mesh coverage below ... (when the run is under the defect rule) is once in
 %       the saved window: in its footer, not in header line 2 while saving;
 %       header line 2 has it again afterwards
 %   S5  Save... and Save panel... write their PNGs, and the live captions
@@ -129,9 +129,9 @@ for on = [0 1]
     results = add(results, ['S3 ' mode ' window: the colour range only in the footer''s last line'], ...
         ~range_in_caps && ~range_in_blocks && contains(foot{end}, 'colours '), foot{end});
     if ischar(nfa) && ~isempty(nfa)
-        results = add(results, ['S4 ' mode ' window: NOT FOR ANALYSIS once, in the footer'], ...
-            ~contains(save_note, 'NOT FOR ANALYSIS') && numel(strfind(strjoin(foot, ' '), 'NOT FOR ANALYSIS')) == 1 && ...
-            contains(char(note.String), 'NOT FOR ANALYSIS'), sprintf('while saving "%s"; after "%s"', save_note, char(note.String)));
+        results = add(results, ['S4 ' mode ' window: WARN mesh coverage below ... once, in the footer'], ...
+            ~contains(save_note, 'WARN mesh coverage below') && numel(strfind(strjoin(foot, ' '), 'WARN mesh coverage below')) == 1 && ...
+            contains(char(note.String), 'WARN mesh coverage below'), sprintf('while saving "%s"; after "%s"', save_note, char(note.String)));
     else
         fprintf('PROBE_SKIP S4 %s: this run is not under the defect rule\n', mode);
     end

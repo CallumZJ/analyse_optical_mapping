@@ -1,20 +1,25 @@
 function probe_rhythm_pure
-%% Probe: reprojection through RHYTHM's own dataProjection02
+%% Probe: reprojection onto a box mesh with known per-view ramps
 % Collin Snitchler
 % 06.10.2026
 % Builds a closed box mesh, four pinhole cameras looking at it from the
 % four sides (ROI order view2;view3;view1;view4) and a 4-view activation
 % canvas whose value in each view is a known linear ramp, then runs
 % rabbit_rhythm_reproject.run with the default method. Checks that:
-%   - the vendored RHYTHM files are byte-identical before and after;
-%   - the default path calls dataProjection02 itself, leaves no figure,
-%     restores the current folder and writes nothing into it;
+%   - no RHYTHM source is shipped (third_party/RHYTHM keeps only its
+%     licence and notice) and no .m in the repository calls a removed
+%     RHYTHM helper or the removed projection paths;
+%   - the projection leaves no figure, restores the current folder and
+%     writes nothing into it;
 %   - each side of the box is assigned to the camera facing it, with the
 %     ramp value at the projected face centre;
 %   - a frame stack is projected as a per-face time series;
 %   - the projected PLY gives a vertex the mean of its assigned faces
 %     only (NaN when it has none), never averaging in unassigned zeros;
-%   - the reimplementation stays selectable, and how far it agrees.
+%   - Method 'rhythm' and 'reimplementation' are refused;
+%   - on a dense box WEIFR recovers the ramp, and the faces it leaves out
+%     are exactly those no view may give a value (from the geometry and
+%     the edge weights);
 %   - views mirrored for the sparse model (ViewFlips) project like
 %     unmirrored ones, and a shift on a flipped axis is turned round
 %    .
@@ -24,20 +29,19 @@ addpath(repo_dir);
 pass = 0;
 fail = 0;
 
-%% Vendored RHYTHM files (sha256 as listed in third_party/RHYTHM/NOTICE.md)
-vendored = { ...
-    'Common_files/configc.m', 'f717cc79b1726fe17dfb3a4abd12ea83f875436e05c27053f3824d0777016f5b'; ...
-    'Common_files/imdist.m', '7c761621383ac633ad83bd1fe7e884733548c6ef87d85365a31141edc9f9fd97'; ...
-    'Common_files/pred.m', 'd3b1c8e30fea16a76566aadf679fc315be3d83edadbdc1fe53139950e0e96d3a'; ...
-    'ORIENT_files/checkpoly.m', '98f337fb3285e9c1ccd41da5f15b3de70da7881d9d326a86775ffeb2e5e0318a'; ...
-    'ORIENT_files/conefilt.m', '685e0c8f76e75d6e003a266ff60d141cef894dd54f093d7a872a541dc4a62fe7'; ...
-    'ORIENT_files/convex_intersect.m', 'f8c29637d928af5302b7d5394d253aae830939a596566b7e0a736cbc388b078a'; ...
-    'ORIENT_files/dataProjection02.m', '289ba0fb10a61a82c08cc37e28d6fd9c1e3ae4dae8c946eb70c59bfa7189b885'; ...
-    'ORIENT_files/line_intersect.m', '377a1ecda4df1d45c7602421c7308642b4866aca9cc880e54acc78031e8041b7'; ...
-    'ORIENT_files/smoothregionbdr.m', '1dc2a829cef8548d5308fde2a355e4433a5c0768cd01be1d591b1b6d19fb5ff7'};
-src_root = fullfile(repo_dir, 'third_party', 'RHYTHM', 'Source Code', 'MATLAB');
-record('V1 vendored RHYTHM files match the pinned hashes (before)', ...
-    vendored_ok(src_root, vendored), sprintf('%d files', size(vendored, 1)));
+%% No RHYTHM source is shipped
+% third_party/RHYTHM holds no .m file; its License.txt (MIT, kept for the
+% cone filter adapted in rabbit_mesh_cleanup.conefilt) is unchanged and its
+% NOTICE.md says no source is vendored
+rhythm_dir = fullfile(repo_dir, 'third_party', 'RHYTHM');
+m_left = dir(fullfile(rhythm_dir, '**', '*.m'));
+notice = fileread(fullfile(rhythm_dir, 'NOTICE.md'));
+lic_hash = sha256_file(fullfile(rhythm_dir, 'License.txt'));
+record('V1 third_party/RHYTHM has no .m files; License.txt unchanged; NOTICE.md says no source is vendored', ...
+    isempty(m_left) && ~isfolder(fullfile(rhythm_dir, 'Source Code')) && ...
+    strcmp(lic_hash, 'f8733d16cab8eca9f8269363f806a280ab2a19b793244a66c9e80aa9ed871c64') && ...
+    contains(notice, 'No RHYTHM source code is vendored') && contains(notice, 'rabbit_mesh_cleanup.conefilt'), ...
+    sprintf('%d .m files left; License.txt %s', numel(m_left), lic_hash(1:12)));
 
 %% Synthetic scene: 400x400 views (binned 4x4), coarse 12x12 box sides
 root = tempname;
@@ -49,7 +53,7 @@ mesh_path = sc.mesh_path; views = sc.views; names = sc.names;
 pts = sc.pts; faces = sc.faces; normal = sc.normal;
 expected_view = sc.expected_view; expected = sc.expected; inner = sc.inner;
 
-%% Default method: dataProjection02 itself
+%% Default method
 frames = cat(3, canvas, 2 * canvas, 3 * canvas);
 out_dir = fullfile(root, 'out');
 here = pwd;
@@ -59,23 +63,14 @@ tic;
 r = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir, ...
     'MeshFile', mesh_path, 'UnitScale', 1, 'Frames', frames, 'Fps', 8, ...
     'OutDir', out_dir);
-t_rhythm = toc;
+t_default = toc;
 figs1 = findall(0, 'type', 'figure');
 listing1 = dir(here);
-record('P1 default method is RHYTHM dataProjection02', ...
-    strcmp(r.method, 'rhythm') && isempty(r.method_note) && ...
-    contains(r.rhythm.log, 'Projection and mapping'), ...
-    sprintf('method=%s %.1f s', r.method, t_rhythm));
-record('P2 views are binned to 100x100 with the RHYTHM camera', ...
-    isequal(size(r.rhythm.masks), [100 100 4]) && ...
-    strcmp(r.rhythm.camera, 'brainvision_ultimaL') && ...
-    isequal(r.rhythm.bins(1).source_px_per_rhythm_px, [4 4]), ...
-    sprintf('masks %s', mat2str(size(r.rhythm.masks))));
-record('P3 RHYTHM figures closed, folder restored, nothing written to it', ...
+record('P3 no figure left, folder restored, nothing written to it', ...
     numel(figs1) == numel(figs0) && strcmp(pwd, here) && ...
     numel(listing1) == numel(listing0), ...
-    sprintf('figures %d->%d files %d->%d', numel(figs0), numel(figs1), ...
-    numel(listing0), numel(listing1)));
+    sprintf('figures %d->%d files %d->%d, %.1f s', numel(figs0), numel(figs1), ...
+    numel(listing0), numel(listing1), t_default));
 record('P4 view cameras resolved by view number (row 1 is view2)', ...
     isequal(r.view_names_used(:)', names), strjoin(r.view_names_used, ' '));
 
@@ -207,38 +202,73 @@ r_strip = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir
 record('P17 a mask that removes more than 5 % of the map is noted', ...
     contains(r_strip.method_note, 'activation map''s pixels are left out'), r_strip.method_note);
 
-%% Reimplementation (fallback) against RHYTHM
-% The reimplementation draws each view's silhouette from rounded face
-% centroids at the native view resolution, so it needs a mesh denser than
-% the view pixels: on the coarse box it assigns nothing. It is compared on
-% a dense box imaged at 100x100, where binning is the identity.
-r_re = rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir, ...
-    'MeshFile', mesh_path, 'UnitScale', 1, 'Method', 'reimplementation');
-record('P11 reimplementation selectable (coarse mesh: sparse silhouette)', ...
-    strcmp(r_re.method, 'reimplementation'), sprintf('%d assigned', nnz(r_re.mask)));
+%% The removed methods are refused
+% Method 'rhythm' (RHYTHM's dataProjection02) and 'reimplementation' (its
+% MATLAB transcription) no longer exist: each is refused with BadMethod,
+% naming WEIFR, before anything is read
+refused = {};
+for m = {'rhythm', 'reimplementation', 'RHYTHM'}
+    try
+        rabbit_rhythm_reproject.run(canvas, json_path, 'ColmapDir', colmap_dir, ...
+            'MeshFile', mesh_path, 'UnitScale', 1, 'Method', m{1});
+    catch e
+        if strcmp(e.identifier, 'analyse_om:Reprojection:BadMethod') && contains(e.message, 'WEIFR') && ...
+                contains(e.message, 'still open')
+            refused{end + 1} = m{1}; %#ok<AGROW>
+        end
+    end
+end
+record('P11 Method ''rhythm'' and ''reimplementation'' are refused, naming WEIFR', ...
+    numel(refused) == 3, sprintf('refused: %s', strjoin(refused, ', ')));
+
+%% WEIFR on a dense box imaged at 100x100
+% The ramp is recovered on the inner faces and on every assigned face
+% with a ramp value. Face by face, the faces WEIFR leaves out are exactly
+% those no view may give a value: a face faces no camera within the angle
+% cap (the angle between its normal and the ray to each camera centre,
+% from the geometry), or it is below the edge threshold in every view it
+% faces within the cap (the views' cone-filtered silhouette edge weights).
+% The box is convex and every view is data over its whole frame, so no
+% face is left out by the depth test or the tissue outline.
 sd = build_scene(root, 'dense', 45, 100, 337.5);
 tic;
 r_a = rabbit_rhythm_reproject.run(sd.canvas, sd.json_path, 'ColmapDir', sd.colmap_dir, ...
     'MeshFile', sd.mesh_path, 'UnitScale', 1);
 t_a = toc;
-tic;
-r_b = rabbit_rhythm_reproject.run(sd.canvas, sd.json_path, 'ColmapDir', sd.colmap_dir, ...
-    'MeshFile', sd.mesh_path, 'UnitScale', 1, 'Method', 'reimplementation');
-t_b = toc;
-both = r_a.mask & r_b.mask;
-overlap = nnz(both) / max(1, nnz(r_a.mask | r_b.mask));
-same_view = mean(r_a.viewi(both, end) == r_b.viewi(both, end));
-mad = median(abs(r_a.dataProj(both) - r_b.dataProj(both)));
 err_a = median(abs(r_a.dataProj(sd.inner) - sd.expected(sd.inner)));
-err_b = median(abs(r_b.dataProj(sd.inner) - sd.expected(sd.inner)));
-record('P12 RHYTHM and reimplementation agree on a dense mesh at 100x100', ...
-    strcmp(r_a.method, 'rhythm') && overlap > 0.9 && mad < 0.05 && ...
-    err_a < 0.05 && err_b < 0.05, ...
-    sprintf(['faces %d, assigned overlap %.3f, same view %.3f, median |diff| %.4f, ' ...
-    'median error RHYTHM %.4f reimpl %.4f, %.1f s vs %.1f s'], size(sd.faces, 1), ...
-    overlap, same_view, mad, err_a, err_b, t_a, t_b));
+cov_a = mean(r_a.mask(sd.inner));
+has_ramp = r_a.mask & ~isnan(sd.expected);
+mad = median(abs(r_a.dataProj(has_ramp) - sd.expected(has_ramp)));
+cap = rabbit_multiview_projection.ANGLE_CAP_DEG;
+nF_d = size(sd.faces, 1);
+theta_g = zeros(nF_d, 4);
+for k = 1:4
+    ray = sd.centres(k, :) - sd.centroid;
+    theta_g(:, k) = acosd(max(-1, min(1, sum(sd.normal .* ray, 2) ./ vecnorm(ray, 2, 2))));
+end
+faces_none = all(theta_g > cap, 2);
+ledge_a = r_a.weifr_operator.ledge;
+ledge_a(theta_g > cap) = -Inf;                       % views past the cap do not count here
+below_edge = max(ledge_a, [], 2) < r_a.min_edge_edge;
+left_out = ~r_a.mask;
+may_not = faces_none | below_edge;
+unexplained = find(left_out & ~may_not);             % left out though a view may give it a value
+wrongly_in = find(r_a.mask & may_not);               % given a value though no view may
+bad_txt = '';
+for f = [unexplained(1:min(3, numel(unexplained))); wrongly_in(1:min(3, numel(wrongly_in)))]'
+    bad_txt = sprintf('%s; face %d theta %s edge %s', bad_txt, f, mat2str(theta_g(f, :), 3), ...
+        mat2str(r_a.weifr_operator.ledge(f, :), 3));
+end
+record('P12 WEIFR recovers the ramp on a dense mesh at 100x100; the faces it leaves out are exactly those no view may fill', ...
+    strcmp(r_a.method, 'weifr') && cov_a >= 0.95 && mad < 0.05 && err_a < 0.05 && ...
+    isempty(unexplained) && isempty(wrongly_in), ...
+    sprintf(['faces %d (inner %d), assigned %d, inner assigned %.3f, median error inner %.4f, all assigned with ' ...
+    'a ramp %.4f (%d faces) | left out %d: facing no camera within %g deg %d, below the edge threshold in every ' ...
+    'view %d, neither %d | assigned though no view may %d | %.1f s%s'], nF_d, nnz(sd.inner), nnz(r_a.mask), ...
+    cov_a, err_a, mad, nnz(has_ramp), nnz(left_out), cap, nnz(left_out & faces_none), ...
+    nnz(left_out & ~faces_none & below_edge), numel(unexplained), numel(wrongly_in), t_a, bad_txt));
 
-% P20 on the dense 100x100 scene (binning is the identity there): view 1
+% P20 on the dense 100x100 scene: view 1
 % flipped left-right, its OM tile 3 columns right of the camera's tile
 % (Shifts dx = +3 in tile terms); the adapter must turn the shift round.
 wd = size(sd.views{1}, 2); hd = size(sd.views{1}, 1);
@@ -259,8 +289,23 @@ record('P20 a shift on a flipped axis is turned round', ...
     sprintf('%d view-1 faces, median |diff| %.4f', nnz(sel1), ...
     median(abs(r_sh.dataProj(sel1) - r_ref.dataProj(sel1)))));
 
-record('V2 vendored RHYTHM files match the pinned hashes (after)', ...
-    vendored_ok(src_root, vendored), sprintf('%d files', size(vendored, 1)));
+%% No .m calls a removed function
+% Every .m in the repository, with its comments and quoted strings taken
+% out, must not call a removed RHYTHM helper or a removed projection path;
+% and none of them resolves on the path to a file in the repository
+gone = {'pred', 'imdist', 'configc', 'checkpoly', 'convex_intersect', 'line_intersect', 'smoothregionbdr', ...
+    'conefilt', 'dataProjection02', 'ensure_rhythm_path', 'rhythm_pred', 'colmap_to_rhythm', ...
+    'project_views', 'projection_jacobian', 'kernel_mean', 'face_confidence'};
+[hits, n_files] = removed_calls(repo_dir, gone);
+on_path = {};
+for k = 1:numel(gone)
+    w = which(gone{k});
+    if ~isempty(w) && startsWith(w, repo_dir), on_path{end + 1} = w; end %#ok<AGROW>
+end
+record('V2 no .m in the repository calls a removed RHYTHM helper or projection path', ...
+    n_files > 50 && isempty(hits) && isempty(on_path), ...
+    sprintf('%d .m files scanned for %d names; calls: %s; on the path: %s', n_files, numel(gone), ...
+    none_if_empty(hits), none_if_empty(on_path)));
 
 fprintf('PROBE_RHYTHM_PURE RESULT: %d passed, %d failed\n', pass, fail);
 if fail ~= 0
@@ -282,8 +327,7 @@ end
 
 function sc = build_scene(root, tag, n_side, w, f)
 % Box mesh (n_side x n_side squares per side, tilted 0.5 deg about a
-% generic axis so no two views tie exactly in normal angle, which
-% dataProjection02's view choice at line 156 cannot resolve), four
+% generic axis so no two views tie exactly in normal angle), four
 % w x w pinhole cameras with focal length f at 300 mm on the +/-x and
 % +/-y axes, the 4-view canvas of per-view ramps 100*k + 0.2*col +
 % 0.1*row, the ROI JSON and the expected face values.
@@ -344,8 +388,13 @@ for k = 1:4
     % pixel j is centred at COLMAP j - 0.5
     expected(facing) = 100 * k + 0.2 * (X + 0.5) + 0.1 * (Y + 0.5);
 end
-% Inner faces: at least two rows of faces away from a box edge (the cone
-% edge weight is intentionally soft at the silhouette).
+% Inner faces, from the geometry alone: on a side that faces one camera
+% (normal within acos(0.99), about 8 deg, of the direction to it, so well
+% inside WEIFR's angle cap), and at least two rows of faces away from a box
+% edge (the cone edge weight is intentionally soft at the silhouette). The
+% box is convex, so a side facing a camera is not occluded, and every view
+% is data (the ramp) over its whole frame, so the faces are inside the
+% tissue outline.
 in_plane = abs(centroid) .* (1 - abs(round(normal)));
 sc.inner = expected_view > 0 & max(in_plane, [], 2) < half - 2 * (2 * half / n_side);
 sc.views = views;
@@ -353,15 +402,78 @@ sc.names = names;
 sc.pts = pts;
 sc.faces = faces;
 sc.normal = normal;
+sc.centroid = centroid;
+sc.centres = centres;   % camera centres, ROI rows 1-4
 sc.expected_view = expected_view;
 sc.expected = expected;
 end
 
-function ok = vendored_ok(src_root, vendored)
-ok = true;
-for k = 1:size(vendored, 1)
-    parts = strsplit(vendored{k, 1}, '/');
-    ok = ok && strcmp(sha256_file(fullfile(src_root, parts{:})), vendored{k, 2});
+function s = none_if_empty(c)
+% The items joined with "; ", or 'none'
+s = strjoin(c, '; ');
+if isempty(s), s = 'none'; end
+end
+
+function [hits, n_files] = removed_calls(repo_dir, names)
+% "file:line name" for each call of a name in a .m of the repository (not
+% .git): comments, block comments and quoted strings are taken out first,
+% and a name counts as a call when it is followed by "(" or is a whole
+% statement, or follows "." (a static method). Field names (s.pred = ...)
+% and longer names (rabbit_mesh_cleanup.conefilt is checked separately: it
+% is the adapted function and stays) are not hits.
+files = dir(fullfile(repo_dir, '**', '*.m'));
+files = files(~contains({files.folder}, [filesep '.git']));
+n_files = numel(files);
+hits = {};
+pat = ['(?<![\w.])(' strjoin(names, '|') ')\s*(\(|$|;|,)'];
+pat_static = ['rabbit_rhythm_reproject\.(' strjoin(names, '|') ')\b'];
+for i = 1:n_files
+    p = fullfile(files(i).folder, files(i).name);
+    txt = splitlines(string(fileread(p)));
+    in_block = false;
+    for j = 1:numel(txt)
+        L = strtrim(txt(j));
+        if L == "%{", in_block = true; continue; end
+        if L == "%}", in_block = false; continue; end
+        if in_block || startsWith(L, "function "), continue; end   % a definition is not a call
+        code = strip_comment_and_strings(char(txt(j)));
+        if isempty(strtrim(code)), continue; end
+        m = regexp(code, pat, 'tokens', 'once');
+        if isempty(m), m = regexp(code, pat_static, 'tokens', 'once'); end
+        if ~isempty(m)
+            hits{end + 1} = sprintf('%s:%d %s', erase(p, [repo_dir filesep]), j, m{1}); %#ok<AGROW>
+        end
+    end
+end
+end
+
+function code = strip_comment_and_strings(line)
+% The line without its quoted strings ('...' and "...") and its comment;
+% a quote after a word, ")", "]", "}" or "." is a transpose, not a string
+code = '';
+k = 1;
+n = numel(line);
+while k <= n
+    c = line(k);
+    if c == '%'
+        break;
+    elseif c == '"' || (c == '''' && (isempty(code) || isempty(regexp(code(end), '[\w)\]}.''"]', 'once'))))
+        e = k + 1;
+        while e <= n
+            if line(e) == c && e < n && line(e + 1) == c
+                e = e + 2;
+            elseif line(e) == c
+                break;
+            else
+                e = e + 1;
+            end
+        end
+        code = [code ' ']; %#ok<AGROW>
+        k = e + 1;
+    else
+        code = [code c]; %#ok<AGROW>
+        k = k + 1;
+    end
 end
 end
 

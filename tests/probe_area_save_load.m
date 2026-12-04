@@ -15,10 +15,13 @@ function probe_area_save_load
 % The owner (Q8): Save area also saves how the area was made.
 %   A3  Save area writes keep_area_poly (the polygons), the segmentation
 %       record and the full stack's saved frames, as they are
-%   A4  Load area restores the record, with Apply to the reconstruction
-%       images off, and the saved frames, and says so in the history
+%   A4  Load area restores the record and the saved frames, and says so in
+%       the history; the record here is an older one, with apply ticked
+%       (saved before the checkbox was removed): it loads, apply dropped
 %   A5  an older file (only keep_area_poly) still loads; the record and
 %       the saved frames are left as they were
+%   A6  a workspace whose record has apply ticked loads; nothing reads
+%       apply (probe_segmentation_checkbox S3, S4)
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
 %   matlab -noFigureWindows -batch "addpath('<repo>/tests'); probe_area_save_load"
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
@@ -75,7 +78,7 @@ record('A2 an area stored as a 0/1 mask: NaN outside, and the stack as Confirm a
     isequaln(kp, want_keep) && isequaln(st, want_stack), ...
     sprintf('area as wanted %d; stack equal to stack .* area %d', isequaln(kp, want_keep), isequaln(st, want_stack)));
 
-%% A3-A5: the record saved with the area and loaded again
+%% A3-A5: the record saved with the area and loaded again (an older record, apply ticked)
 a.processed_data.image_stack{1} = S0;
 rs_saved = struct('apply', true, 'threshold', 0.6, 'sigma_gauss', 2, 'image_source', 'full', ...
     'segmented_from', 'majority of 2 saved frames', 'frames_saved', [3 7]);
@@ -100,21 +103,20 @@ end
 record('A3 Save area writes the polygons, the segmentation record and the saved frames', saved_ok, ...
     sprintf('files written: %s', strjoin(written, ', ')));
 
-a.processed_data.reconstruction_segmentation = struct('apply', false, 'threshold', 0.83, 'sigma_gauss', 4);
+a.processed_data.reconstruction_segmentation = struct('threshold', 0.83, 'sigma_gauss', 4);
 a.processed_data.segmentation_frames = [];
 n_hist = numel(a.history_field.Value);
 if saved_ok
     load_area_as_user(a, file3);
 end
 rs_loaded = a.processed_data.reconstruction_segmentation;
-want_rs = rs_saved;
-want_rs.apply = false;
+want_rs = rmfield(rs_saved, 'apply');
 hist = a.history_field.Value(n_hist + 1:end);
 restored = saved_ok && isequaln(rs_loaded, want_rs) && isequaln(a.processed_data.segmentation_frames, frames_saved) && ...
     any(startsWith(hist, 'Segmentation of the loaded area: threshold 0.6, smoothen 2, image full')) && ...
-    any(contains(hist, 'Apply these settings to the reconstruction images is off')) && ...
+    ~any(contains(hist, 'Apply')) && ...
     any(strcmp(hist, 'Saved frames of the loaded area: [3 7]'));
-record('A4 Load area restores the record with apply off and the saved frames, and says so in the history', restored, ...
+record('A4 Load area restores an older record (apply dropped) and the saved frames, and says so in the history', restored, ...
     sprintf('record %s; history: %s', jsonencode(rs_loaded), strjoin(hist, ' | ')));
 
 a.processed_data.image_stack{1} = S0;
@@ -133,6 +135,24 @@ old_ok = isempty(threw) && isequaln(a.processed_data.keep_area_poly, want_keep) 
     isequaln(a.processed_data.segmentation_frames, frames_before) && ~any(startsWith(hist, 'Segmentation of the loaded area'));
 record('A5 an older area file (polygons only) still loads; the record and saved frames are left as they were', old_ok, ...
     sprintf('%s; history: %s', threw, strjoin(hist, ' | ')));
+
+%% A6: a workspace whose record has apply ticked
+a.processed_data.image_stack{1} = S0;
+a.processed_data.reconstruction_segmentation = rs_saved;
+threw = '';
+try
+    before_files = dir(fullfile(root, '*.mat'));
+    feval(a.saveworkspace.MenuSelectedFcn, a.saveworkspace, []);
+    after_files = dir(fullfile(root, '*.mat'));
+    ws = setdiff({after_files.name}, {before_files.name});
+    a.processed_data.reconstruction_segmentation = struct('threshold', 0.83, 'sigma_gauss', 4);
+    headless_push('uigetfile', fullfile(root, ws{1}));
+    feval(a.loadworkspace.MenuSelectedFcn, a.loadworkspace, []);
+catch ME
+    threw = getReport(ME, 'basic');
+end
+record('A6 a workspace whose record has apply ticked loads', isempty(threw) && ...
+    isequaln(a.processed_data.reconstruction_segmentation, rs_saved), threw);
 
 fprintf('\nPROBE_AREA_SAVE_LOAD RESULT: %d passed, %d failed\n', pass, fail);
 if fail > 0

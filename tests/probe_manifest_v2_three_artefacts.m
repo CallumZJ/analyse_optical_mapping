@@ -52,7 +52,7 @@ drawnow;
 figs = findall(0, 'Type', 'figure');
 vis_fig = [];
 for k = 1:numel(figs)
-    if endsWith(get(figs(k), 'Name'), ['Reconstruction visualisation - run ' run_id])   % a NOT FOR ANALYSIS prefix first (F13)
+    if endsWith(get(figs(k), 'Name'), ['Reconstruction visualisation - run ' run_id])   % a defect-rule prefix first (F13)
         vis_fig = figs(k);
         break;
     end

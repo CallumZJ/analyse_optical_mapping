@@ -149,7 +149,7 @@ fov = struct('type', 'vertical_crop', 'om_window_in_rec', struct('off', 5, 'cols
 e3 = '';
 try
     rabbit_rhythm_reproject.run(map, json, 'ColmapDir', sd, 'MeshFile', mesh, 'FovMapping', fov, ...
-        'Shifts', repmat([0 -5], 4, 1), 'ViewFlips', {'ud', 'none', 'none', 'none'}, 'Method', 'reimplementation');
+        'Shifts', repmat([0 -5], 4, 1), 'ViewFlips', {'ud', 'none', 'none', 'none'});
 catch ME
     e3 = ME.identifier;
 end
