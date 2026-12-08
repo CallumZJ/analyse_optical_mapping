@@ -88,6 +88,9 @@ function probe_results_box
 %       match < 0.75), with its Next words
 %   R32 the log window's pose words are the Results
 %       pose row's; S12: the Results rows in the fixed order
+%   R33 the Results 3-D row: activation vs the cross-check "on <n> faces
+%       with 2-D data, rim left out" (OM_TEST_MESH3D_MANIFEST: a real
+%       mesh3d_manifest.json when the copy has no 3-D set)
 %   R24 marked Paced, CV values more than 5 %
 %       above 1.5 m/s or any above 5 m/s give a WARN CV outlier row; not
 %       for Sinus rhythm or Not stated (a synthetic CV projection on the
@@ -849,9 +852,13 @@ if exist(fullfile(rp_dir, 'cv_projected.cdf'), 'file') == 2
     % faces, image plane (and surface when recorded), recounted here
     conf22 = load(fullfile(rp_dir, 'cv_confidence.mat'));
     img22 = [];
-    for k = 1:size(conf22.face_views, 2)
-        a22 = fv22(conf22.face_class(:) == 1 & logical(conf22.face_views(:, k)) & isfinite(fv22) & fv22 > 0);
-        if ~isempty(a22), img22(end + 1) = median(a22); end %#ok<AGROW>
+    if ~isfield(conf22, 'face_views')
+        fprintf('PROBE_SKIP R22 Q6: cv_confidence.mat has no face_views (older run)\n');
+    else
+        for k = 1:size(conf22.face_views, 2)
+            a22 = fv22(conf22.face_class(:) == 1 & logical(conf22.face_views(:, k)) & isfinite(fv22) & fv22 > 0);
+            if ~isempty(a22), img22(end + 1) = median(a22); end %#ok<AGROW>
+        end
     end
     q6_ok = numel(img22) < 2 || contains(flat22, sprintf('by view (directly seen faces): image plane %.2f%s%.2f', ...
         min(img22), char(8211), max(img22))) && contains(flat22, 'm/s; quote the range');
@@ -979,9 +986,9 @@ got24 = regexprep(strjoin(strtrim(rows24.paced), ' '), '\s+', ' ');
 % under a paced CV row the speed line gives the numbers
 % (no "Report:" directive, no "from this box"); the outlier row gives no
 % reporting advice
-report24 = ~isempty(regexp(got24, '(Image plane|Surface speed) median [\d.]+ m/s \(IQR ', 'once')) && ...
+report24 = ~isempty(regexp(got24, '(Image-plane speed, tilt-corrected,|Image plane|Surface speed) median [\d.]+ m/s \(IQR ', 'once')) && ...
     ~contains(got24, 'from this box') && ~contains(got24, 'Report:') && ~contains(got24, 'report as in') && ...
-    ~any(startsWith(strtrim(rows24.sinus), {'Surface speed median', 'Image plane median'}));
+    ~any(startsWith(strtrim(rows24.sinus), {'Image-plane speed, tilt-corrected,', 'Surface speed median', 'Image plane median'}));
 ok24 = (share24 > 5 || 100 * mean(vv24 > 5) > 1) && contains(got24, regexprep(want24, '\s+', ' ')) && ...
     ~contains(strjoin(rows24.sinus, ' '), 'outliers present') && ~contains(strjoin(rows24.not_stated, ' '), 'outliers present') && ...
     max(cellfun(@numel, rows24.paced)) <= 78 && report24;
@@ -1166,7 +1173,7 @@ ok30 = all(cellfun(@(w) contains(with30, w), want30)) && ~contains(with30, 'View
     numel(strfind(with30, 'pacing site')) == 1;   % said once
 % the steep faces only where the run has a surface speed (the CV row)
 if ~isempty(tab.report_cv_values(run_dir, 'surface'))
-    ok30 = ok30 && contains(with30, sprintf('surface speed left out on 1,234 steep faces (correction > 1.5%s)', char(215)));
+    ok30 = ok30 && contains(with30, sprintf('tilt-corrected speed left out on 1,234 steep faces (correction > 1.5%s)', char(215)));
 end
 none30 = ~contains(base30, 'pacing site') && ~contains(base30, 'detected beat interval') && ...
     ~contains(base30, 'does not reproduce its map') && ~contains(base30, 'mesh outside the OM outline') && ...
@@ -1189,7 +1196,7 @@ unit30 = unit30 && strcmp(tab.h3_outside_words(struct('mesh_outside_om', struct(
 nb30 = char(160);
 unit30 = unit30 && strcmp(rabbit_reconstruction_tab.h3_steep_words(struct('surface_speed', struct( ...
     'steep_faces_left_out', 7508, 'text', sprintf('surface speed left out on 7508 steep faces (correction > 1.5%s)', ...
-    char(215))))), sprintf('surface speed left out on 7,508 steep faces (correction > 1.5%s)', char(215))) && ...
+    char(215))))), sprintf('tilt-corrected speed left out on 7,508 steep faces (correction > 1.5%s)', char(215))) && ...
     contains(tab.h3_outside_words(struct('mesh_outside_om', struct('fraction', [0.07 0.26], 'warn', [false true], ...
     'text', sprintf('WARN Projection  mesh outside the OM outline V1 7 %% %s V2 26 %% (pose)', char(183))))), ...
     ['V1' nb30 '7' nb30 '% ' char(183) ' V2' nb30 '26' nb30 '%']) && ...
@@ -1274,6 +1281,30 @@ pos32 = [pos32{:}];
 ok32 = ok32 && issorted(pos32);
 results = add(results, 'R32 log window pose in the Results words; the fixed row order', ok32, ...
     sprintf('%s || %s', a32, strjoin(lab32, ' ')));
+
+%% R33
+% The Results 3-D row names the faces its activation comparison is on:
+% "faces with 2-D data, rim left out". On the copy's own 3-D set when it
+% is made; else on a real mesh3d_manifest.json (OM_TEST_MESH3D_MANIFEST,
+% e.g. an E2E run's) put in the copy, linked to its projection
+st33 = rabbit_reconstruction_tab.mesh3d_state(run_dir);
+src33 = 'the run copy''s own 3-D set';
+if ~st33.made && isfile(getenv('OM_TEST_MESH3D_MANIFEST'))
+    m33 = jsondecode(fileread(getenv('OM_TEST_MESH3D_MANIFEST')));
+    m33.projection_id = rabbit_mesh3d_stage.file_sha(fullfile(rp_dir, 'reprojection_manifest.json'));
+    if ~isfolder(st33.dir), mkdir(st33.dir); end
+    write_json(st33.manifest_path, m33);
+    st33 = rabbit_reconstruction_tab.mesh3d_state(run_dir);
+    src33 = getenv('OM_TEST_MESH3D_MANIFEST');
+end
+if st33.made && isfield(st33.manifest, 'checks') && isfield(st33.manifest.checks, 'activation')
+    row33 = tab.results_mesh3d_text(run_dir);
+    results = add(results, 'R33 Results 3-D row: activation vs the cross-check "on <n> faces with 2-D data, rim left out"', ...
+        contains(row33, 'faces with 2-D data, rim left out') && contains(row33, sprintf('r = %.3f', ...
+        st33.manifest.checks.activation.corr)), sprintf('%s || from %s', row33, src33));
+else
+    fprintf('PROBE_SKIP R33: no made 3-D set with an activation check (%s); set OM_TEST_MESH3D_MANIFEST\n', st33.why);
+end
 
 %% Summary
 n_pass = sum([results.ok]);

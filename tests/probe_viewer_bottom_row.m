@@ -97,9 +97,7 @@ order = getappdata(fig, 'reconstruction_viewer_order');
 bottom = {'video', 'projected', 'apd_map', 'cv'};
 
 %% B2
-fig.Position = [20 20 1500 900];
-tab.viewer_layout(fig, true);
-drawnow;
+fig = viewer_at_size(tab, fig, [1500 900]);
 cells = getappdata(fig, 'reconstruction_cells');
 pos_of = @(r) cells(strcmp(order, r), :);
 bx = cellfun(@(r) pos_of(r), bottom, 'UniformOutput', false);
@@ -138,9 +136,7 @@ sizes = [1280 800; 1500 900; 1920 1080];
 for z = 1:size(sizes, 1)
     sz = sizes(z, :);
     tag = sprintf('%dx%d', sz);
-    fig.Position = [20 20 sz];
-    tab.viewer_layout(fig, true);
-    drawnow;
+    fig = viewer_at_size(tab, fig, sz);
     cells = getappdata(fig, 'reconstruction_cells');
     fp = getpixelposition(fig);
     items = getappdata(fig, 'reconstruction_layout');
@@ -198,6 +194,19 @@ if n_pass ~= numel(results)
     error('probe_viewer_bottom_row:Failed', '%d check(s) failed.', numel(results) - n_pass);
 end
 fprintf('PROBE_OK probe_viewer_bottom_row %d/0\n', n_pass);
+end
+
+
+function fig = viewer_at_size(tab, fig, sz)
+% The window drawn again at sz, as a source switch does: the panels sit in
+% the 'Maps' tab, and headless (no figure windows) a uitab keeps the size
+% it was made with, so a resize alone would leave them measured at that size
+fig.Position = [20 20 sz];
+vis = getappdata(fig, 'reconstruction_vis');
+vis.target_figure = fig;
+[ok, err] = tab.visualise_artifacts(vis);
+assert(ok, err);
+drawnow;
 end
 
 

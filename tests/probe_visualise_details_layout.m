@@ -102,7 +102,8 @@ top_why = {};
 for z = 1:size(sizes, 1)
     sz = sizes(z, :);
     tag = sprintf('%dx%d', sz);
-    fig.Position = [20 20 sz];
+    fig = viewer_at_size(tab, fig, sz);
+    pd = findobj(fig, 'Tag', 'ReconstructionPanelDetails');
     set(pd, 'Value', 1);
     pd.Callback(pd, []);
     tab.viewer_layout(fig, true);
@@ -197,7 +198,8 @@ n_short = rabbit_reconstruction_tab.CAPTION_SHORT_LINES;
 for z = 1:size(sizes, 1)
     sz = sizes(z, :);
     tag = sprintf('%dx%d', sz);
-    fig.Position = [20 20 sz];
+    fig = viewer_at_size(tab, fig, sz);
+    pd = findobj(fig, 'Tag', 'ReconstructionPanelDetails');
     set(pd, 'Value', 0);
     pd.Callback(pd, []);
     tab.viewer_layout(fig, true);
@@ -236,6 +238,19 @@ if n_pass ~= numel(results)
     error('probe_visualise_details_layout:Failed', '%d check(s) failed.', numel(results) - n_pass);
 end
 fprintf('PROBE_OK probe_visualise_details_layout %d/0\n', n_pass);
+end
+
+
+function fig = viewer_at_size(tab, fig, sz)
+% The window drawn again at sz, as a source switch does: the panels sit in
+% the 'Maps' tab, and headless (no figure windows) a uitab keeps the size
+% it was made with, so a resize alone would leave them measured at that size
+fig.Position = [20 20 sz];
+vis = getappdata(fig, 'reconstruction_vis');
+vis.target_figure = fig;
+[ok, err] = tab.visualise_artifacts(vis);
+assert(ok, err);
+drawnow;
 end
 
 

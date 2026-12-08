@@ -352,12 +352,15 @@ bad_pd = overlaps(fig);
 pd.Value = 0; pd.Callback(pd, []);
 bad1 = [bad1, strcat({'details: '}, bad_pd)];
 pos = get(fig, 'Position');
-set(fig, 'Position', [pos(1) pos(2) 1050 pos(4)]);
+% Drawn again at 1050 px, as a source switch does: the panels sit in the
+% 'Maps' tab, and headless (no figure windows) a uitab keeps the size it
+% was made with
+fig.Position = [pos(1) pos(2) 1050 pos(4)];
+vis = getappdata(fig, 'reconstruction_vis');
+vis.target_figure = fig;
+[ok7, err7] = tab.visualise_artifacts(vis);
+assert(ok7, err7);
 drawnow;
-if isa(fig.SizeChangedFcn, 'function_handle')
-    % As the window manager does after a resize (headless figures may not)
-    fig.SizeChangedFcn(fig, []);
-end
 [bad2, n2] = overlaps(fig);
 sl_ok2 = slider_fills(fig);
 results = add(results, 'L7 no overlaps between controls, panels and colour bars; slider = panel width', ...

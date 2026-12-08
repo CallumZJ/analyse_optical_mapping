@@ -137,18 +137,18 @@ sv = accumarray(fc(:), repmat(ss(use), 3, 1), [size(mesh.pts, 1) 1]);
 cv = accumarray(fc(:), 1, [size(mesh.pts, 1) 1]);
 vv = sv(cv > 0) ./ cv(cv > 0);
 qv = prctile(vv, [25 50 75]);
-want3 = sprintf('surface speed (tilt-corrected) median %.2f m/s (IQR %.2f%s%.2f)', qv(2), qv(1), char(8211), qv(3));
+want3 = sprintf('image-plane speed, tilt-corrected median %.2f m/s (IQR %.2f%s%.2f)', qv(2), qv(1), char(8211), qv(3));
 % the surface and image-plane medians on one face set,
 % the faces that have a surface speed; their count named; a lower bound
 iv = tab.viewer_read_cdf(fullfile(rp, 'cv_projected.cdf'));
 on3 = use & isfinite(iv(:)) & iv(:) > 0;
 qf = prctile(ss(on3), [25 50 75]);
-want3 = sprintf(['surface speed (tilt-corrected) median %.2f m/s (IQR %.2f%s%.2f) on the %s faces that have one ' ...
+want3 = sprintf(['image-plane speed, tilt-corrected median %.2f m/s (IQR %.2f%s%.2f) on the %s faces that have one ' ...
     '(image plane on the same faces %.2f)'], qf(2), qf(1), char(8211), qf(3), tab.format_count(nnz(on3)), ...
     median(iv(on3)));
 flat = regexprep(strjoin(strtrim(tab.results_box_lines(run_id, true)), ' '), '\s+', ' ');
 results = add(results, 'G3 the Results CV row gives the surface speed after the image-plane one', ...
-    contains(flat, want3) && strfind(flat, 'image-plane speed') < strfind(flat, want3), want3);
+    contains(flat, want3) && regexp(flat, 'image-plane speed(?!,)', 'once') < min(strfind(flat, want3)), want3);
 
 %% G4
 [v_ok, v_err, fig] = tab.visualise_artifacts(run_id);
@@ -159,7 +159,7 @@ shown = tab.viewer_faces_shown(fig, fd);
 s4 = ss(shown);
 s4 = s4(isfinite(s4));
 q4 = prctile(s4, [25 50 75]);
-want4 = sprintf('surface speed (tilt-corrected): median %.2f m/s (IQR %.2f%s%.2f); colours: image plane', q4(2), q4(1), ...
+want4 = sprintf('image-plane speed, tilt-corrected: median %.2f m/s (IQR %.2f%s%.2f); colours: image plane', q4(2), q4(1), ...
     char(8211), q4(3));
 ax_c = findobj(fig, 'Type', 'axes', 'Tag', 'panel_cv');
 d = getappdata(fig, 'reconstruction_cv');
@@ -203,9 +203,10 @@ if v6_ok
 end
 fid = fopen(mj, 'w', 'n', 'UTF-8'); fwrite(fid, mj_text, 'char'); fclose(fid);
 results = add(results, 'G6 near-simultaneous: apparent surface speed in Results and caption; CV bar "apparent speed (m/s), not CV"', ...
-    contains(flat6, 'apparent surface speed (tilt-corrected) median') && ...
-    any(startsWith(cav6, 'apparent surface speed (tilt-corrected): median')) && strcmp(bar6, 'apparent speed (m/s), not CV') && ...
-    strcmp(char(string(ax_c.Colorbar.Label.String)), 'conduction velocity (m/s)'), bar6);
+    contains(flat6, 'apparent image-plane speed, tilt-corrected median') && ...
+    any(startsWith(cav6, 'apparent image-plane speed, tilt-corrected: median')) && ...
+    strcmp(bar6, rabbit_reconstruction_tab.CV_APPARENT_BAR) && ...
+    strcmp(char(string(ax_c.Colorbar.Label.String)), 'image-plane speed (m/s)'), bar6);
 
 %% G7 (Q7)
 m7 = jsondecode(fileread(fullfile(run_dir, 'manifest.json')));
@@ -213,7 +214,8 @@ pw7 = rabbit_reconstruction_tab.surface_pose_words(tab.report_frame_check(m7));
 flat7 = regexprep(strjoin(strtrim(tab.results_box_lines(run_id, true)), ' '), '\s+', ' ');
 [~, cav7] = tab.viewer_cv_caption(fig, struct('source_path', fullfile(rp, 'cv_projected.cdf'), 'info', struct('scalar', [])));
 unit7 = strcmp(rabbit_reconstruction_tab.surface_pose_words(struct('ambiguous_frames', [37 67], ...
-    'ambiguous_turn_deg', [18.2 13.1])), sprintf('surface speed rests on the OM pose (uncertain up to 18%s)', char(176)));
+    'ambiguous_turn_deg', [18.2 13.1])), ...
+    sprintf('image-plane speed, tilt-corrected, rests on the OM pose (uncertain up to 18%s)', char(176)));
 if isempty(pw7)
     ok7 = unit7 && ~contains(flat7, 'rests on the OM pose') && ~any(contains(cav7, 'rests on the OM pose'));
 else
