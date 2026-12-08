@@ -11,6 +11,8 @@ classdef rabbit_viewer3d
     %   rabbit_viewer3d.align_on(fig, A) / align_show(fig, layer) / align_refresh(fig) / align_off(fig)
     %   rabbit_viewer3d.align_info_refresh(fig)   the aligned CV note in the CV panel's (i) tooltip
     %   rabbit_viewer3d.signals_tab(tab, run_dir, main_camera)   the AP and APD<p> tab
+    %   rabbit_viewer3d.signals_virtual(tab, tf)   Compare with 3-D to 2-D on the AP tab, shown when
+    %                   a virtual run is linked (rabbit_virtual2d); tf omitted: the checkbox's value
     %   name = rabbit_viewer3d.apd_name(p)
     % Files read from outputs/reprojection/mesh3d/:
     %   om2d.mat        canvas_hw, binning, activation, apd, cv_speed, roi_masks,
@@ -56,8 +58,13 @@ classdef rabbit_viewer3d
             'ap_y', 'Mean of locally normalised traces, rescaled 0-1', ...
             'no_om2d', ['No 2-D results were saved with this run; Redo projection with the recording loaded ' ...
                 'to compare.'], ...
+            'virtual', '3-D to 2-D (virtual)', ...
+            'virtual_box', 'Compare with 3-D to 2-D', ...
+            'virtual_title', 'Averaged AP: ROI 1, 2-D and 3-D to 2-D', ...
+            'virtual_x', 'Time in the averaged window (ms, 0 = window start)', ...
             'views', {{'View1', 'View2', 'View3', 'View4'}})
         COL_2D = [0 0 0];               % 2-D (app) curves
+        COL_VIRTUAL = [0.85 0.45 0.05]; % 3-D to 2-D (virtual) curves (dashed)
         COL_3D = [0 0.45 0.74];         % 3-D processed curves
         COL_CROSS = [0.5 0.5 0.5];      % cross-check curves (dashed)
         INSIDE_GREY = [0.45 0.45 0.45]; % inside of the wall, darker than the no-value grey
@@ -763,6 +770,20 @@ classdef rabbit_viewer3d
             st.popup = uicontrol(tab, 'Style', 'popupmenu', 'String', items, 'Units', 'normalized', ...
                 'Position', [0.21 0.06 0.08 0.04], 'Tag', 'viewer_signals_popup', ...
                 'Callback', @(h, e) rabbit_viewer3d.signals_draw(tab));
+            % Compare with 3-D to 2-D: only when a virtual run is linked; its numbers are made on the first tick
+            st.virtual_dir = rabbit_virtual2d.linked(run_dir);
+            st.virtual = [];
+            st.virtual_why = '';
+            st.virtual_tried = false;
+            st.virtual_box = gobjects(0);
+            if ~isempty(st.virtual_dir)
+                st.virtual_box = uicontrol(tab, 'Style', 'checkbox', 'String', L.virtual_box, 'Units', 'normalized', ...
+                    'Position', [0.02 0.015 0.15 0.035], 'BackgroundColor', bg, 'Value', 0, ...
+                    'Tag', 'viewer_signals_virtual', 'Callback', @(h, e) rabbit_viewer3d.signals_virtual(tab));
+                uicontrol(tab, 'Style', 'pushbutton', 'String', 'Zero...', 'Units', 'normalized', ...
+                    'Position', [0.21 0.015 0.08 0.035], 'Tag', 'viewer_signals_zero', ...
+                    'Callback', @(h, e) rabbit_viewer3d.signals_zero(tab));
+            end
             % Right: three axes
             st.ap_ax = axes(tab, 'Position', [0.36 0.57 0.60 0.36], 'Tag', 'viewer_signals_ap');
             st.beat_ax = axes(tab, 'Position', [0.36 0.08 0.27 0.36], 'Tag', 'viewer_signals_beats');
@@ -783,6 +804,19 @@ classdef rabbit_viewer3d
             if isempty(k), return; end
             set(st.popup, 'Value', k);
             rabbit_viewer3d.signals_draw(tab);
+        end
+
+        function signals_virtual(tab, tf)
+            %% Compare with 3-D to 2-D on or off (tf omitted: the checkbox's value); off draws the tab as before
+            st = getappdata(tab, 'viewer3d_signals');
+            if ~isstruct(st) || st.empty || ~isfield(st, 'virtual_box') || isempty(st.virtual_box) || ...
+                    ~isgraphics(st.virtual_box)
+                return;
+            end
+            if nargin >= 2, set(st.virtual_box, 'Value', double(logical(tf))); end
+            if get(st.virtual_box, 'Value'), rabbit_viewer3d.virtual_get(tab); end
+            rabbit_viewer3d.signals_draw(tab);
+            rabbit_viewer3d.signals_hist(tab);
         end
 
         function signals_pick(tab, f)
@@ -865,6 +899,12 @@ classdef rabbit_viewer3d
             L = rabbit_viewer3d.LABELS;
             items = get(st.popup, 'String');
             sel = items{get(st.popup, 'Value')};
+            [on, C, why] = rabbit_viewer3d.virtual_state(st);
+            if on && ~isempty(C)
+                rabbit_viewer3d.virtual_ap(tab, C);
+                rabbit_viewer3d.signals_beats(tab, sel);
+                return;
+            end
             ax = st.ap_ax;
             delete(allchild(ax));   % the marks are hidden handles: cla would leave them
             legend(ax, 'off');
@@ -902,6 +942,7 @@ classdef rabbit_viewer3d
             ylabel(ax, L.ap_y);
             title(ax, ttl, 'FontWeight', 'normal', 'Interpreter', 'none');
             rabbit_viewer3d.stack_apd_labels(ax);
+            if on, note = sprintf('%s: not available (%s)', L.virtual_box, why); end
             set(st.note, 'String', note);
             rabbit_viewer3d.signals_beats(tab, sel);
         end
@@ -950,11 +991,21 @@ classdef rabbit_viewer3d
             st = getappdata(tab, 'viewer3d_signals');
             S = st.S;
             L = rabbit_viewer3d.LABELS;
-            sets = {S.apd2d(:), ones(numel(S.apd2d), 1), [L.app2d ': share of map pixels (all Views)'], ...
-                rabbit_viewer3d.COL_2D, '-', '2d'; ...
-                S.apd3(:), S.area(:), [L.d3 ': share of surface area'], rabbit_viewer3d.COL_3D, '-', '3d'; ...
-                S.apdx(:), S.area(:), [L.cross ': share of surface area'], rabbit_viewer3d.COL_CROSS, '--', 'cross'};
-            who = {'2-D', '% of pixels'; '3-D', '% of area'; 'cross-check', '% of area'};
+            [on, C] = rabbit_viewer3d.virtual_state(st);
+            if on && ~isempty(C)
+                % Compare with 3-D to 2-D: the map pixels of both runs
+                sets = {C.apd_real(:), ones(numel(C.apd_real), 1), [L.app2d ': share of map pixels'], ...
+                    rabbit_viewer3d.COL_2D, '-', '2d'; ...
+                    C.apd_virtual(:), ones(numel(C.apd_virtual), 1), [L.virtual ': share of map pixels'], ...
+                    rabbit_viewer3d.COL_VIRTUAL, '--', 'virtual'};
+                who = {'2-D', '% of pixels'; '3-D to 2-D', '% of pixels'};
+            else
+                sets = {S.apd2d(:), ones(numel(S.apd2d), 1), [L.app2d ': share of map pixels (all Views)'], ...
+                    rabbit_viewer3d.COL_2D, '-', '2d'; ...
+                    S.apd3(:), S.area(:), [L.d3 ': share of surface area'], rabbit_viewer3d.COL_3D, '-', '3d'; ...
+                    S.apdx(:), S.area(:), [L.cross ': share of surface area'], rabbit_viewer3d.COL_CROSS, '--', 'cross'};
+                who = {'2-D', '% of pixels'; '3-D', '% of area'; 'cross-check', '% of area'};
+            end
             rabbit_viewer3d.hist_draw(st.hist_ax, sets, who, S.apd_name);
         end
 
@@ -1836,6 +1887,70 @@ classdef rabbit_viewer3d
                 catch
                 end
             end
+        end
+
+        function [on, C, why] = virtual_state(st)
+            %% Whether Compare with 3-D to 2-D is ticked, and its numbers ([] with why when not made)
+            on = isfield(st, 'virtual_box') && ~isempty(st.virtual_box) && isgraphics(st.virtual_box) && ...
+                get(st.virtual_box, 'Value') == 1;
+            C = [];
+            why = '';
+            if isfield(st, 'virtual'), C = st.virtual; why = st.virtual_why; end
+        end
+
+        function [C, why] = virtual_get(tab)
+            %% The 3-D to 2-D numbers of the tab's run, made (or read from the cache) once per tab
+            st = getappdata(tab, 'viewer3d_signals');
+            if ~st.virtual_tried
+                try
+                    [C, why] = rabbit_virtual2d.cached(st.S.run_dir);
+                catch e
+                    C = [];
+                    why = e.message;
+                end
+                if isempty(C) && isempty(why), why = 'no numbers were made'; end
+                st.virtual = C;
+                st.virtual_why = why;
+                st.virtual_tried = true;
+                setappdata(tab, 'viewer3d_signals', st);
+            end
+            C = st.virtual;
+            why = st.virtual_why;
+        end
+
+        function virtual_ap(tab, C)
+            %% ROI 1 averaged AP of the real and the virtual 2-D runs, from the window start; zero gap in the note
+            st = getappdata(tab, 'viewer3d_signals');
+            L = rabbit_viewer3d.LABELS;
+            ax = st.ap_ax;
+            delete(allchild(ax));   % the marks are hidden handles: cla would leave them
+            legend(ax, 'off');
+            hold(ax, 'on');
+            ylim(ax, [-0.05 1.15]);
+            sets = {C.ap_real, L.app2d, rabbit_viewer3d.COL_2D, '-', '2d'; ...
+                C.ap_virtual, L.virtual, rabbit_viewer3d.COL_VIRTUAL, '--', 'virtual'};
+            h = gobjects(0);
+            for r = 1:2
+                cu = sets{r, 1};
+                if isempty(cu.v) || numel(cu.t) ~= numel(cu.v), continue; end
+                name = sets{r, 2};
+                if isfinite(cu.apd), name = sprintf('%s: %s %.0f ms', name, C.apd_name, cu.apd); end
+                h(end+1) = plot(ax, cu.t * 1000, cu.v, 'Color', sets{r, 3}, 'LineStyle', sets{r, 4}, ...
+                    'LineWidth', 1.3, 'Tag', ['viewer_ap_curve_' sets{r, 5}], 'DisplayName', name); %#ok<AGROW>
+            end
+            if ~isempty(h), legend(ax, h, 'Location', 'northeast', 'Interpreter', 'none', 'AutoUpdate', 'off'); end
+            xlabel(ax, L.virtual_x);
+            ylabel(ax, L.ap_y);
+            title(ax, L.virtual_title, 'FontWeight', 'normal', 'Interpreter', 'none');
+            note = rabbit_virtual2d.zero_line(C);
+            if numel(h) < 2, note = [note '; ROI 1 curve missing in one run']; end
+            set(st.note, 'String', note);
+        end
+
+        function signals_zero(tab)
+            %% Zero...: the zero gap in words and per pixel, in a window of its own
+            [C, why] = rabbit_viewer3d.virtual_get(tab);
+            rabbit_virtual2d.zero_figure(C, why);
         end
 
         function hist_draw(ax, sets, who, apd_name)
