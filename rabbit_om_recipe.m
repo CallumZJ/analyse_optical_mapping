@@ -47,8 +47,8 @@ classdef rabbit_om_recipe
         % Fields never hashed: identities, times and the big arrays (their sha is hashed)
         KEY_SKIP = {'id', 'from_map_id', 'made', 'app_commit', 'keys', 'src_idx', 'mask', 'detect_signal', ...
             'detect_time', 'matches_app'};
-        NO_RECIPE = ['The 2-D steps of this recording were not recorded (workspace made before 3-D processing). ' ...
-            'Load the recording, redo the 2-D steps through the activation map, then Redo projection.'];
+        NO_RECIPE = ['The 2D steps of this recording were not recorded (workspace made before 3D processing). ' ...
+            'Load the recording, redo the 2D steps through the activation map, then Redo projection.'];
     end
 
     methods (Static)
@@ -319,7 +319,7 @@ classdef rabbit_om_recipe
                 snap.maps.apd.pre_average_same = same;
                 if ~same
                     snap.maps.apd.why = ['The APD map was made from other steps before Average beats than the ' ...
-                        'activation map; 3-D APD not made. Make the APD map again after the activation map.'];
+                        'activation map; 3D APD not made. Make the APD map again after the activation map.'];
                 end
             end
 
@@ -430,32 +430,32 @@ classdef rabbit_om_recipe
             act = snap.maps.activation;
             L = snap.lineage;
             if ~isempty(snap.capture_errors)
-                why = sprintf(['Some 2-D steps could not be recorded (%s). Load the recording, redo the 2-D steps ' ...
+                why = sprintf(['Some 2D steps could not be recorded (%s). Load the recording, redo the 2D steps ' ...
                     'through the activation map, then Redo projection.'], snap.capture_errors{1});
             elseif L.lineage_broken
-                why = ['An Undo went back to a step from before the recorded 2-D steps. Define the regions again, ' ...
-                    'redo the 2-D steps through the activation map, then Redo projection.'];
+                why = ['An Undo went back to a step from before the recorded 2D steps. Define the regions again, ' ...
+                    'redo the 2D steps through the activation map, then Redo projection.'];
             elseif isempty(snap.geometry) || size(snap.geometry.region_bounds_src, 1) ~= 4
                 why = ['The four Views were not defined (Define regions) for this recording. Define the regions, ' ...
-                    'redo the 2-D steps through the activation map, then Redo projection.'];
+                    'redo the 2D steps through the activation map, then Redo projection.'];
             elseif snap.geometry.geometry_changed
-                why = ['The image was rotated, mirrored or cropped after Define regions; the 3-D processing needs ' ...
-                    'the regions as defined. Redo the 2-D steps without it, then Redo projection.'];
+                why = ['The image was rotated, mirrored or cropped after Define regions; the 3D processing needs ' ...
+                    'the regions as defined. Redo the 2D steps without it, then Redo projection.'];
             elseif L.undo_crossed_average
                 why = ['An Undo went back across Average beats (the frame rate stayed doubled). Load the recording, ' ...
-                    'redo the 2-D steps through the activation map, then Redo projection.'];
+                    'redo the 2D steps through the activation map, then Redo projection.'];
             elseif L.n_average_beats > 1
-                why = ['Average beats was applied twice. Load the recording, redo the 2-D steps with one Average ' ...
+                why = ['Average beats was applied twice. Load the recording, redo the 2D steps with one Average ' ...
                     'beats, then Redo projection.'];
             elseif L.n_average_beats == 0
                 why = 'Average beats was not applied. Average the beats, make the activation map, then Redo projection.';
             elseif isempty(act)
                 why = 'No activation map was made with Generate map. Make it, then Redo projection.';
             elseif strcmp(act.source, 'traces')
-                why = ['The activation map comes from the Traces tab; the 3-D processing follows Generate map on the ' ...
+                why = ['The activation map comes from the Traces tab; the 3D processing follows Generate map on the ' ...
                     'averaged beat. Make the activation map with Generate map, then Redo projection.'];
             elseif strcmp(act.source, 'beat_by_beat')
-                why = ['The activation map shown is the beat-by-beat maps; the 3-D processing follows Generate map on ' ...
+                why = ['The activation map shown is the beat-by-beat maps; the 3D processing follows Generate map on ' ...
                     'the averaged beat. Make the activation map with Generate map, then Redo projection.'];
             elseif ~act.matches_app
                 why = ['The activation map in the app is not the one recorded with its steps. Make the activation ' ...
@@ -468,14 +468,14 @@ classdef rabbit_om_recipe
             end
             % Notes, not refusals
             if ~isempty(snap.video_normalisation) && ~any(snap.video_normalisation == [1 2 3 4 6])
-                notes{end + 1} = sprintf(['The video''s normalisation (%d) has no 3-D counterpart; the 3-D video ' ...
+                notes{end + 1} = sprintf(['The video''s normalisation (%d) has no 3D counterpart; the 3D video ' ...
                     'uses local normalisation.'], snap.video_normalisation);
             end
             if ~isempty(snap.maps.apd) && isfield(snap.maps.apd, 'why') && ~isempty(snap.maps.apd.why)
                 notes{end + 1} = snap.maps.apd.why;
             end
             if ~isempty(snap.cv) && snap.cv.stale
-                notes{end + 1} = ['3-D CV not made: ' snap.cv.stale_why];
+                notes{end + 1} = ['3D CV not made: ' snap.cv.stale_why];
             end
             more = snap.notes;
             if ischar(more), more = {more}; end

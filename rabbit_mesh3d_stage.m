@@ -49,15 +49,15 @@ classdef rabbit_mesh3d_stage
             'rabbit_multiview_projection', 'rabbit_mesh3d_stage'};
         PIXEL_SKIP = 0.30;                % and skip the 3-D chain above
         RIM_MM = 1;                       % comparisons leave out faces this close to the open edge
-        LABEL_SET = '3-D processed';
-        LABEL_HEADER = '3-D processed (on the heart''s surface)';
+        LABEL_SET = '3D processed';
+        LABEL_HEADER = '3D processed (on the heart''s surface)';
         LABEL_CV = 'speed on the surface (m/s)';
         LABEL_CV_APPARENT = 'apparent speed on the surface (m/s), not CV';
-        EDGE_RIM_NOTE = ['3-D keeps the rim of the tissue that the 2-D maps lose to their spatial filters; a keep ' ...
-            'area drawn after a 2-D Gaussian also mixed background into the 2-D rim. Comparisons with the ' ...
+        EDGE_RIM_NOTE = ['3D keeps the rim of the tissue that the 2D maps lose to their spatial filters; a keep ' ...
+            'area drawn after a 2D Gaussian also mixed background into the 2D rim. Comparisons with the ' ...
             'cross-check leave out the faces within 1 mm of the open edge.'];
         NOT_IN_3D = {'map types other than activation and APD', 'beat-by-beat maps', 'fits', 'isochrones', ...
-            'BioPAC', 'exports of the 2-D tabs'};
+            'BioPAC', 'exports of the 2D tabs'};
     end
 
     methods (Static)
@@ -93,7 +93,7 @@ classdef rabbit_mesh3d_stage
             xbuf = [];
             try
                 if ~ctx_ok
-                    error('analyse_om:Mesh3d:BadContext', 'The 3-D stage was called without its inputs.');
+                    error('analyse_om:Mesh3d:BadContext', 'The 3D stage was called without its inputs.');
                 end
                 main();
                 rec.status = 'made';
@@ -121,12 +121,12 @@ classdef rabbit_mesh3d_stage
                     [res, wfail] = rabbit_mesh3d_stage.write_set(ctx, snap, man, rec, struct(), {});
                     if ~isempty(wfail), warns{end + 1} = wfail; end
                 catch werr
-                    warns{end + 1} = ['3-D: the record of the skipped run was not written (' werr.message ').'];
+                    warns{end + 1} = ['3D: the record of the skipped run was not written (' werr.message ').'];
                 end
             end
             res.status = rec.status;
             if ~strcmp(rec.status, 'made') && ~strcmp(rec.why, 'cancelled') && ~isempty(rec.why)
-                warns{end + 1} = ['3-D processing ' rec.status ': ' rec.why];
+                warns{end + 1} = ['3D processing ' rec.status ': ' rec.why];
             end
             warn = strjoin(warns, ' ');
 
@@ -135,17 +135,17 @@ classdef rabbit_mesh3d_stage
                 need = {'run_dir', 'proj_dir', 'mesh_file', 'r'};
                 for q = 1:numel(need)
                     if ~isfield(ctx, need{q}) || isempty(ctx.(need{q}))
-                        error('analyse_om:Mesh3d:BadContext', 'The 3-D stage was called without %s.', need{q});
+                        error('analyse_om:Mesh3d:BadContext', 'The 3D stage was called without %s.', need{q});
                     end
                 end
-                tick(0, 'checking the recorded 2-D steps');
+                tick(0, 'checking the recorded 2D steps');
 
                 %% Recipe
                 [ok, why] = rabbit_mesh3d_stage.recipe_check(snap);
                 if ~ok, skip(why); end
                 r = ctx.r;
                 if ~isfield(r, 'weifr_operator') || ~isstruct(r.weifr_operator) || ~isfield(r.weifr_operator, 'cams')
-                    skip(['the projection''s operator does not keep its cameras (made before 3-D processing); ' ...
+                    skip(['the projection''s operator does not keep its cameras (made before 3D processing); ' ...
                         'Redo projection.']);
                 end
                 op_old = r.weifr_operator;
@@ -158,7 +158,7 @@ classdef rabbit_mesh3d_stage
                 beats = rabbit_mesh3d_stage.beats_of(snap);
                 act_step = rabbit_mesh3d_stage.map_step(snap, 'activation');
                 [apd_step, apd_why] = rabbit_mesh3d_stage.map_step(snap, 'apd');
-                if ~isempty(apd_why), warns{end + 1} = ['3-D: ' apd_why]; end
+                if ~isempty(apd_why), warns{end + 1} = ['3D: ' apd_why]; end
                 man.frames = struct('n_projected', numel(idx), 'first', idx(1), 'last', idx(end), ...
                     'clip_moved_to_source', moved);
 
@@ -169,7 +169,7 @@ classdef rabbit_mesh3d_stage
                 nrow = size(geo.bounds, 1);
 
                 %% Operator, geometry, pixel sizes, footprints and F0 (cached)
-                tick(0.02, 'building the 3-D operator');
+                tick(0.02, 'building the 3D operator');
                 t_oper = tic;
                 keep_px = rabbit_mesh3d_stage.rows_px(snap, 'keep', rabbit_mesh3d_stage.field(snap, 'keep', []), nrow);
                 rois = rabbit_mesh3d_stage.field(snap, 'roi', struct('views', {}));
@@ -203,7 +203,7 @@ classdef rabbit_mesh3d_stage
                 geo.loo_dilate_mm = rabbit_mesh3d_stage.dilate_mm(steps, px);
                 for k = 1:numel(oper.fp_roi)
                     if isempty(oper.fp_roi{k}.face)
-                        warns{end + 1} = sprintf('3-D: ROI %d has no face with data on the mesh.', k); %#ok<AGROW>
+                        warns{end + 1} = sprintf('3D: ROI %d has no face with data on the mesh.', k); %#ok<AGROW>
                     end
                 end
 
@@ -250,7 +250,7 @@ classdef rabbit_mesh3d_stage
                 rec.timing.projection_s = toc(t_proj);
 
                 %% Averaged series per map (cached)
-                tick(0.65, 'redoing the 2-D steps on the surface');
+                tick(0.65, 'redoing the 2D steps on the surface');
                 t_chain = tic;
                 oa_act = rabbit_mesh3d_stage.on_average_steps(act_step.steps, act_step.last);
                 k_sa = rabbit_mesh3d_stage.hash({k_proj, oa_act, rk.series_act});
@@ -277,7 +277,7 @@ classdef rabbit_mesh3d_stage
                 elseif ~isempty(apd_why)
                     rec.cache.series_apd = ['not made: ' apd_why];
                 else
-                    rec.cache.series_apd = 'not needed: no APD map in 2-D';
+                    rec.cache.series_apd = 'not needed: no APD map in 2D';
                 end
                 X = [];                      % raw and pre-average face series no longer needed
                 pre = [];
@@ -300,7 +300,7 @@ classdef rabbit_mesh3d_stage
                 an = rabbit_mesh3d_stage.field(act_out.info, 'note', '');
                 if ~isempty(an)
                     man.activation_note = char(an);
-                    warns{end + 1} = ['3-D activation: ' char(an)];
+                    warns{end + 1} = ['3D activation: ' char(an)];
                 end
 
                 %% APD (cached)
@@ -318,12 +318,12 @@ classdef rabbit_mesh3d_stage
                     an = rabbit_mesh3d_stage.field(apd_out.info, 'note', '');
                     if ~isempty(an)
                         man.apd_note = char(an);
-                        warns{end + 1} = ['3-D APD: ' char(an)];
+                        warns{end + 1} = ['3D APD: ' char(an)];
                     end
                 elseif ~isempty(apd_why)
                     rec.cache.apd = ['not made: ' apd_why];
                 else
-                    rec.cache.apd = 'not needed: no APD map in 2-D';
+                    rec.cache.apd = 'not needed: no APD map in 2D';
                 end
                 rec.timing.maps_s = toc(t_maps);
 
@@ -346,7 +346,7 @@ classdef rabbit_mesh3d_stage
                         'rec', rabbit_mesh3d_stage.cv_rec_lean(cv_out.rec));
                 else
                     rec.cache.cv = ['not made: ' cv_why];
-                    man.cv = struct('made', false, 'why', ['3-D CV not made: ' cv_why]);
+                    man.cv = struct('made', false, 'why', ['3D CV not made: ' cv_why]);
                 end
                 rec.timing.cv_s = toc(t_cv);
 
@@ -357,7 +357,7 @@ classdef rabbit_mesh3d_stage
                     vnote = '';
                     if isequal(vnorm, 7)                   % the app's 7 = reference (6 = time average)
                         vnorm = 3;
-                        vnote = 'The 2-D video used reference normalisation; the 3-D video uses local normalisation.';
+                        vnote = 'The 2D video used reference normalisation; the 3D video uses local normalisation.';
                     end
                     % The video shows the activation map's series (its steps)
                     k_vid = rabbit_mesh3d_stage.hash({k_sa, rk.video, vnorm});
@@ -370,11 +370,11 @@ classdef rabbit_mesh3d_stage
                     man.video = struct('made', true, 'normalisation', vid.normalisation, 'note', vid.note);
                 else
                     rec.cache.video = 'not needed: Map only';
-                    man.video = struct('made', false, 'why', 'Map only: no 3-D video file (the face series are kept).');
+                    man.video = struct('made', false, 'why', 'Map only: no 3D video file (the face series are kept).');
                 end
 
                 %% Align products and the checks
-                tick(0.94, 'back-projecting onto the 2-D canvas');
+                tick(0.94, 'back-projecting onto the 2D canvas');
                 align = rabbit_mesh3d_stage.align_products(oper, geo, res2d, act_out, apd_out, snap);
                 rec.checks = rabbit_mesh3d_stage.cross_checks(r, ctx.proj_dir, G, act_out, apd_out, cv_out);
                 man.checks = rec.checks;
@@ -477,7 +477,7 @@ classdef rabbit_mesh3d_stage
                     left = [', ' rabbit_mesh3d_stage.time_left(el * (1 - frac) / frac)];
                 end
                 try
-                    go = logical(prog(min(1, max(0, frac)), ['3-D: ' char(msg) left]));
+                    go = logical(prog(min(1, max(0, frac)), ['3D: ' char(msg) left]));
                 catch
                     go = true;
                 end
@@ -513,7 +513,7 @@ classdef rabbit_mesh3d_stage
                 try
                     rabbit_mesh3d_stage.cache_put(rabbit_mesh3d_stage.cache_dir(ctx.run_dir), part, key, data);
                 catch perr
-                    warns{end + 1} = sprintf('3-D: the cache of %s was not saved (%s).', part, perr.message);
+                    warns{end + 1} = sprintf('3D: the cache of %s was not saved (%s).', part, perr.message);
                 end
             end
         end
@@ -549,7 +549,7 @@ classdef rabbit_mesh3d_stage
                 ff = @(t) rabbit_mesh3d.source_split_flip(rabbit_mesh3d_stage.frame_at(src, idx(t)), geo);
                 o.PixelWeights = rabbit_multiview_projection.snr_weights(ff, numel(idx), numel(views));
             end
-            prog(0.1, 'building the 3-D operator');
+            prog(0.1, 'building the 3D operator');
             op0 = rabbit_multiview_projection.build(views, op_old.cams, r.mesh_pts_mm, r.cells, r.centroids, ...
                 r.norms, o);
             op0.cams = op_old.cams;
@@ -596,7 +596,7 @@ classdef rabbit_mesh3d_stage
                 loo.reason = 'no face is seen by two Views: nothing to decide';
             else
                 try
-                    tick(0.42, 'leave-one-out: each View''s own 3-D activation');
+                    tick(0.42, 'leave-one-out: each View''s own 3D activation');
                     c0 = chain(X0, [], []);
                     n_faces = size(X0, 1);
                     % Each View with the blend's seed signal and zero (the
@@ -627,7 +627,7 @@ classdef rabbit_mesh3d_stage
                         rethrow(err);
                     end
                     loo.mode_used = '2d';
-                    loo.reason = ['the 3-D decision could not be made (' err.message '); the 2-D decision is used'];
+                    loo.reason = ['the 3D decision could not be made (' err.message '); the 2D decision is used'];
                     use = op_old.used;
                     spread = [];
                     undecided(:) = false;
@@ -890,7 +890,7 @@ classdef rabbit_mesh3d_stage
             fail = '';
             res = struct('folder', '', 'files', {{}}, 'manifest_path', '');
             proj = rabbit_mesh3d_stage.field(ctx, 'proj_dir', '');
-            if isempty(proj), fail = '3-D: no projection folder.'; return; end
+            if isempty(proj), fail = '3D: no projection folder.'; return; end
             if ~isfolder(proj), mkdir(proj); end
             final = fullfile(proj, rabbit_mesh3d_stage.FOLDER);
             tmp = fullfile(proj, sprintf('%s.tmp_%s', rabbit_mesh3d_stage.FOLDER, datestr(now, 'yyyymmddTHHMMSSFFF')));
@@ -914,7 +914,7 @@ classdef rabbit_mesh3d_stage
                         man.recipe_sha = rabbit_om_recipe.write(tmp, snap);
                         files = [files, {'om_recipe.json', 'om_recipe_masks.mat'}];
                     catch err
-                        warns{end + 1} = ['3-D: the recipe was not written (' err.message ').'];
+                        warns{end + 1} = ['3D: the recipe was not written (' err.message ').'];
                     end
                     man.keys = rabbit_mesh3d_stage.recipe_keys(snap);
                     try
@@ -941,17 +941,17 @@ classdef rabbit_mesh3d_stage
                 if isfolder(final)
                     old = [final '.old_' datestr(now, 'yyyymmddTHHMMSSFFF')];
                     [ok, msg] = movefile(final, old);
-                    if ~ok, error('analyse_om:Mesh3d:Write', 'The old 3-D set could not be moved aside (%s).', msg); end
+                    if ~ok, error('analyse_om:Mesh3d:Write', 'The old 3D set could not be moved aside (%s).', msg); end
                 end
                 [ok, msg] = movefile(tmp, final);
                 if ~ok
                     if ~isempty(old), movefile(old, final); end
-                    error('analyse_om:Mesh3d:Write', 'The 3-D set could not be put in place (%s).', msg);
+                    error('analyse_om:Mesh3d:Write', 'The 3D set could not be put in place (%s).', msg);
                 end
                 if ~isempty(old), rmdir(old, 's'); end
             catch err
                 if isfolder(tmp), rmdir(tmp, 's'); end
-                fail = ['3-D files not written: ' err.message];
+                fail = ['3D files not written: ' err.message];
                 return;
             end
             res.folder = final;
@@ -1043,7 +1043,7 @@ classdef rabbit_mesh3d_stage
             if ~isempty(D.vid)
                 s = D.vid.V;
                 rabbit_rhythm_reproject.write_video_mat(fullfile(folder, 'om_video_3d.mat'), mesh, s, has, D.vid.fps, ...
-                    'weifr 3-D processed');
+                    'weifr 3D processed');
                 files{end + 1} = 'om_video_3d.mat';
             end
             % Signals: ROI footprints and signals, the seed, the map info
@@ -1141,13 +1141,13 @@ classdef rabbit_mesh3d_stage
                 [ok, why] = rabbit_om_recipe.check(snap);
             catch err
                 ok = false;
-                why = ['the recorded 2-D steps could not be read (' err.message ').'];
+                why = ['the recorded 2D steps could not be read (' err.message ').'];
             end
             if ok
                 st = rabbit_mesh3d_stage.steps_of(snap);
                 if nnz(strcmp({st.step}, 'average_beats')) ~= 1 || isempty(rabbit_mesh3d_stage.map_step(snap, 'activation'))
                     ok = false;
-                    why = 'the recorded 2-D steps have no single Average beats and activation map.';
+                    why = 'the recorded 2D steps have no single Average beats and activation map.';
                 end
             end
         end
@@ -1269,7 +1269,7 @@ classdef rabbit_mesh3d_stage
             note = '';
             so = snap.source;
             sha = char(rabbit_mesh3d_stage.field(so, 'frame1_sha', ''));
-            changed = 'The recording file has changed since the 2-D steps were made.';
+            changed = 'The recording file has changed since the 2D steps were made.';
             src = rabbit_mesh3d_stage.field(ctx, 'raw', []);
             if ~isempty(src)
                 if max(idx) > size(src, 3)
@@ -1277,7 +1277,7 @@ classdef rabbit_mesh3d_stage
                         'frame %d.'], size(src, 3), max(idx));
                 end
                 if ~isempty(sha) && ~strcmpi(rabbit_cv_map.map_hash(src(:, :, 1)), sha)
-                    error('analyse_om:Mesh3d:Skip', ['the loaded frames are not those the 2-D steps were ' ...
+                    error('analyse_om:Mesh3d:Skip', ['the loaded frames are not those the 2D steps were ' ...
                         'recorded on.']);
                 end
                 hw = [size(src, 1) size(src, 2)];
@@ -1374,7 +1374,7 @@ classdef rabbit_mesh3d_stage
                 if isfinite(ratio)
                     dev = abs(ratio - 1);
                     if dev > 0.05                     % mesh vs 2-D pixel size: warn above 5 %
-                        warns{end + 1} = sprintf(['View%d: the mesh says %.3f mm per pixel, the 2-D calibration ' ...
+                        warns{end + 1} = sprintf(['View%d: the mesh says %.3f mm per pixel, the 2D calibration ' ...
                             '%.3f mm (%+.0f %%).'], k, pm, pcal, 100 * (ratio - 1)); %#ok<AGROW>
                     end
                     worst = max(worst, dev);
@@ -1383,7 +1383,7 @@ classdef rabbit_mesh3d_stage
             [~, o] = sort({pc.view});
             pc = pc(o);
             if worst > rabbit_mesh3d_stage.PIXEL_SKIP
-                skip = sprintf(['the mesh scale and the 2-D calibration disagree by %.0f %%; check the calibration ' ...
+                skip = sprintf(['the mesh scale and the 2D calibration disagree by %.0f %%; check the calibration ' ...
                     'cube edge.'], 100 * worst);
             end
         end
@@ -1428,10 +1428,10 @@ classdef rabbit_mesh3d_stage
             if isempty(win), return; end
             if ~(nz > 0) && win(1) <= 0
                 w3(1) = -Inf;
-                rule = sprintf(['upper bound %s ms only: no New zero, so the 2-D map has no time below 0 and ' ...
-                    'the 3-D times just below 0 are kept'], num2str(win(2), 5));
+                rule = sprintf(['upper bound %s ms only: no New zero, so the 2D map has no time below 0 and ' ...
+                    'the 3D times just below 0 are kept'], num2str(win(2), 5));
             else
-                rule = 'as in 2-D';
+                rule = 'as in 2D';
             end
         end
 
@@ -1443,9 +1443,9 @@ classdef rabbit_mesh3d_stage
             % map's 1000*time(index_shift) plus New zero (om2d.mat's)
             zrec.zero_offset_own_ms = zrec.zero_offset_ms;
             zrec.from_2d = false;
-            zrec.zero_offset_source = '3-D seed (own index shift)';
+            zrec.zero_offset_source = '3D seed (own index shift)';
             if ~strcmp(info.method, 'cross-correlation') || ...
-                    ~strcmp(rabbit_mesh3d_stage.field(zrec, 'zero', ''), 'seed-anchored to the 2-D map')
+                    ~startsWith(rabbit_mesh3d_stage.field(zrec, 'zero', ''), 'seed-anchored')
                 return;
             end
             pa = rabbit_mesh3d_stage.field(step, 'params', struct());
@@ -1457,7 +1457,7 @@ classdef rabbit_mesh3d_stage
             if isempty(nz) || ~isfinite(nz(1)), nz = 0; end
             zrec.zero_offset_ms = double(z2(1)) + nz(1);
             zrec.from_2d = true;
-            zrec.zero_offset_source = sprintf('2-D map (its index shift; the 3-D one differed by %+.2f ms)', ...
+            zrec.zero_offset_source = sprintf('2D map (its index shift; the 3D one differed by %+.2f ms)', ...
                 zrec.zero_offset_own_ms - zrec.zero_offset_ms);
         end
 
@@ -1491,8 +1491,8 @@ classdef rabbit_mesh3d_stage
             end
             loo.can_see = ['A local fault in one View (glare, a bubble, a misregistered patch) is caught where ' ...
                 'enough faces across the seam lie within 8 mm; deeper in a wide overlap, and for a delay of a ' ...
-                'whole View, the lower-weight View is left out (the 2-D rule) and counted.'];
-            loo.two_d_rule = 'The 2-D decision drops the lower-weight View when two Views disagree.';
+                'whole View, the lower-weight View is left out (the 2D rule) and counted.'];
+            loo.two_d_rule = 'The 2D decision drops the lower-weight View when two Views disagree.';
         end
 
         function ch = cross_checks(r, proj_dir, G, da, dd, dc)
@@ -1502,7 +1502,7 @@ classdef rabbit_mesh3d_stage
             if isfield(G, 'dist_open_edge'), far = G.dist_open_edge(:) > rabbit_mesh3d_stage.RIM_MM; end
             m2 = logical(r.mask(:));
             ch.activation = rabbit_mesh3d_stage.compare(da.act(:), double(r.dataProj(:)), m2 & far);
-            ch.activation.basis = 'faces with 2-D data (cross-check mask), rim left out';
+            ch.activation.basis = 'faces with 2D data (cross-check mask), rim left out';
             % And on every common face away from the rim (filled faces too)
             ch.activation_all = rabbit_mesh3d_stage.compare(da.act(:), double(r.dataProj(:)), far);
             ch.activation_all.basis = 'all common faces, rim left out';
@@ -1573,8 +1573,8 @@ classdef rabbit_mesh3d_stage
                 name = q{k, 1};
                 u = rabbit_mesh3d_stage.field(user, name, []);
                 if isnumeric(u) && numel(u) == 2 && all(isfinite(u))
-                    lim.(name) = struct('limits', double(u(:)'), 'source', 'user (the same numbers as 2-D)');
-                    if strcmp(name, 'cv'), lim.(name).caption = 'range typed for the 2-D image-plane map'; end
+                    lim.(name) = struct('limits', double(u(:)'), 'source', 'user (the same numbers as 2D)');
+                    if strcmp(name, 'cv'), lim.(name).caption = 'range typed for the 2D image-plane map'; end
                 elseif strcmp(name, 'cv') && ~isempty(dc)
                     lim.cv = rabbit_mesh3d_stage.cv_auto_limits(dc, area);
                 elseif ~isempty(q{k, 2})
@@ -1614,7 +1614,7 @@ classdef rabbit_mesh3d_stage
             end
             hi = rabbit_mesh3d_stage.wprctile(v(use), area(use), 99);
             if ~(hi > 0), hi = 1; end
-            L = struct('limits', [0 hi], 'source', sprintf('auto: as 2-D, 0 to the area-weighted 99th percentile (%s)', ...
+            L = struct('limits', [0 hi], 'source', sprintf('auto: as 2D, 0 to the area-weighted 99th percentile (%s)', ...
                 what), 'n_faces', nnz(use), 'pct_faces_above', 100 * nnz(ok & v > hi) / max(1, nnz(ok)));
         end
 
@@ -1634,11 +1634,11 @@ classdef rabbit_mesh3d_stage
         function [ok, why] = cv_wanted(snap, res2d)
             %% 3-D CV only when the 2-D CV map exists and is not stale
             ok = false;
-            why = 'no 2-D CV map';
+            why = 'no 2D CV map';
             if ~isfield(snap, 'cv') || isempty(snap.cv) || ~isfield(snap.cv, 'CV_settings'), return; end
             if logical(rabbit_mesh3d_stage.field(snap.cv, 'stale', false))
                 why = char(rabbit_mesh3d_stage.field(snap.cv, 'stale_why', ''));
-                if isempty(why), why = 'the 2-D CV map was made from another activation map'; end
+                if isempty(why), why = 'the 2D CV map was made from another activation map'; end
                 return;
             end
             if isstruct(res2d) && isfield(res2d, 'cv_speed') && isempty(res2d.cv_speed), return; end
@@ -1673,61 +1673,61 @@ classdef rabbit_mesh3d_stage
                 bb = double(rabbit_mesh3d_stage.field(s, 'binning_before', bb));
                 switch s.step
                     case 'invert'
-                        t = '2-D: invert -> 3-D: invert (max - x over all faces and frames)';
+                        t = '2D: invert -> 3D: invert (max - x over all faces and frames)';
                     case {'keep_area', 'remove_area', 'load_area', 'segment'}
-                        t = sprintf('2-D: %s -> 3-D: the same area on the surface (faces that no kept pixel sees have no data)', ...
+                        t = sprintf('2D: %s -> 3D: the same area on the surface (faces that no kept pixel sees have no data)', ...
                             strrep(s.step, '_', ' '));
                     case 'clip'
-                        t = sprintf('2-D: clip frames %d-%d -> 3-D: the same frames', pr.first, pr.last);
+                        t = sprintf('2D: clip frames %d-%d -> 3D: the same frames', pr.first, pr.last);
                     case 'artefact_frames'
-                        t = '2-D: artefact frames replaced -> 3-D: the same frames, spline per face';
+                        t = '2D: artefact frames replaced -> 3D: the same frames, spline per face';
                     case 'bin'
-                        t = sprintf(['2-D: bin %d x %d -> 3-D: surface Gaussian matching the bin''s blur ' ...
+                        t = sprintf(['2D: bin %d x %d -> 3D: surface Gaussian matching the bin''s blur ' ...
                             '(minus the blur the projection already adds) (substituted)'], pr.b, pr.b);
                     case 'spatial_filter'
                         n = rabbit_mesh3d_stage.field(pr, 'n', 3);
                         r = n * bb * pp / sqrt(pi);
                         switch lower(char(pr.type))
                             case 'gaussian'
-                                t = sprintf(['2-D: Gaussian %d x %d, sigma %.4g px -> 3-D: surface Gaussian, ' ...
+                                t = sprintf(['2D: Gaussian %d x %d, sigma %.4g px -> 3D: surface Gaussian, ' ...
                                     'variance-matched, disc r = %.3f mm'], n, n, rabbit_mesh3d_stage.field(pr, 'sigma', NaN), r);
                             case 'box'
-                                t = sprintf('2-D: box %d x %d -> 3-D: disc mean, r = %.3f mm (substituted)', n, n, r);
+                                t = sprintf('2D: box %d x %d -> 3D: disc mean, r = %.3f mm (substituted)', n, n, r);
                             otherwise
-                                t = sprintf(['2-D: median %d x %d -> 3-D: area-weighted disc median, r = %.3f mm ' ...
+                                t = sprintf(['2D: median %d x %d -> 3D: area-weighted disc median, r = %.3f mm ' ...
                                     '(substituted)'], n, n, r);
                         end
                         if logical(rabbit_mesh3d_stage.field(pr, 'on_average', false)), t = [t ' (on the averaged beat)']; end %#ok<AGROW>
                     case 'temporal_filter'
-                        t = sprintf('2-D: %s %g Hz, order %g -> 3-D: the same filter per face (filtfilt)', ...
+                        t = sprintf('2D: %s %g Hz, order %g -> 3D: the same filter per face (filtfilt)', ...
                             rabbit_mesh3d_stage.field(pr, 'type', 'filter'), rabbit_mesh3d_stage.field(pr, 'cutoff_hz', NaN), ...
                             rabbit_mesh3d_stage.field(pr, 'order', NaN));
                     case {'remove_bias_poly', 'remove_bias_slow'}
-                        t = sprintf('2-D: %s -> 3-D: the same per face', strrep(s.step, '_', ' '));
+                        t = sprintf('2D: %s -> 3D: the same per face', strrep(s.step, '_', ' '));
                     case 'remove_bias_window'
-                        t = sprintf('2-D: remove bias (window) -> 3-D: disc of the window''s area, r = %.3f mm (substituted)', ...
+                        t = sprintf('2D: remove bias (window) -> 3D: disc of the window''s area, r = %.3f mm (substituted)', ...
                             rabbit_mesh3d_stage.field(pr, 'box_px', NaN) * bb * pp / sqrt(pi));
                     case 'normalisation'
-                        t = sprintf(['2-D: display normalisation: %s -> 3-D: changes only the video and display; ' ...
-                            'the maps use local normalisation, as in 2-D'], ...
+                        t = sprintf(['2D: display normalisation: %s -> 3D: changes only the video and display; ' ...
+                            'the maps use local normalisation, as in 2D'], ...
                             rabbit_mesh3d.normalisation_name(rabbit_mesh3d_stage.field(pr, 'code', NaN)));
                     case 'average_beats'
-                        t = '2-D: average beats -> 3-D: the same beats, windows and frame-rate doubling (from 2-D)';
+                        t = '2D: average beats -> 3D: the same beats, windows and frame-rate doubling (from 2D)';
                     case 'map_filter_mode'
-                        t = '2-D: mode map filter -> 3-D: disc median of that map (substituted: mode -> median)';
+                        t = '2D: mode map filter -> 3D: disc median of that map (substituted: mode -> median)';
                     case 'undo_filtering_map'
-                        t = '2-D: undo map filter -> 3-D: the same filter left out';
+                        t = '2D: undo map filter -> 3D: the same filter left out';
                     case 'generate_map'
-                        t = sprintf('2-D: %s map (%s) -> 3-D: per face, the same method', ...
+                        t = sprintf('2D: %s map (%s) -> 3D: per face, the same method', ...
                             rabbit_mesh3d_stage.field(pr, 'map_type', 'map'), rabbit_mesh3d_stage.field(pr, 'method', ''));
                     case 'new_zero'
-                        t = sprintf('2-D: new zero %g ms -> 3-D: the same zero', rabbit_mesh3d_stage.field(pr, 'ms', NaN));
+                        t = sprintf('2D: new zero %g ms -> 3D: the same zero', rabbit_mesh3d_stage.field(pr, 'ms', NaN));
                     case 'cv_map'
-                        t = '2-D: CV map -> 3-D: CV in each face''s tangent plane, speed on the surface';
+                        t = '2D: CV map -> 3D: CV in each face''s tangent plane, speed on the surface';
                     case 'map_limits'
-                        t = '2-D: colour limits -> 3-D: the same numbers (display only)';
+                        t = '2D: colour limits -> 3D: the same numbers (display only)';
                     otherwise
-                        t = sprintf('2-D: %s -> 3-D: not redone', strrep(s.step, '_', ' '));
+                        t = sprintf('2D: %s -> 3D: not redone', strrep(s.step, '_', ' '));
                 end
                 lines{end + 1} = t; %#ok<AGROW>
             end
@@ -1826,7 +1826,7 @@ classdef rabbit_mesh3d_stage
             t = {};
             for k = 1:numel(lg)
                 if isempty(lg(k).step), continue; end
-                x = sprintf('2-D: %s -> 3-D: %s', lg(k).two_d, lg(k).three_d);
+                x = sprintf('2D: %s -> 3D: %s', lg(k).two_d, lg(k).three_d);
                 if logical(lg(k).substituted), x = [x ' (substituted)']; end %#ok<AGROW>
                 t{end + 1} = x; %#ok<AGROW>
             end

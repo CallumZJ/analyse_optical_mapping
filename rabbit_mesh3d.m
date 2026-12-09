@@ -260,7 +260,7 @@ classdef rabbit_mesh3d
                 case {'box', 'median'}
                     v = (n ^ 2 - 1) / 12;
                 otherwise
-                    error('rabbit_mesh3d:BadKernel', 'Unknown 2-D kernel ''%s''.', type);
+                    error('rabbit_mesh3d:BadKernel', 'Unknown 2D kernel ''%s''.', type);
             end
         end
 
@@ -380,7 +380,7 @@ classdef rabbit_mesh3d
                 error('rabbit_mesh3d:SourceMissing', 'The recording file was not found: %s', file);
             end
             d = dir(file);
-            changed = 'The recording file has changed since the 2-D steps were made';
+            changed = 'The recording file has changed since the 2D steps were made';
             if isfield(source, 'bytes') && ~isempty(source.bytes) && double(source.bytes) ~= d.bytes
                 error('rabbit_mesh3d:SourceChanged', '%s (size).', changed);
             end
@@ -390,7 +390,7 @@ classdef rabbit_mesh3d
             [folder, name, ext] = fileparts(file);
             if ~strcmpi(ext, '.fits')
                 error('rabbit_mesh3d:SourceType', ...
-                    'Only FITS recordings can be read again for 3-D processing (this one is %s).', ext);
+                    'Only FITS recordings can be read again for 3D processing (this one is %s).', ext);
             end
             parts = {file};
             info = fitsinfo(file);
@@ -579,7 +579,7 @@ classdef rabbit_mesh3d
                 V = rabbit_mesh3d.read_views(rd_or_raw, idx(c), geo, 1:numel(Mb.sizes));
                 X(:, c) = single(Mb.M * rabbit_mesh3d.stack_views(V));
                 rabbit_mesh3d.tick(progress, c(end) / T, t0, ...
-                    sprintf('3-D: projecting raw frames (%d of %d)', c(end), T));
+                    sprintf('3D: projecting raw frames (%d of %d)', c(end), T));
             end
             X(~Mb.assigned, :) = NaN;
         end
@@ -611,7 +611,7 @@ classdef rabbit_mesh3d
                 V = rabbit_mesh3d.read_views(rd_or_raw, idx(c), geo, v);
                 Yv(:, c) = single(Sv * reshape(double(V{v}), [], numel(c)));
                 rabbit_mesh3d.tick(progress, c(end) / T, t0, ...
-                    sprintf('3-D: projecting View frames (%d of %d)', c(end), T));
+                    sprintf('3D: projecting View frames (%d of %d)', c(end), T));
             end
             Yv(~seen, :) = NaN;
         end
@@ -775,14 +775,14 @@ classdef rabbit_mesh3d
                         step_log(end + 1) = rabbit_mesh3d.log_entry(name, sprintf('display normalisation: %s', ...
                             rabbit_mesh3d.normalisation_name(rabbit_mesh3d.field_or(pr, 'code', NaN))), ...
                             ['changes only the video and display; the maps use local normalisation, ' ...
-                            'as in 2-D'], false); %#ok<AGROW>
+                            'as in 2D'], false); %#ok<AGROW>
                     case {'rotate', 'mirror', 'crop'}
                         error('rabbit_mesh3d:GeometryChanged', ...
                             'The canvas was rotated, mirrored or cropped after Define regions (%s).', name);
                     otherwise
-                        step_log(end + 1) = rabbit_mesh3d.log_entry(name, strrep(name, '_', ' '), 'not in 3-D', true); %#ok<AGROW>
+                        step_log(end + 1) = rabbit_mesh3d.log_entry(name, strrep(name, '_', ' '), 'not in 3D', true); %#ok<AGROW>
                 end
-                rabbit_mesh3d.tick(progress, k / n_steps, [], sprintf('3-D: %s', strrep(name, '_', ' ')));
+                rabbit_mesh3d.tick(progress, k / n_steps, [], sprintf('3D: %s', strrep(name, '_', ' ')));
             end
         end
 
@@ -978,7 +978,7 @@ classdef rabbit_mesh3d
                     info.seed_start_index = ss;
                     info.index_shift = ish;
                     if isfinite(ish) && (ish < 1 || ish > L)
-                        info.note = sprintf(['index shift %d is outside the window (1-%d; 2-D would stop here): ' ...
+                        info.note = sprintf(['index shift %d is outside the window (1-%d; 2D would stop here): ' ...
                             'the APD origin uses 1000 (k - 1) / fps'], ish, L);
                     end
                     info.min_ms = mn;
@@ -1042,11 +1042,11 @@ classdef rabbit_mesh3d
                     end
                     if isfinite(a2) && isfinite(seed_val)
                         act = raw - seed_val + a2 - nz;
-                        z = 'seed-anchored to the 2-D map';
+                        z = 'seed-anchored to the 2D map';
                     else
                         act = raw - min(raw) - nz;
                         z = 'earliest activation';
-                        fb = 'no 2-D value at the seed: the earliest face is 0';
+                        fb = 'no 2D value at the seed: the earliest face is 0';
                     end
                     if strcmp(info.method, 'cross-correlation')
                         bt = raw - info.min_ms + rabbit_mesh3d.shift_ms(info);

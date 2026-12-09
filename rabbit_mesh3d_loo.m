@@ -67,15 +67,15 @@ classdef rabbit_mesh3d_loo
                 if isempty(faces), continue; end
                 nm = rabbit_mesh3d_loo.view_name(o.ViewNames, v);
                 tick = @(fr, msg) rabbit_mesh3d_loo.report(progress, (v - 1 + 0.8 * fr) / nv, ...
-                    sprintf('3-D leave-one-out, %s: %s', nm, msg));
+                    sprintf('3D leave-one-out, %s: %s', nm, msg));
                 Y = rabbit_mesh3d.project_raw_view(op0, v, faces, F0, rd_or_raw, idx, geo, tick);
                 if ~rabbit_mesh3d_loo.report(progress, (v - 0.2) / nv, ...
-                        sprintf('3-D leave-one-out, %s: activation of %d faces', nm, numel(faces)))
+                        sprintf('3D leave-one-out, %s: activation of %d faces', nm, numel(faces)))
                     error('analyse_om:Mesh3d:Cancelled', 'Cancelled.');
                 end
                 a = chain_fn(Y, faces, v);
                 A3(faces, v) = double(a(:));
-                if ~rabbit_mesh3d_loo.report(progress, v / nv, sprintf('3-D leave-one-out: %s done', nm))
+                if ~rabbit_mesh3d_loo.report(progress, v / nv, sprintf('3D leave-one-out: %s done', nm))
                     error('analyse_om:Mesh3d:Cancelled', 'Cancelled.');
                 end
             end
@@ -217,16 +217,16 @@ classdef rabbit_mesh3d_loo
             rec = struct();
             rec.mode = '3d';
             if strcmp(o.Fallback, 'loop')
-                fb = 'the 2-D rule on the 3-D values (the lower-weight View is left out)';
+                fb = 'the 2D rule on the 3D values (the lower-weight View is left out)';
             else
                 fb = 'both kept (undecided, low confidence)';
             end
-            rec.rule = sprintf(['3-D activation of each View; late filter > %g ms vs the median within the 2-D ' ...
+            rec.rule = sprintf(['3D activation of each View; late filter > %g ms vs the median within the 2D ' ...
                 '%d x %d px window''s area; two Views apart by > %g ms: the View further from the faces across ' ...
                 'the seam (both sides'' medians interpolated to the face) is left out when the two distances ' ...
                 'differ by >= %g ms (disc from %g mm, grown to ' ...
                 '%g mm at most until each side has >= %d faces); ' ...
-                'else %s; three or more Views: the 2-D loop'], o.OutlierMs, ...
+                'else %s; three or more Views: the 2D loop'], o.OutlierMs, ...
                 rabbit_mesh3d_loo.LATE_WINDOW_PX, rabbit_mesh3d_loo.LATE_WINDOW_PX, lim, lim / 2, ...
                 o.ConsensusMm, o.ConsensusMaxMm, o.MinConsensus, fb);
             rec.disagree_ms = lim;
@@ -255,7 +255,7 @@ classdef rabbit_mesh3d_loo
             rec.consensus_r_mm_max = max(rr);
             rec.warning = '';
             if n_disagree > 0 && n_decided < n_disagree
-                rec.warning = sprintf(['3-D leave-one-out: on %d of %d faces where two Views disagree the ' ...
+                rec.warning = sprintf(['3D leave-one-out: on %d of %d faces where two Views disagree the ' ...
                     'faces across the seam could not tell which View is off (%d too few within %g mm, %d too ' ...
                     'close); %s'], n_disagree - n_decided, n_disagree, rec.n_too_few, o.ConsensusMaxMm, ...
                     rec.n_too_close, rabbit_mesh3d_loo.fallback_words(o.Fallback, n_fallback, nnz(undecided)));
@@ -317,8 +317,8 @@ classdef rabbit_mesh3d_loo
                     'n_faces', nf, 'share', sh);
                 if sh > 0.01 && sh > worst     % mode comparison: warn above 1 % of the faces
                     worst = sh;
-                    warn = sprintf(['Leave-one-out: the 3-D decision left out %s on %d faces the 2-D decision ' ...
-                        'kept (and %d the other way); the 3-D decision is used.'], nm, n32, n23);
+                    warn = sprintf(['Leave-one-out: the 3D decision left out %s on %d faces the 2D decision ' ...
+                        'kept (and %d the other way); the 3D decision is used.'], nm, n32, n23);
                 end
             end
         end
@@ -337,12 +337,12 @@ classdef rabbit_mesh3d_loo
                 if isfield(w, 'n_fallback'), nfb = w.n_fallback; end
                 nwin = 0;
                 if isfield(w, 'n_window'), nwin = w.n_window; end
-                t{end + 1} = sprintf(['3-D leave-one-out: %s left out of %d faces (late %d, %s %d, ' ...
+                t{end + 1} = sprintf(['3D leave-one-out: %s left out of %d faces (late %d, %s %d, ' ...
                     'consensus %d, lower weight %d, three or more Views %d); kept undecided on %d'], ...
                     w.view, w.n_dropped, w.n_late, wn, nwin, w.n_consensus, nfb, w.n_loop, w.n_undecided); %#ok<AGROW>
             end
             if isempty(t)
-                t = {sprintf('3-D leave-one-out: no View left out (%d faces with two or more Views)', ...
+                t = {sprintf('3D leave-one-out: no View left out (%d faces with two or more Views)', ...
                     rec.n_faces_multi)};
             end
             if isfield(rec, 'warning') && ~isempty(rec.warning), t{end + 1} = rec.warning; end
@@ -351,7 +351,7 @@ classdef rabbit_mesh3d_loo
         function s = fallback_words(fallback, n_fallback, n_undecided)
             %% The end of the warning: what was done with the faces consensus could not decide
             if strcmp(fallback, 'loop')
-                s = sprintf('the lower-weight View was left out on %d (the 2-D rule)', n_fallback);
+                s = sprintf('the lower-weight View was left out on %d (the 2D rule)', n_fallback);
                 if n_undecided > 0, s = sprintf('%s, both kept on %d (low confidence)', s, n_undecided); end
                 s = [s '.'];
             else

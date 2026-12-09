@@ -900,7 +900,7 @@ classdef rabbit_cut_tiffs
                 H = size(stk, 1); W = size(stk, 2); n = size(stk, 4);
             else
                 error('analyse_om:CutTiffs:BadStack', ...
-                    'Cannot cut a %d-dimensional stack (2-D, 3-D or 4-D expected).', ndims(stk));
+                    'Cannot cut a %d-dimensional stack (2D, 3D or 4-D expected).', ndims(stk));
             end
         end
 

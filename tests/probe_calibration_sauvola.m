@@ -45,7 +45,7 @@ flat = rabbit_sauvola(ones(10, 10) * 5, 7, 0);
 e3 = false; es = false;
 try, rabbit_sauvola(ones(10, 10, 2), 7, 0); catch ME, e3 = strcmp(ME.identifier, 'analyse_om:Calibration:Not2D'); end
 try, rabbit_sauvola(ones(3, 10), 7, 0); catch ME, es = strcmp(ME.identifier, 'analyse_om:Calibration:Small'); end
-check('S2', ~any(flat(:)) && e3 && es, 'flat image all zero; 3-D and too small refused');
+check('S2', ~any(flat(:)) && e3 && es, 'flat image all zero; 3D and too small refused');
 
 %% S3 make_job
 spec = rabbit_calibration.default_spec();

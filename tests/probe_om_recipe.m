@@ -303,8 +303,8 @@ end
 [~, ~, n7] = rabbit_om_recipe.check(setfield(g, 'video_normalisation', 7)); %#ok<SFLD>
 [~, ~, n3] = rabbit_om_recipe.check(g);
 record('R4 check: complete passes; each refusal has its sentence; video normalisation notes', ok0 && isempty(why0) && ...
-    isempty(bad) && any(contains(n5, 'no 3-D counterpart')) && any(contains(n7, 'no 3-D counterpart')) && ...
-    ~any(contains(n3, 'no 3-D counterpart')), sprintf('ok %d "%s" | bad: %s', ok0, why0, strjoin(bad, ', ')));
+    isempty(bad) && any(contains(n5, 'no 3D counterpart')) && any(contains(n7, 'no 3D counterpart')) && ...
+    ~any(contains(n3, 'no 3D counterpart')), sprintf('ok %d "%s" | bad: %s', ok0, why0, strjoin(bad, ', ')));
 
 %% R7 keys change only where they should
 K0 = keys_of(g);
