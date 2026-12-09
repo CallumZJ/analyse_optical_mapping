@@ -94,7 +94,7 @@ map = repmat(linspace(0, 4, Wd), H, 1) + 50;
 [cv_p, al_p, h_p] = press({'Paced', 500});
 sp = cv_p(:, :, 3);
 sp = sp(isfinite(sp) & sp > 0);
-want = ['WARN CV  ' words_b(100 * mean(sp > 1.5), max(sp), p99(sp), '2-D map pixels')];
+want = ['WARN CV  ' words_b(100 * mean(sp > 1.5), max(sp), p99(sp), '2D map pixels')];
 [cv_s, al_s, h_s] = press({'Sinus rhythm'});
 check('O2', ~isempty(sp) && isscalar(al_p) && ~contains(al_p{1}, want) && ~contains(al_p{1}, 'WARN CV') && startsWith(al_p{1}, 'The middle half of the pixels activate within ') && ...
     ~any(strcmp(h_p, want)) && ~any(contains(h_p, 'WARN CV')) && ~any(contains(h_s, 'WARN CV')) && ~any(contains(al_s, 'WARN CV')) && isequaln(cv_p, cv_s), ...

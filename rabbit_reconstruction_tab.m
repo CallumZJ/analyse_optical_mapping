@@ -756,7 +756,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function t = MESH3D_HOW()
             %% How a 3-D processed map is made, in one line (panel subtitles and (i))
-            t = ['3-D processed (on the heart''s surface): raw frames projected, then the 2-D steps ' ...
+            t = ['3D processed (on the heart''s surface): raw frames projected, then the 2D steps ' ...
                 'redone on the surface'];
         end
 
@@ -1094,7 +1094,7 @@ classdef rabbit_reconstruction_tab < handle
             if isequal(sm, true)
                 how = sprintf(' (3%s3 median)', char(215));
             end
-            t = ['Speed and arrows come from the 2-D CV maps' how ', not from the 3-D activation shown; ' ...
+            t = ['Speed and arrows come from the 2D CV maps' how ', not from the 3D activation shown; ' ...
                 'the two differ'];
         end
 
@@ -1336,7 +1336,7 @@ classdef rabbit_reconstruction_tab < handle
             else
                 who = strjoin(names(hit), ', ');
             end
-            t = sprintf('2-D maps: middle half of %s within %s ms', who, within);
+            t = sprintf('2D maps: middle half of %s within %s ms', who, within);
         end
 
         function t = simultaneous_from_record(m, form)
@@ -1675,7 +1675,7 @@ classdef rabbit_reconstruction_tab < handle
             st.dir = rabbit_reconstruction_tab.mesh3d_dir(run_dir);
             st.manifest_path = fullfile(st.dir, 'mesh3d_manifest.json');
             if exist(st.manifest_path, 'file') ~= 2
-                st.why = 'no 3-D processing in this run; Redo projection to make it';
+                st.why = 'no 3D processing in this run; Redo projection to make it';
                 return;
             end
             try
@@ -1706,9 +1706,9 @@ classdef rabbit_reconstruction_tab < handle
         function s = viewer_set_label(name)
             %% The fixed words of a source set
             switch char(name)
-                case '3d', s = '3-D processed';
-                case '2d', s = '2-D (app)';
-                otherwise, s = '2-D projected (cross-check)';
+                case '3d', s = '3D processed';
+                case '2d', s = '2D (app)';
+                otherwise, s = '2D projected (cross-check)';
             end
         end
 
@@ -3406,7 +3406,7 @@ classdef rabbit_reconstruction_tab < handle
             catch ME
                 rec.status = 'failed';
                 rec.why = ME.message;
-                warn = ['3-D processing failed: ' ME.message];
+                warn = ['3D processing failed: ' ME.message];
             end
             if iscell(warn), warn = strjoin(warn(:)', ' '); end
             if ~ischar(warn), warn = ''; end
@@ -3465,7 +3465,7 @@ classdef rabbit_reconstruction_tab < handle
             %% The stage note and History line of the 3-D processing: status, why, the step table
             status = 'skipped';
             if isstruct(rec) && isfield(rec, 'status') && ~isempty(rec.status), status = char(rec.status); end
-            txt = sprintf('3-D processing %s', status);
+            txt = sprintf('3D processing %s', status);
             if isstruct(rec) && isfield(rec, 'why') && ~isempty(rec.why)
                 txt = sprintf('%s: %s', txt, char(rec.why));
             end
@@ -4371,7 +4371,7 @@ classdef rabbit_reconstruction_tab < handle
                 % The 3-D processed set beside it
                 m3_txt = obj.results_mesh3d_text(obj.run_dir_for(run_id));
                 if ~isempty(m3_txt)
-                    lines = [lines, obj.results_row(struct('tag', '', 'label', '3-D', 'text', m3_txt, 'limit', ''))];
+                    lines = [lines, obj.results_row(struct('tag', '', 'label', '3D', 'text', m3_txt, 'limit', ''))];
                 end
             end
             % The rhythm decides how the CV row is read: directly under
@@ -4412,10 +4412,10 @@ classdef rabbit_reconstruction_tab < handle
             if ~st.made
                 why = strtrim(st.why);
                 if ~endsWith(why, '.'), why = [why '.']; end
-                txt = ['3-D processed maps not made: ' why];
+                txt = ['3D processed maps not made: ' why];
                 return;
             end
-            txt = '3-D processed (on the heart''s surface): made; the viewer shows them by default.';
+            txt = '3D processed (on the heart''s surface): made; the viewer shows them by default.';
             % Its own medians: APD and the speed on the surface (all faces)
             parts = {};
             apd = obj.viewer_read_cdf(fullfile(st.dir, 'apd_3d.cdf'));
@@ -4454,13 +4454,13 @@ classdef rabbit_reconstruction_tab < handle
             catch
             end
             if ~isempty(parts)
-                txt = sprintf('3-D processed (on the heart''s surface): %s.', strjoin(parts, '; '));
+                txt = sprintf('3D processed (on the heart''s surface): %s.', strjoin(parts, '; '));
             end
             try
                 % The stage compares on the faces the cross-check has 2-D
                 % data for, rim left out (not on every common face)
                 c = st.manifest.checks.activation;
-                on = 'faces with 2-D data';
+                on = 'faces with 2D data';
                 if isfield(c, 'n_faces') && isnumeric(c.n_faces) && isscalar(c.n_faces)
                     on = sprintf('%s %s', obj.format_count(c.n_faces), on);
                 end
@@ -4776,7 +4776,7 @@ classdef rabbit_reconstruction_tab < handle
                     if contains(t{k}, 'as projected'), continue; end
                     v = regexp(t{k}, '^(View\d+):', 'tokens', 'once');
                     if ~isempty(v)
-                        t{k} = regexprep(t{k}, '(in its 2-D map)(?=;)', ['$1' obj.h3_map_words(v{1}, cvm, a)], 'once');
+                        t{k} = regexprep(t{k}, '(in its 2D map)(?=;)', ['$1' obj.h3_map_words(v{1}, cvm, a)], 'once');
                         if ~contains(t{k}, '(warn >'), t{k} = [t{k} lim_txt]; end
                     end
                 end
@@ -4789,7 +4789,7 @@ classdef rabbit_reconstruction_tab < handle
             w = logical(a.warn(:)');
             if numel(names) ~= numel(w) || numel(i3) ~= numel(w) || numel(i2) ~= numel(w), return; end
             for k = find(w)
-                t{end + 1} = sprintf('%s: directly seen faces IQR %.0f ms, 2-D map IQR %.0f ms%s%s', names{k}, i3(k), i2(k), ...
+                t{end + 1} = sprintf('%s: directly seen faces IQR %.0f ms, 2D map IQR %.0f ms%s%s', names{k}, i3(k), i2(k), ...
                     obj.h3_map_words(names{k}, cvm, a), lim_txt); %#ok<AGROW>
             end
         end
@@ -5910,7 +5910,7 @@ classdef rabbit_reconstruction_tab < handle
                         if j > numel(r) || j > numel(nm), continue; end
                         k = str2double(regexp(nm{j}, '\d+$', 'match', 'once'));
                         if ~(k >= 1 && k <= 4), continue; end
-                        words{k}{end + 1} = sprintf('directly seen faces spread %.1f%s its 2-D map', r(j), char(215));
+                        words{k}{end + 1} = sprintf('directly seen faces spread %.1f%s its 2D map', r(j), char(215));
                     end
                 end
             end
@@ -12888,12 +12888,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %% The source set popup and its note (3-D not made, or made before the 2-D steps changed)
             host = rabbit_reconstruction_tab.viewer_host(fig);
             names = {'3d', 'cross'};
-            items = {'3-D processed', '2-D projected (cross-check)'};
-            tip = 'The maps shown: processed on the heart''s surface (3-D), or the 2-D maps projected onto it';
+            items = {'3D processed', '2D projected (cross-check)'};
+            tip = 'The maps shown: processed on the heart''s surface (3D), or the 2D maps projected onto it';
             enable = 'on';
             if ~m3.made
                 enable = 'off';
-                tip = ['3-D maps: not made (' m3.why ')'];
+                tip = ['3D maps: not made (' m3.why ')'];
             end
             h = uicontrol(host, 'Style', 'popupmenu', 'String', items, ...
                 'Value', find(strcmp(names, set_name), 1), 'Tag', 'ReconstructionSourceSet', ...
@@ -12905,22 +12905,22 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             colour = [0.4 0.4 0.4];
             tip = '';
             if strcmp(set_name, '3d')
-                note = 'Showing: 3-D processed (on the heart''s surface)';
+                note = 'Showing: 3D processed (on the heart''s surface)';
                 [stale, other] = obj.viewer_stale_parts(m3, vis);
                 if other
-                    note = 'The recording loaded in the app is not this run''s; 3-D maps not checked against it.';
+                    note = 'The recording loaded in the app is not this run''s; 3D maps not checked against it.';
                     colour = [0.75 0.3 0];   % a caution, kept (a face pick does not replace it)
                 elseif ~isempty(stale)
-                    note = 'The 2-D steps have changed since these 3-D maps were made. Redo projection to update.';
-                    tip = sprintf(['The 2-D steps have changed since these 3-D maps were made (%s). ' ...
+                    note = 'The 2D steps have changed since these 3D maps were made. Redo projection to update.';
+                    tip = sprintf(['The 2D steps have changed since these 3D maps were made (%s). ' ...
                         'Redo projection to update.'], strjoin(stale, ', '));
                     colour = [0.75 0.3 0];
                 end
             elseif ~m3.made
-                note = ['Showing: 2-D projected (cross-check). 3-D maps: not made (' m3.why ')'];
+                note = ['Showing: 2D projected (cross-check). 3D maps: not made (' m3.why ')'];
                 colour = [0.75 0.3 0];
             else
-                note = 'Showing: 2-D projected (cross-check)';
+                note = 'Showing: 2D projected (cross-check)';
             end
             if isempty(tip), tip = note; end
             setappdata(fig, 'reconstruction_source_note', struct('text', note, 'colour', colour, 'tip', tip));
@@ -12984,10 +12984,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             bg = get(fig, 'Color');
             run_dir = rabbit_reconstruction_tab.viewer_run_folder(fig);
             [can, why] = obj.viewer_align_available(run_dir);
-            tip = ['Show each map panel as the app''s 2-D canvas, with the 3-D maps on the same pixels; ' ...
-                'flip between 2-D and 3-D in the same place (key f).'];
-            if ~can, tip = ['Align with 2-D is not available: ' why]; end
-            h = uicontrol(host, 'Style', 'togglebutton', 'String', 'Align with 2-D', ...
+            tip = ['Show each map panel as the app''s 2D canvas, with the 3D maps on the same pixels; ' ...
+                'flip between 2D and 3D in the same place (key f).'];
+            if ~can, tip = ['Align with 2D is not available: ' why]; end
+            h = uicontrol(host, 'Style', 'togglebutton', 'String', 'Align with 2D', ...
                 'Tag', 'ReconstructionAlign', 'BackgroundColor', bg, 'TooltipString', tip, ...
                 'Enable', obj.on_off(can), ...
                 'Callback', @(src, ~) obj.viewer_align_toggle(fig, logical(get(src, 'Value'))));
@@ -12998,21 +12998,21 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'Callback', @(src, ~) obj.viewer_align_options(fig));
             obj.viewer_place(fig, h, 'align', 86, 0);
             layers = {'2d', 'cross', '3d'};
-            words = {'2-D (app)', '2-D projected (cross-check)', '3-D processed'};
+            words = {'2D (app)', '2D projected (cross-check)', '3D processed'};
             tags = {'ReconstructionAlignLayer2d', 'ReconstructionAlignLayerCross', 'ReconstructionAlignLayer3d'};
             widths = [74 164 96];
-            tips = {'The app''s own 2-D maps on its canvas (key f flips to 3-D processed)', ...
-                'The 2-D maps projected onto the mesh, back on the canvas', ...
-                'The maps processed on the surface, back on the canvas (key f flips to 2-D)'};
+            tips = {'The app''s own 2D maps on its canvas (key f flips to 3D processed)', ...
+                'The 2D maps projected onto the mesh, back on the canvas', ...
+                'The maps processed on the surface, back on the canvas (key f flips to 2D)'};
             for k = 1:3
                 h = uicontrol(host, 'Style', 'togglebutton', 'String', words{k}, 'Tag', tags{k}, ...
                     'BackgroundColor', bg, 'Enable', 'off', 'TooltipString', tips{k}, ...
                     'Callback', @(~, ~) obj.viewer_align_layer(fig, layers{k}));
                 obj.viewer_place(fig, h, 'align', widths(k), 0);
             end
-            h = uicontrol(host, 'Style', 'checkbox', 'String', 'Only where 2-D has data', 'Value', 1, ...
+            h = uicontrol(host, 'Style', 'checkbox', 'String', 'Only where 2D has data', 'Value', 1, ...
                 'Tag', 'ReconstructionAlignOnly2d', 'BackgroundColor', bg, 'Enable', 'off', ...
-                'TooltipString', 'Blank the projected and 3-D layers where the 2-D map has no value', ...
+                'TooltipString', 'Blank the projected and 3D layers where the 2D map has no value', ...
                 'Callback', @(~, ~) obj.viewer_align_options(fig));
             obj.viewer_place(fig, h, 'align', 150, 0);
             note = getappdata(fig, 'reconstruction_source_note');
@@ -13030,9 +13030,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             why = '';
             d = rabbit_reconstruction_tab.mesh3d_dir(run_dir);
             if isempty(run_dir) || exist(fullfile(d, 'om2d.mat'), 'file') ~= 2
-                why = 'no 2-D results were saved with this run (om2d.mat); Redo projection with the recording loaded';
+                why = 'no 2D results were saved with this run (om2d.mat); Redo projection with the recording loaded';
             elseif exist(fullfile(d, 'align_3d.mat'), 'file') ~= 2
-                why = 'the 3-D set has no back-projection (align_3d.mat); Redo projection';
+                why = 'the 3D set has no back-projection (align_3d.mat); Redo projection';
             elseif exist('rabbit_viewer3d', 'file') ~= 2
                 why = 'rabbit_viewer3d.m is not on the path';
             else
@@ -13068,7 +13068,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     obj.viewer_align_options(fig, false);
                 catch ME
                     set(h, 'Value', 0);
-                    obj.viewer_align_status(fig, sprintf('Align with 2-D failed: %s', ME.message), [0.75 0.3 0]);
+                    obj.viewer_align_status(fig, sprintf('Align with 2D failed: %s', ME.message), [0.75 0.3 0]);
                     return;
                 end
                 setappdata(fig, 'reconstruction_align_on', true);
@@ -13116,7 +13116,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         saved(end + 1) = struct('h', h, 'enable', get(h, 'Enable'), ...
                             'tip', get(h, 'TooltipString')); %#ok<AGROW>
                         set(h, 'Enable', 'off', 'TooltipString', ...
-                            'Not while aligned with 2-D: turn Align with 2-D off first');
+                            'Not while aligned with 2D: turn Align with 2D off first');
                     end
                 end
                 setappdata(fig, 'reconstruction_align_saved_enable', saved);
@@ -13144,7 +13144,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     words = L.align_no_data;
                 catch
                 end
-                set(h, 'String', sprintf('Aligned with 2-D: %s.', words));
+                set(h, 'String', sprintf('Aligned with 2D: %s.', words));
             elseif ~isempty(getappdata(h, 'legend_3d'))
                 set(h, 'String', getappdata(h, 'legend_3d'));
                 rmappdata(h, 'legend_3d');
@@ -13221,7 +13221,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             where = 'All Views';
             if ~isempty(v), items = get(v(1), 'String'); where = items{get(v(1), 'Value')}; end
             shown = rabbit_reconstruction_tab.viewer_set_label(layer);
-            t = sprintf('%s, %s. 3-D: Views blended on the surface; 2-D: each View, image plane.', shown, where);
+            t = sprintf('%s, %s. 3D: Views blended on the surface; 2D: each View, image plane.', shown, where);
             % The seed sentence as recorded (same time only with a seed-anchored zero)
             seed = '';
             st = getappdata(fig, 'viewer3d_align');
@@ -13229,7 +13229,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % The CV colour range's source ('range 5-95 % of the 2-D map', 'range as typed')
             cvn = '';
             if isstruct(st) && isfield(st, 'cv_note') && ~isempty(st.cv_note), cvn = sprintf(' CV colours: %s.', char(st.cv_note)); end
-            full = sprintf(['%s, %s. 3-D: Views blended, on the surface, rim kept; 2-D: each View alone, ' ...
+            full = sprintf(['%s, %s. 3D: Views blended, on the surface, rim kept; 2D: each View alone, ' ...
                 'image plane. %s Arrows hidden; grey/blank: no data or cut away.%s'], shown, where, seed, cvn);
             full = regexprep(full, '\s+', ' ');
         end
@@ -13588,12 +13588,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             p = fullfile(m3.dir, 'om_video_3d.mat');
             extra(k).source_path = p;
             extra(k).source_display = 'outputs/reprojection/mesh3d/om_video_3d.mat';
-            extra(k).role_description = 'Optical mapping frames, 3-D processed';
+            extra(k).role_description = 'Optical mapping frames, 3D processed';
             extra(k).info = struct();
             extra(k).stats = struct();
             if exist(p, 'file') ~= 2
                 extra(k).render_status = 'NOT_YET_PRODUCED';
-                extra(k).render_detail = ['The 3-D processed video is made only with "Map and video": ' ...
+                extra(k).render_detail = ['The 3D processed video is made only with "Map and video": ' ...
                     'Redo projection with the recording loaded and choose "Map and video".'];
                 return;
             end
@@ -13606,7 +13606,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     ~isequal(mesh.info.faces, v.faces) || ~isequal(size(mesh.info.pts), size(v.pts)) || ...
                     any(abs(mesh.info.pts(:) - v.pts(:)) > 5e-6))
                 extra(k).render_status = 'INCOMPATIBLE';
-                extra(k).render_detail = 'The 3-D video is on a different mesh than the mesh panel. Redo projection.';
+                extra(k).render_detail = 'The 3D video is on a different mesh than the mesh panel. Redo projection.';
             else
                 extra(k).info = v;
                 extra(k).render_status = 'READY';
@@ -13628,9 +13628,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             panel.source_display = ['outputs/reprojection/mesh3d/' nm ex];
             % The (i) tooltip's first line: 3-D processed, not projected
             switch stem
-                case 'cv', panel.role_description = 'CV: speed on the surface, 3-D processed';
-                case 'apd', panel.role_description = sprintf('%s, 3-D processed', obj.viewer_apd_name(panel));
-                otherwise, panel.role_description = 'Activation times, 3-D processed';
+                case 'cv', panel.role_description = 'CV: speed on the surface, 3D processed';
+                case 'apd', panel.role_description = sprintf('%s, 3D processed', obj.viewer_apd_name(panel));
+                otherwise, panel.role_description = 'Activation times, 3D processed';
             end
             panel.render_detail = '';
             panel.info = struct();
@@ -13638,11 +13638,11 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if exist(ply, 'file') ~= 2
                 panel.render_status = 'NOT_YET_PRODUCED';
                 switch stem
-                    case 'cv', panel.render_detail = ['3-D CV not made: it is made only when the 2-D CV map ' ...
+                    case 'cv', panel.render_detail = ['3D CV not made: it is made only when the 2D CV map ' ...
                             'exists and is up to date. Make it, then Redo projection.'];
-                    case 'apd', panel.render_detail = ['3-D APD not made. Make the APD map (Activation Map tab, ' ...
+                    case 'apd', panel.render_detail = ['3D APD not made. Make the APD map (Activation Map tab, ' ...
                             'Type APD), then Redo projection.'];
-                    otherwise, panel.render_detail = '3-D processed activation not made. Redo projection.';
+                    otherwise, panel.render_detail = '3D processed activation not made. Redo projection.';
                 end
                 return;
             end
@@ -13652,7 +13652,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if strcmp(mesh.render_status, 'READY') && (~isequal(size(mesh.info.faces), size(v.faces)) || ...
                     ~isequal(mesh.info.faces, v.faces))
                 panel.render_status = 'INCOMPATIBLE';
-                panel.render_detail = 'The 3-D map is on a different mesh than the mesh panel. Redo projection.';
+                panel.render_detail = 'The 3D map is on a different mesh than the mesh panel. Redo projection.';
                 return;
             end
             folder = fileparts(ply);
@@ -14227,7 +14227,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     end
                 catch
                 end
-                lines = {sprintf('Speed on the surface (m/s), 3-D processed: %s, from the 3-D activation', how)};
+                lines = {sprintf('Speed on the surface (m/s), 3D processed: %s, from the 3D activation', how)};
                 lines = [lines, obj.viewer_cv_simultaneous_3d(p)];
             else
                 % Where speed and arrows come from, with
@@ -14256,7 +14256,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     % The auto range as 2-D, 0 to the 99th percentile,
                     % without the faces nearly at once (viewer_cv_face_range)
                     lines{end+1} = sprintf(['Range %.3g%s%.3g m/s, vertex median %.3g; auto colours: 0 to the ' ...
-                        '99th percentile of the faces not nearly at once, as 2-D'], min(s), char(8211), max(s), q(2));
+                        '99th percentile of the faces not nearly at once, as 2D'], min(s), char(8211), max(s), q(2));
                 elseif three_d
                     % A set without the spread mask: over all the faces
                     % shown (viewer_cv_face_range)
@@ -14324,7 +14324,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         function t = viewer_cv_range_typed_3d(obj, p)
             %% "Colours: range typed for the 2-D image-plane map; ..." for a 3-D CV panel on the app's range
             % The stage's words (mesh3d_manifest.json display_limits.cv.caption)
-            cap = 'range typed for the 2-D image-plane map';
+            cap = 'range typed for the 2D image-plane map';
             m = obj.viewer_json(fullfile(fileparts(char(p.source_path)), 'mesh3d_manifest.json'));
             if isstruct(m) && isfield(m, 'display_limits') && isstruct(m.display_limits) && ...
                     isfield(m.display_limits, 'cv') && isstruct(m.display_limits.cv) && ...
@@ -14404,7 +14404,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         what = 'the conduction velocity direction projected onto the surface (approximate)';
                         over = '';
                         if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
-                            what = 'the CV direction in each face''s tangent plane (3-D processed)';
+                            what = 'the CV direction in each face''s tangent plane (3D processed)';
                             over = 'the colour range';   % its auto range is 0 to the 99th (viewer_cv_face_range)
                         end
                         st.tip = ['Arrows: ' what '; ' obj.viewer_arrow_length_words(over) ...
@@ -14560,7 +14560,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % the direction is fitted in each face's tangent plane, not lifted.
             what = 'direction lifted onto the surface (approximate)';
             if nargin >= 2 && rabbit_reconstruction_tab.viewer_is_3d(source_path)
-                what = 'CV direction in each face''s tangent plane (3-D processed)';
+                what = 'CV direction in each face''s tangent plane (3D processed)';
             end
             txt = sprintf(['Arrows: %s; length 0.4%s1 %s spacing; ' ...
                 'outside the colour range at the end length'], what, char(8211), char(215));
@@ -15923,7 +15923,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     fda = obj.viewer_face_entry(fig, 'apd_map');
                     line1 = sprintf('%s on the mesh', obj.viewer_apd_name(fig));
                     if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
-                        line1 = sprintf('%s on the surface (3-D processed)', obj.viewer_apd_name(fig));
+                        line1 = sprintf('%s on the surface (3D processed)', obj.viewer_apd_name(fig));
                     end
                     if ~isempty(fda.assigned)
                         shown = obj.viewer_faces_shown(fig, fda);
@@ -16042,7 +16042,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 v = regexp(t{1}, '^(View\d+):\s*(.*)$', 'tokens', 'once');
                 if isempty(v), c{end + 1} = ['WARN ' t{1}]; continue; end %#ok<AGROW>
                 if isKey(ratio, v{1})
-                    c{end + 1} = sprintf('WARN %s spread %.1f%s its 2-D map: %s', v{1}, ratio(v{1}), char(215), v{2}); %#ok<AGROW>
+                    c{end + 1} = sprintf('WARN %s spread %.1f%s its 2D map: %s', v{1}, ratio(v{1}), char(215), v{2}); %#ok<AGROW>
                 else
                     c{end + 1} = sprintf('WARN %s: %s', v{1}, v{2}); %#ok<AGROW>
                 end
@@ -16546,7 +16546,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 otherwise
                     txt = ['1st' char(8211) '99th percentile, auto'];
                     if strcmp(role, 'cv') && nargin >= 4 && obj.viewer_cv_auto_2d(fig)
-                        txt = 'auto: 0 to the 99th percentile of the faces not nearly at once, as 2-D';
+                        txt = 'auto: 0 to the 99th percentile of the faces not nearly at once, as 2D';
                     end
             end
         end
@@ -16722,14 +16722,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             lines{end} = strrep(lines{end}, '(the caption)', '(the caption and the Results row)');
                         end
                         if isempty(lines), return; end
-                        tip = sprintf(['Speed on the surface medians: %s. The 2-D map''s own median (Conduction ' ...
+                        tip = sprintf(['Speed on the surface medians: %s. The 2D map''s own median (Conduction ' ...
                             'Velocity tab) is an image-plane speed over its pixels.'], strjoin(lines, '; '));
                         by_view = obj.viewer_cv_view_medians(fig, p, fd, use);
                         if ~isempty(by_view)
                             tip = sprintf(['%s\nMedian by View (each face counted for the View that gave most ' ...
                                 'of its value): %s m/s.'], tip, by_view);
                         end
-                        tip = sprintf(['%s\nSpeed and arrows: fitted on the 3-D activation in each face''s ' ...
+                        tip = sprintf(['%s\nSpeed and arrows: fitted on the 3D activation in each face''s ' ...
                             'tangent plane.'], tip);
                         return;
                     end
@@ -16748,7 +16748,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             obj.viewer_number(median(fd.values(shown))), obj.format_count(nnz(shown)));
                     end
                     if isempty(lines), return; end
-                    tip = sprintf(['CV medians: %s. The 2-D map''s own median (Conduction Velocity tab, ' ...
+                    tip = sprintf(['CV medians: %s. The 2D map''s own median (Conduction Velocity tab, ' ...
                         'CV mean) is over its pixels and is not recorded with the projection.'], strjoin(lines, '; '));
                     by_view = obj.viewer_cv_view_medians(fig, p, fd, use);
                     if ~isempty(by_view)
@@ -17538,7 +17538,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if isempty(d) && strcmp(orient.source, 'default')
                 % Nothing to orient the view by: MATLAB's default 3-D view
                 % stays (view_dir empty, apply_camera_fallback)
-                orient.view_source = 'MATLAB default 3-D view (nothing to orient by)';
+                orient.view_source = 'MATLAB default 3D view (nothing to orient by)';
             elseif isempty(d)
                 % No usable camera: the world axis most nearly horizontal
                 [~, i] = min(abs(eye(3) * up'));
@@ -26759,7 +26759,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~(isa(kernel, 'single') || isa(kernel, 'double')) || ...
                     ~isreal(kernel) || ndims(kernel) ~= 2 || isempty(kernel) || ...
                     any(~isfinite(kernel(:)))
-                err = 'MAP_MISMATCH: spatial filter kernel is not finite 2-D data.';
+                err = 'MAP_MISMATCH: spatial filter kernel is not finite 2D data.';
                 return;
             end
             tag = class(kernel);

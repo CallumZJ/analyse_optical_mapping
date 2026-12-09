@@ -28,7 +28,7 @@ classdef rabbit_virtual2d
     % newer or the link names another run
 
     properties (Constant)
-        LABEL = '3-D to 2-D (virtual)';
+        LABEL = '3D to 2D (virtual)';
         LINK_FILE = 'virtual2d.json';
         CACHE_FILE = 'virtual2d_compare.mat';
         CACHE_JSON = 'virtual2d_compare.json';
@@ -142,17 +142,17 @@ classdef rabbit_virtual2d
             real_run_dir = char(real_run_dir);
             virtual_run_dir = rabbit_virtual2d.linked(real_run_dir);
             if isempty(virtual_run_dir)
-                why = 'no 3-D to 2-D run is linked to this run';
+                why = 'no 3D to 2D run is linked to this run';
                 return;
             end
             fr = rabbit_virtual2d.om2d_file(real_run_dir);
             fv = rabbit_virtual2d.om2d_file(virtual_run_dir);
             if exist(fr, 'file') ~= 2
-                why = sprintf('this run has no 2-D results (%s)', fr);
+                why = sprintf('this run has no 2D results (%s)', fr);
                 return;
             end
             if exist(fv, 'file') ~= 2
-                why = sprintf('the 3-D to 2-D run has no 2-D results (%s)', fv);
+                why = sprintf('the 3D to 2D run has no 2D results (%s)', fv);
                 return;
             end
             m3 = fileparts(fr);
@@ -195,8 +195,9 @@ classdef rabbit_virtual2d
 
         function t = zero_line(C)
             %% The zero gap in one line, for the AP tab's note
-            t = sprintf(['Zero gap %.2f ms (map difference %.2f ms minus upstroke-time difference %.2f ms, ' ...
-                'median over %d shared pixels)'], C.C_ms, C.D_ms, C.U_ms, C.n);
+            t = sprintf(['Zero gap %.2f ms, the constant between the two maps'' zeros: per shared pixel the map ' ...
+                'difference minus the upstroke-time difference, median over %d pixels (medians of the two: %.2f and %.2f ms)'], ...
+                C.C_ms, C.n, C.D_ms, C.U_ms);
         end
 
         function fig = zero_figure(C, why)
@@ -205,10 +206,10 @@ classdef rabbit_virtual2d
             vis = 'on';
             if strcmp(getenv('OM_APP_HEADLESS'), '1'), vis = 'off'; end
             delete(findall(groot, 'Tag', 'viewer_virtual_zero_fig'));
-            fig = figure('Name', '3-D to 2-D: zero', 'NumberTitle', 'off', 'Tag', 'viewer_virtual_zero_fig', ...
+            fig = figure('Name', '3D to 2D: zero', 'NumberTitle', 'off', 'Tag', 'viewer_virtual_zero_fig', ...
                 'Visible', vis, 'Color', 'w', 'MenuBar', 'none', 'ToolBar', 'none', 'Position', [100 100 760 560]);
             if isempty(C)
-                lines = {'The 3-D to 2-D comparison could not be made:', why};
+                lines = {'The 3D to 2D comparison could not be made:', why};
             else
                 lines = rabbit_virtual2d.zero_text(C);
             end

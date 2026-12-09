@@ -2481,7 +2481,7 @@ classdef rabbit_reconstruction_ui < handle
                 end
                 choice = uiconfirm(obj.host.opticalmappingUIFigure, sprintf(['Redo the projection of run %s? ' ...
                     'The earlier projection is kept in %s. The sparse model, mesh and cameras are reused. ' ...
-                    '3-D processing of the raw frames is also redone (about 2-5 min; seconds if nothing changed).'], ...
+                    '3D processing of the raw frames is also redone (about 2-5 min; seconds if nothing changed).'], ...
                     run_id, rabbit_reconstruction_tab.display_path(archive_rel)), 'Redo projection', ...
                     'Options', {'Redo projection', 'Cancel'}, 'DefaultOption', 1, 'CancelOption', 2);
                 if ~strcmp(choice, 'Redo projection')
@@ -3877,9 +3877,9 @@ classdef rabbit_reconstruction_ui < handle
                     % the user only needs to know the view is remembered.
                     if isfield(d, 'view_identity') && isstruct(d.view_identity) && ...
                             isfield(d.view_identity, 'camera_bound') && d.view_identity.camera_bound
-                        view_text = 'The 3-D view used for the selection is remembered for Apply.';
+                        view_text = 'The 3D view used for the selection is remembered for Apply.';
                     else
-                        view_text = 'The 3-D view is remembered when you make the selection.';
+                        view_text = 'The 3D view is remembered when you make the selection.';
                     end
                     line = sprintf('%s %s', line, view_text);
                 end
@@ -9330,7 +9330,7 @@ classdef rabbit_reconstruction_ui < handle
                     tip = ['Project the activation map onto the selected run''s mesh again (WEIFR). ' ...
                         'The earlier projection is kept in outputs/reprojection_NN.'];
                 case 'ReconstructionVisualiseButton'
-                    tip = 'Open the linked 3-D viewer for the selected run.';
+                    tip = 'Open the linked 3D viewer for the selected run.';
                 case 'ReconstructionCheckToolsButton'
                     tip = 'Check that every tool path is set and each tool can be found.';
                 case 'ReconstructionCitationsButton'
@@ -9348,9 +9348,9 @@ classdef rabbit_reconstruction_ui < handle
                 case {'TouchupApplyButton', 'IntensityApplyButton', 'AreaApplyButton', 'SmoothApplyButton'}
                     tip = 'Save the previewed result as a new copy. The source file is not changed.';
                 case 'AreaSelectButton'
-                    tip = 'Draw the area to remove in the 3-D view.';
+                    tip = 'Draw the area to remove in the 3D view.';
                 case 'SmoothSelectButton'
-                    tip = 'Click the centre of the area to smooth in the 3-D view.';
+                    tip = 'Click the centre of the area to smooth in the 3D view.';
                 otherwise
                     tip = '';
             end
@@ -9456,7 +9456,7 @@ classdef rabbit_reconstruction_ui < handle
             try
                 snap = rabbit_om_recipe.snapshot(h);
             catch me
-                warning('rabbit_reconstruction_ui:OmRecipe', 'The 2-D recipe could not be read: %s', me.message);
+                warning('rabbit_reconstruction_ui:OmRecipe', 'The 2D recipe could not be read: %s', me.message);
             end
             if ~(isstruct(snap) && isscalar(snap)), snap = []; end
         end

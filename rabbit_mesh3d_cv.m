@@ -325,7 +325,7 @@ classdef rabbit_mesh3d_cv
             tested = ~isnan(ratio);
             a_t = sum(g.a(tested));
             c2 = rabbit_reconstruction_tab.SIMULTANEOUS_SPEED_MM_PER_MS;
-            spread = struct('basis', sprintf(['3-D: per face, interquartile range of the positions along the CV ' ...
+            spread = struct('basis', sprintf(['3D: per face, interquartile range of the positions along the CV ' ...
                 'direction / of the activation times over a %.2f mm disc, above %.1f mm/ms = nearly at once'], ...
                 r_mm, c_lim), 'view_basis', 'one record for the whole surface (no Views given)', ...
                 'r_mm', r_mm, 'speed_mm_per_ms', c_lim, 'n_faces_tested', nnz(tested), 'n_faces_flagged', nnz(flag), ...
@@ -353,11 +353,11 @@ classdef rabbit_mesh3d_cv
                 end
                 spread.views = names; spread.iqr_ms = iq; spread.warn_below_ms = lim; spread.area_mm2 = ar;
                 if ~isempty(g.cover)
-                    spread.view_basis = sprintf(['per View as the 2-D rule: IQR of the times of every face the ' ...
+                    spread.view_basis = sprintf(['per View as the 2D rule: IQR of the times of every face the ' ...
                         'View sees, weighted by area x cos (its pixel area), below sqrt(that area) / %g ms'], c2);
                 else
                     spread.view_basis = sprintf(['per View, approximate (each face in its largest-weight View ' ...
-                        'only, surface area; not the 2-D rule''s inputs): IQR below sqrt(area) / %g ms'], c2);
+                        'only, surface area; not the 2D rule''s inputs): IQR below sqrt(area) / %g ms'], c2);
                 end
             elseif any(f)
                 spread.area_mm2 = sum(g.a(f));
@@ -539,13 +539,13 @@ classdef rabbit_mesh3d_cv
             act(~g.has) = NaN;
             nz = s.new_zero_ms;
             if ~isfinite(nz)
-                rule = 'New zero not given: cut at 0 as the 2-D button';
+                rule = 'New zero not given: cut at 0 as the 2D button';
                 cut0 = true;
             elseif nz > 0
-                rule = sprintf('after New zero %s ms, as the 2-D button', num2str(nz, 5));
+                rule = sprintf('after New zero %s ms, as the 2D button', num2str(nz, 5));
                 cut0 = true;
             else
-                rule = 'no New zero: the 2-D map has no sub-zero times, none cut';
+                rule = 'no New zero: the 2D map has no sub-zero times, none cut';
                 cut0 = false;
             end
             n_below = nnz(act < 0);
@@ -578,7 +578,7 @@ classdef rabbit_mesh3d_cv
             if isscalar(s_med) && isfinite(s_med) && s_med > 0
                 pm = rabbit_mesh3d_cv.pixel_mm(px, g);
                 b = max(1, round(s_med / median(pm(g.has), 'omitnan')));
-                src = 'from the 2-D pixel size / the mesh pixel size';
+                src = 'from the 2D pixel size / the mesh pixel size';
             end
         end
 

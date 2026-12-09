@@ -34,37 +34,39 @@ classdef rabbit_viewer3d
     properties (Constant)
         % Fixed names used in every label, popup, legend, caption and CSV
         LABELS = struct( ...
-            'app2d', '2-D (app)', ...
-            'cross', '2-D projected (cross-check)', ...
-            'd3', '3-D processed', ...
-            'd3_first', '3-D processed (on the heart''s surface)', ...
-            'showing_3d', 'Showing: 3-D processed (on the heart''s surface)', ...
-            'showing_cross', 'Showing: 2-D projected (cross-check)', ...
+            'app2d', '2D (app)', ...
+            'cross', '2D projected (cross-check)', ...
+            'd3', '3D processed', ...
+            'd3_first', '3D processed (on the heart''s surface)', ...
+            'showing_3d', 'Showing: 3D processed (on the heart''s surface)', ...
+            'showing_cross', 'Showing: 2D projected (cross-check)', ...
             'speed_image', 'image-plane speed (m/s)', ...
             'speed_tilt', 'image-plane speed, tilt-corrected (m/s)', ...
             'speed_surface', 'speed on the surface (m/s)', ...
             'speed_apparent', 'apparent speed on the surface (m/s), not CV', ...
             'cv_title_3d', 'CV: speed on the surface', ...
             'cut_legend', 'Black line: atria cut. Dark grey: inside of the wall. Light grey: no value.', ...
-            'align_status', '3-D: Views blended, on the surface, rim kept; 2-D: each View alone, image plane.', ...
+            'align_status', '3D: Views blended, on the surface, rim kept; 2D: each View alone, image plane.', ...
             'seed_same', 'The seed has the same time in both by construction.', ...
             'seed_differs', 'Both maps start at the averaged window (df/dt or peak); the seed times may differ.', ...
             'align_no_data', 'grey/blank: no data or cut away', ...
-            'align_cv_3d', 'from 3-D activation', ...
-            'align_cv_3d_full', 'image-plane speed from the 3-D activation, computed as in the 2-D app', ...
-            'align_tip_head', 'While aligned with 2-D:', ...
+            'align_cv_3d', 'from 3D activation', ...
+            'align_cv_3d_full', 'image-plane speed from the 3D activation, computed as in the 2D app', ...
+            'align_tip_head', 'While aligned with 2D:', ...
             'arrows_hidden', 'arrows hidden while aligned', ...
             'ap_x', 'Time in the averaged beat (ms, 0 = map zero)', ...
             'ap_y', 'Mean of locally normalised traces, rescaled 0-1', ...
-            'no_om2d', ['No 2-D results were saved with this run; Redo projection with the recording loaded ' ...
+            'no_om2d', ['No 2D results were saved with this run; Redo projection with the recording loaded ' ...
                 'to compare.'], ...
-            'virtual', '3-D to 2-D (virtual)', ...
-            'virtual_box', 'Compare with 3-D to 2-D', ...
-            'virtual_title', 'Averaged AP: ROI 1, 2-D and 3-D to 2-D', ...
+            'real', 'Raw to 2D', ...
+            'virtual', '3D to 2D', ...
+            'virtual_what', '3D to 2D: the 3D data imaged back into the Views and processed as a recording.', ...
+            'virtual_box', 'Compare with 3D to 2D', ...
+            'virtual_title', 'Averaged AP, ROI 1: Raw to 2D and 3D to 2D', ...
             'virtual_x', 'Time in the averaged window (ms, 0 = window start)', ...
             'views', {{'View1', 'View2', 'View3', 'View4'}})
         COL_2D = [0 0 0];               % 2-D (app) curves
-        COL_VIRTUAL = [0.85 0.45 0.05]; % 3-D to 2-D (virtual) curves (dashed)
+        COL_VIRTUAL = [0.9 0.62 0];     % 3D to 2D curves (as the paper figure)
         COL_3D = [0 0.45 0.74];         % 3-D processed curves
         COL_CROSS = [0.5 0.5 0.5];      % cross-check curves (dashed)
         INSIDE_GREY = [0.45 0.45 0.45]; % inside of the wall, darker than the no-value grey
@@ -130,7 +132,7 @@ classdef rabbit_viewer3d
             src_set.made_3d = ok3;
             src_set.why_3d = why3;
             src_set.note = '';
-            if ~ok3, src_set.note = sprintf('3-D maps: not made (%s)', why3); end
+            if ~ok3, src_set.note = sprintf('3D maps: not made (%s)', why3); end
             if strcmp(name, '3d')
                 src_set.label = L.d3;
                 src_set.header = L.showing_3d;
@@ -312,11 +314,11 @@ classdef rabbit_viewer3d
             sx = rabbit_viewer3d.source_set(run_dir, 'cross');
             A = struct('ok', false, 'why', '', 'run_dir', char(run_dir));
             if exist(s3.om2d, 'file') ~= 2
-                A.why = 'Align needs the 2-D results saved with the run (om2d.mat); Redo projection with the recording loaded.';
+                A.why = 'Align needs the 2D results saved with the run (om2d.mat); Redo projection with the recording loaded.';
                 return;
             end
             if exist(s3.align, 'file') ~= 2
-                A.why = 'Align needs the 3-D processed set (align_3d.mat); Redo projection.';
+                A.why = 'Align needs the 3D processed set (align_3d.mat); Redo projection.';
                 return;
             end
             cv_man = fullfile(sx.proj_dir, 'cv_reprojection_manifest.json');
@@ -525,14 +527,14 @@ classdef rabbit_viewer3d
             if strcmp(q, 'cv')
                 % One short line, e.g. 'from 3-D activation; range 5-95 % of 2-D'
                 % (the bar names the quantity: image-plane speed)
-                note = strrep(st.cv_note, 'of the 2-D map', 'of 2-D');
+                note = strrep(st.cv_note, 'of the 2D map', 'of 2D');
                 line2 = {};
                 if strcmp(layer, '3d'), line2{end+1} = L.align_cv_3d; end
                 if ~isempty(note), line2{end+1} = note; end
                 if ~isempty(line2), parts{end+1} = strjoin(line2, '; '); end
             end
             if strcmp(q, 'video') && strcmp(layer, '3d') && st.A.video.l3d_series
-                parts{1} = [parts{1} '; averaged-beat series (no 3-D video)'];
+                parts{1} = [parts{1} '; averaged-beat series (no 3D video)'];
             end
         end
 
@@ -724,7 +726,7 @@ classdef rabbit_viewer3d
             if isgraphics(wait), delete(wait); end
             if ~S.has2d && ~S.has3d
                 why = {L.no_om2d};
-                if ~isempty(S.why3), why{end+1} = sprintf('3-D maps: not made (%s).', S.why3); end
+                if ~isempty(S.why3), why{end+1} = sprintf('3D maps: not made (%s).', S.why3); end
                 uicontrol(tab, 'Style', 'text', 'String', why, 'Units', 'normalized', ...
                     'Position', [0.1 0.45 0.8 0.1], 'BackgroundColor', bg, 'Tag', 'viewer_signals_empty');
                 setappdata(tab, 'viewer3d_signals', struct('S', S, 'empty', true));
@@ -993,18 +995,18 @@ classdef rabbit_viewer3d
             L = rabbit_viewer3d.LABELS;
             [on, C] = rabbit_viewer3d.virtual_state(st);
             if on && ~isempty(C)
-                % Compare with 3-D to 2-D: the map pixels of both runs
-                sets = {C.apd_real(:), ones(numel(C.apd_real), 1), [L.app2d ': share of map pixels'], ...
-                    rabbit_viewer3d.COL_2D, '-', '2d'; ...
+                % Compare with 3D to 2D: the map pixels of both runs, real filled
+                sets = {C.apd_real(:), ones(numel(C.apd_real), 1), [L.real ': share of map pixels'], ...
+                    rabbit_viewer3d.COL_2D, '-', '2d', true; ...
                     C.apd_virtual(:), ones(numel(C.apd_virtual), 1), [L.virtual ': share of map pixels'], ...
-                    rabbit_viewer3d.COL_VIRTUAL, '--', 'virtual'};
-                who = {'2-D', '% of pixels'; '3-D to 2-D', '% of pixels'};
+                    rabbit_viewer3d.COL_VIRTUAL, '-', 'virtual', false};
+                who = {'Raw to 2D', '% of pixels'; '3D to 2D', '% of pixels'};
             else
                 sets = {S.apd2d(:), ones(numel(S.apd2d), 1), [L.app2d ': share of map pixels (all Views)'], ...
-                    rabbit_viewer3d.COL_2D, '-', '2d'; ...
-                    S.apd3(:), S.area(:), [L.d3 ': share of surface area'], rabbit_viewer3d.COL_3D, '-', '3d'; ...
-                    S.apdx(:), S.area(:), [L.cross ': share of surface area'], rabbit_viewer3d.COL_CROSS, '--', 'cross'};
-                who = {'2-D', '% of pixels'; '3-D', '% of area'; 'cross-check', '% of area'};
+                    rabbit_viewer3d.COL_2D, '-', '2d', false; ...
+                    S.apd3(:), S.area(:), [L.d3 ': share of surface area'], rabbit_viewer3d.COL_3D, '-', '3d', false; ...
+                    S.apdx(:), S.area(:), [L.cross ': share of surface area'], rabbit_viewer3d.COL_CROSS, '--', 'cross', false};
+                who = {'2D', '% of pixels'; '3D', '% of area'; 'cross-check', '% of area'};
             end
             rabbit_viewer3d.hist_draw(st.hist_ax, sets, who, S.apd_name);
         end
@@ -1184,11 +1186,11 @@ classdef rabbit_viewer3d
                 m2 = NaN; m3 = NaN;
                 if ~isempty(pix) && ~isempty(S.apd2d), m2 = median(S.apd2d(pix), 'omitnan'); end
                 if ~isempty(fw) && ~isempty(S.apd3), m3 = rabbit_viewer3d.weighted_median(S.apd3(fw), fs); end
-                note = sprintf('map median over ROI %d: 2-D %s ms / 3-D %s ms', k, ...
+                note = sprintf('map median over ROI %d: 2D %s ms / 3D %s ms', k, ...
                     rabbit_viewer3d.num_text(m2), rabbit_viewer3d.num_text(m3));
             end
             if ~S.has2d, note = strtrim([note ' ' L.no_om2d]); end
-            if ~S.has3d && ~isempty(S.why3), note = strtrim(sprintf('%s 3-D maps: not made (%s).', note, S.why3)); end
+            if ~S.has3d && ~isempty(S.why3), note = strtrim(sprintf('%s 3D maps: not made (%s).', note, S.why3)); end
         end
 
         function [curves, note] = picked_curves(S, f)
@@ -1215,11 +1217,11 @@ classdef rabbit_viewer3d
                 vk = S.rows(k).view;
                 views(end+1) = vk; %#ok<AGROW>
                 beat = median(S.act2d(p), 'omitnan') + S.zero2;
-                name = sprintf('2-D: View%d pixels (%d)', vk, n2);
+                name = sprintf('2D: View%d pixels (%d)', vk, n2);
                 if known && ~any(used == vk)
                     why = 'angle or mask';
                     if numel(S.dropped_view) >= f && S.dropped_view(f) == vk, why = 'left out'; end
-                    name = sprintf('%s, not used in 3-D (%s)', name, why);
+                    name = sprintf('%s, not used in 3D (%s)', name, why);
                 end
                 cu = rabbit_viewer3d.make_curve(S, '2d', double(S.O.time_s(:)'), v2, [], beat, S.zero2, ...
                     name, rabbit_viewer3d.COL_2D, rabbit_viewer3d.pick_style(numel(views)));
@@ -1235,19 +1237,19 @@ classdef rabbit_viewer3d
                 curves(end+1) = cu;
                 apd_f = NaN;
                 if numel(S.apd3) >= f, apd_f = S.apd3(f); end
-                note = sprintf('%s = %s ms on the 3-D map at this face', S.apd_name, rabbit_viewer3d.num_text(apd_f));
+                note = sprintf('%s = %s ms on the 3D map at this face', S.apd_name, rabbit_viewer3d.num_text(apd_f));
                 if S.apd_own_series, note = [note ' (the APD map has map filters of its own)']; end
             end
             % View names joined with and; add appends a sentence to the note
             vnames = @(v) strjoin(cellfun(@(x) sprintf('View%d', x), num2cell(sort(v)), 'UniformOutput', false), ' and ');
             add = @(n, s) strtrim(regexprep([regexprep(n, '\.\s*$', '') '. ' s], '^\. ', ''));
-            if isempty(views), note = add(note, 'No 2-D pixel at this face.'); end
+            if isempty(views), note = add(note, 'No 2D pixel at this face.'); end
             if known && numel(used) >= 2
-                note = add(note, sprintf('3-D blends %s.', vnames(used)));
+                note = add(note, sprintf('3D blends %s.', vnames(used)));
             elseif known && isscalar(used)
-                note = add(note, sprintf('3-D uses %s.', vnames(used)));
+                note = add(note, sprintf('3D uses %s.', vnames(used)));
             elseif known
-                note = add(note, 'No View weight at this face in 3-D.');
+                note = add(note, 'No View weight at this face in 3D.');
             elseif numel(views) >= 2
                 note = add(note, sprintf('Seen by %s.', vnames(views)));
             end
@@ -1541,7 +1543,7 @@ classdef rabbit_viewer3d
             lim = rabbit_viewer3d.field_or(O, 'limits', struct());
             if isstruct(lim) && isfield(lim, 'cv'), cl = double(lim.cv(:)'); end
             if numel(cl) == 2 && all(isfinite(cl)) && cl(2) > cl(1)
-                note = 'range of the 2-D app';
+                note = 'range of the 2D app';
                 return;
             end
             cl = [];
@@ -1549,7 +1551,7 @@ classdef rabbit_viewer3d
             if isempty(v), return; end
             cl = prctile(v, [5 95]);
             if ~(cl(2) > cl(1)), cl = cl(1) + max(0.05 * abs(cl(1)), 0.01) * [-1 1]; end
-            note = 'range 5-95 % of the 2-D map';
+            note = 'range 5-95 % of the 2D map';
         end
 
         function img = stored_or(W, name, hw, vals, A)
@@ -1927,7 +1929,7 @@ classdef rabbit_viewer3d
             legend(ax, 'off');
             hold(ax, 'on');
             ylim(ax, [-0.05 1.15]);
-            sets = {C.ap_real, L.app2d, rabbit_viewer3d.COL_2D, '-', '2d'; ...
+            sets = {C.ap_real, L.real, rabbit_viewer3d.COL_2D, '-', '2d'; ...
                 C.ap_virtual, L.virtual, rabbit_viewer3d.COL_VIRTUAL, '--', 'virtual'};
             h = gobjects(0);
             for r = 1:2
@@ -1936,13 +1938,13 @@ classdef rabbit_viewer3d
                 name = sets{r, 2};
                 if isfinite(cu.apd), name = sprintf('%s: %s %.0f ms', name, C.apd_name, cu.apd); end
                 h(end+1) = plot(ax, cu.t * 1000, cu.v, 'Color', sets{r, 3}, 'LineStyle', sets{r, 4}, ...
-                    'LineWidth', 1.3, 'Tag', ['viewer_ap_curve_' sets{r, 5}], 'DisplayName', name); %#ok<AGROW>
+                    'LineWidth', 1.6, 'Tag', ['viewer_ap_curve_' sets{r, 5}], 'DisplayName', name); %#ok<AGROW>
             end
             if ~isempty(h), legend(ax, h, 'Location', 'northeast', 'Interpreter', 'none', 'AutoUpdate', 'off'); end
             xlabel(ax, L.virtual_x);
             ylabel(ax, L.ap_y);
             title(ax, L.virtual_title, 'FontWeight', 'normal', 'Interpreter', 'none');
-            note = rabbit_virtual2d.zero_line(C);
+            note = [L.virtual_what ' ' rabbit_virtual2d.zero_line(C)];
             if numel(h) < 2, note = [note '; ROI 1 curve missing in one run']; end
             set(st.note, 'String', note);
         end
@@ -1954,7 +1956,7 @@ classdef rabbit_viewer3d
         end
 
         function hist_draw(ax, sets, who, apd_name)
-            %% Shares of the sets (rows: values, weights, name, colour, style, tag) in 2 ms bins, medians dotted
+            %% Shares of the sets (rows: values, weights, name, colour, style, tag, filled) in 2 ms bins, medians dashed
             % who: per set, the short name and the weighting used in the
             % note on values outside the axis
             delete(allchild(ax));   % the marks are hidden handles: cla would leave them
@@ -2003,17 +2005,22 @@ classdef rabbit_viewer3d
                     [~, ~, bin] = histcounts(v(ok), edges);
                     wo = w(ok);
                     share = 100 * accumarray(bin(bin > 0), wo(bin > 0), [numel(edges) - 1, 1]) / sum(wo);
+                    if size(sets, 2) >= 7 && sets{r, 7}
+                        [xs, ys] = stairs(edges, [share; share(end)]);
+                        patch(ax, [xs(1); xs; xs(end)], [0; ys; 0], [0.79 0.79 0.79], 'EdgeColor', 'none', ...
+                            'HandleVisibility', 'off', 'Tag', ['viewer_hist_fill_' sets{r, 6}]);
+                    end
                     h(end+1) = stairs(ax, edges, [share; share(end)], 'Color', sets{r, 4}, ...
-                        'LineStyle', sets{r, 5}, 'LineWidth', 1.2, 'DisplayName', sets{r, 3}, ...
+                        'LineStyle', sets{r, 5}, 'LineWidth', 1.4, 'DisplayName', sets{r, 3}, ...
                         'Tag', ['viewer_hist_' sets{r, 6}]); %#ok<AGROW>
                     md = rabbit_viewer3d.weighted_median(v(ok), w(ok));
-                    xl = line(ax, md * [1 1], [0 max(share)], 'Color', sets{r, 4}, 'LineStyle', ':', ...
+                    xl = line(ax, md * [1 1], [0 1.1 * max(share)], 'Color', sets{r, 4}, 'LineStyle', '--', ...
                         'Tag', ['viewer_hist_median_' sets{r, 6}], 'HandleVisibility', 'off');
                     xl.UserData = md;
                 end
             end
             if ~isempty(h), legend(ax, h, 'Location', 'southoutside', 'Interpreter', 'none', 'FontSize', 7); end
-            xlab = sprintf('%s (ms); 2 ms bins, dotted: medians', apd_name);
+            xlab = sprintf('%s (ms); 2 ms bins, dashed: medians', apd_name);
             if numel(xr) == 2 && xr(2) > xr(1)
                 xlim(ax, xr);
                 if ~isempty(out_txt)

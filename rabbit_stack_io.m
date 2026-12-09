@@ -167,7 +167,7 @@ classdef rabbit_stack_io
                         sz = info.PrimaryData.Size;
                         if numel(sz) > 3
                             error('analyse_om:Recordings:MultiChannel', ...
-                                'FITS stack must be 2-D or 3-D (single-channel); got %d dimensions %s - rejected.', ...
+                                'FITS stack must be 2D or 3D (single-channel); got %d dimensions %s - rejected.', ...
                                 numel(sz), mat2str(sz));
                         end
                         if numel(sz) == 2
@@ -199,7 +199,7 @@ classdef rabbit_stack_io
                             fr = imread(input, k);
                             if ndims(fr) ~= 2
                                 error('analyse_om:Recordings:Not2D', ...
-                                    'TIFF page is not 2-D: page %d of %s', k, input);
+                                    'TIFF page is not 2D: page %d of %s', k, input);
                             end
                             if isempty(first), first = fr; end
                             mip = rabbit_stack_io.add_to_mip(mip, fr);
@@ -470,7 +470,7 @@ classdef rabbit_stack_io
             if ~isempty(other)
                 shown = other(1:min(5, numel(other)));
                 error('analyse_om:Recordings:NonTiffFiles', ...
-                    'Folder contains non-TIFF files (only 2-D TIFF frames are accepted): %s', ...
+                    'Folder contains non-TIFF files (only 2D TIFF frames are accepted): %s', ...
                     strjoin(shown, ', '));
             end
             img_names = rabbit_stack_io.natsort_names(names(isimg));
@@ -482,7 +482,7 @@ classdef rabbit_stack_io
             info = imfinfo(p);
             if numel(info) > 1
                 error('analyse_om:Recordings:MultiPageInFolder', ...
-                    'Frame file is multi-page; expected 2-D frames in a folder: %s', p);
+                    'Frame file is multi-page; expected 2D frames in a folder: %s', p);
             end
             if info(1).SamplesPerPixel ~= 1
                 error('analyse_om:Recordings:MultiChannel', ...
@@ -491,11 +491,11 @@ classdef rabbit_stack_io
             fr = imread(p);
             if ndims(fr) ~= 2
                 error('analyse_om:Recordings:Not2D', ...
-                    'Frame is not 2-D: %s', p);
+                    'Frame is not 2D: %s', p);
             end
             if ~isempty(first) && (size(fr, 1) ~= size(first, 1) || size(fr, 2) ~= size(first, 2))
                 error('analyse_om:Recordings:FrameDims', ...
-                    'Frame 2-D dimensions differ from the first frame (%dx%d): %s', ...
+                    'Frame 2D dimensions differ from the first frame (%dx%d): %s', ...
                     size(first, 1), size(first, 2), p);
             end
         end
@@ -514,7 +514,7 @@ classdef rabbit_stack_io
                 fr = imread(file, k);
                 if ndims(fr) ~= 2
                     error('analyse_om:Recordings:Not2D', ...
-                        'TIFF page is not 2-D: page %d of %s', k, file);
+                        'TIFF page is not 2D: page %d of %s', k, file);
                 end
                 frames{k} = fr;
             end
@@ -533,7 +533,7 @@ classdef rabbit_stack_io
                 stack = fitsread(file);
             else
                 error('analyse_om:Recordings:MultiChannel', ...
-                    'FITS stack must be 2-D or 3-D (single-channel); got %d dimensions %s - rejected.', ...
+                    'FITS stack must be 2D or 3D (single-channel); got %d dimensions %s - rejected.', ...
                     numel(sz), mat2str(sz));
             end
         end
@@ -579,7 +579,7 @@ classdef rabbit_stack_io
             b = rabbit_stack_io.normalize_mip(mip_b);
             if ~isequal(size(a), size(b))
                 error('analyse_om:Recordings:DimsMismatch', ...
-                    'Combined display requires equal 2-D dimensions (got %dx%d and %dx%d).', ...
+                    'Combined display requires equal 2D dimensions (got %dx%d and %dx%d).', ...
                     size(a, 1), size(a, 2), size(b, 1), size(b, 2));
             end
             c = max(a, b);
