@@ -96,7 +96,7 @@ end
 psurf = struct('type', {'square'}, 'c', {[0 0 0]}, 'r', {20}, 'value', {[]});
 pc = make_scene(root, 'plane', pl_pts, pl_faces, pcams, psurf, act);
 rp = rabbit_rhythm_reproject.run(pc.canvas, pc.json_path, 'ColmapDir', pc.colmap_dir, ...
-    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview');
+    'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'WeightRule', 'rhythm');   % L3 checks RHYTHM's weights
 op = rp.multiview_operator;
 cp = centroids(pl_pts, pl_faces);
 truth_p = act(cp);
@@ -381,7 +381,7 @@ comp = cat(3, 0.3 * ones(size(speed)), 0.4 * ones(size(speed)));
 comp(repmat(~isfinite(speed), 1, 1, 2)) = NaN;
 rc_own = rabbit_rhythm_reproject.run(speed, pc.json_path, 'ColmapDir', pc.colmap_dir, ...
     'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'Quantity', 'cv_speed', ...
-    'CvComponents', comp);
+    'CvComponents', comp, 'WeightRule', 'rhythm');
 rc_op = rabbit_rhythm_reproject.run(speed, pc.json_path, 'ColmapDir', pc.colmap_dir, ...
     'MeshFile', pc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'Quantity', 'cv_speed', ...
     'CvComponents', comp, 'MultiviewOperator', op);

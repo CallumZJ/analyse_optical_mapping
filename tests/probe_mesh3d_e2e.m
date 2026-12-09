@@ -31,8 +31,8 @@ function probe_mesh3d_e2e
 %   OM_E2E_STEPS    (optional) 'all' (default) or 'p1' (P1 only)
 %   OM_E2E_BEATS    (optional) 'first:last', the beats typed in the beat
 %                   averaging window (default all beats found)
-%   OM_E2E_ZERO     (optional, sinus) the typed New zero in ms (default 77);
-%                   0 skips the step, for a map already zero-based
+%   OM_E2E_ZERO     (optional) the typed New zero in ms, for any profile
+%                   (unset: 77 for sinus, none for paced); 0 skips the step
 %   OM_E2E_REDO     (optional) the Redo projection choice for P1: 'Map only'
 %                   (default) or 'Map and video'
 % Needs OM_APP_HEADLESS=1 and MATLAB_PREFDIR.
@@ -234,8 +234,8 @@ app.mapmethod.Value = '3';
 app.mappercentage.Value = 100;
 feval(app.generatemap.ButtonPushedFcn, app.generatemap, []);
 zero_typed = getenv('OM_E2E_ZERO'); % ms
-if isempty(zero_typed), zero_typed = '77'; end
-if strcmp(cfg.profile, 'sinus') && str2double(zero_typed) ~= 0
+if isempty(zero_typed) && strcmp(cfg.profile, 'sinus'), zero_typed = '77'; end
+if ~isempty(zero_typed) && str2double(zero_typed) ~= 0
     headless_push('inputdlg', {zero_typed});
     feval(app.newzeromap.ButtonPushedFcn, app.newzeromap, []);
 end
