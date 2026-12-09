@@ -47,7 +47,7 @@ classdef rabbit_multiview_projection
             % DisagreeMs, PixelWeights (1 x nv cell or {}).
             % op: struct with M (nF x sum of pixels), the per-view parts,
             % weights, theta, edge weights, flags and timings. Kept for the
-            % 3-D processing: cams; Sraw{v}, each view's pixel coverage
+            % 3D processing: cams; Sraw{v}, each view's pixel coverage
             % before pixel weights and row normalisation (visible faces
             % only); visible (nF x nv); z, centroid depths (nF x nv,
             % camera units).
@@ -223,8 +223,8 @@ classdef rabbit_multiview_projection
 
         function op = leave_one_out_values(op, A)
             %% Leave-one-out on given per-view values A (nF x nv, NaN = no value)
-            % Same loop and rule as leave_one_out. A comes from the 2-D
-            % maps (per_view) or from each view's own 3-D activation. With
+            % Same loop and rule as leave_one_out. A comes from the 2D
+            % maps (per_view) or from each view's own 3D activation. With
             % two views both are equally far from the other, so the
             % lower-weight view is dropped. loo_dropped (nF x nv): the
             % face-view pairs dropped here.
@@ -610,7 +610,7 @@ classdef rabbit_multiview_projection
         function S = face_pixels(c, pts, cells, faces, U, V, nr, nc)
             %% Supersampled pixel coverage of faces in one view (nF x pixels, rows sum to the share in frame)
             % n x n equal-area sub-triangle centroids per face, n so that
-            % samples are at most half a pixel apart; each 3-D sample is
+            % samples are at most half a pixel apart; each 3D sample is
             % sent through the camera to its nearest pixel.
             nF = size(cells, 1);
             if isempty(faces)

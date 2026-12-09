@@ -34,7 +34,7 @@ classdef rabbit_rhythm_reproject < handle
     %   map, the CV vectors and every OM frame go through the same
     %   face x pixel matrix. Records from older methods still open.
     %
-    % Canvas un-mapping (view1/view4 mirror handling):
+    % Canvas un-mapping (View1/View4 mirror handling):
     %   The activation map lives on the 4-view canvas built by
     %   apply_regions in analyse_optical_mapping from unmirrored source
     %   crops (region_bounds_src, Nx4 [row1 col1 row2 col2], 1-based,
@@ -134,7 +134,7 @@ classdef rabbit_rhythm_reproject < handle
         TRIM_SECTOR_DEG = 10;
         TRIM_MARGIN_MM = 0;
         % The per-view activation consistency warns when the IQR of a
-        % view's directly seen faces is above this times its 2-D IQR
+        % view's directly seen faces is above this times its 2D IQR
         ACTIVATION_IQR_RATIO_WARN = 1.5;
         % A view's camera-image outline match below this counts towards
         % "geometry suspect" (display only; the frame check's own WARN
@@ -718,7 +718,7 @@ classdef rabbit_rhythm_reproject < handle
             result.confidence = rabbit_rhythm_reproject.confidence_record(result.face_class, min_edge_edge, ...
                 result.method);
             % Display only: does each view's projection reproduce its
-            % 2-D map? The IQR of the faces it sees
+            % 2D map? The IQR of the faces it sees
             % directly against the IQR of its map
             if strcmp(quantity, 'activation')
                 result.activation_consistency = rabbit_rhythm_reproject.activation_consistency( ...
@@ -2172,7 +2172,7 @@ classdef rabbit_rhythm_reproject < handle
             %   mesh outside the OM outline above MESH_OUTSIDE_WARN
             %     (mesh_outside_by_view)
             %   directly seen faces spread more than
-            %     ACTIVATION_IQR_RATIO_WARN times the view's 2-D map
+            %     ACTIVATION_IQR_RATIO_WARN times the view's 2D map
             %     (activation_consistency.ratio; activation records only)
             % warnings and next: one ready text each per suspect view.
             r = [];
@@ -2701,7 +2701,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function r = activation_consistency(views, dataProj, viewi, mask, row_views)
-            %% Per view: the IQR of the activation on the faces it sees directly against the IQR of its 2-D map
+            %% Per view: the IQR of the activation on the faces it sees directly against the IQR of its 2D map
             % Display only. views: each
             % ROI row's map as projected (ms); dataProj, viewi, mask: the
             % projection (viewi's last column: the ROI row of a DIRECT
@@ -2712,7 +2712,7 @@ classdef rabbit_rhythm_reproject < handle
             % warnings are View1 to View4, ready to print ('' none).
             lim = rabbit_rhythm_reproject.ACTIVATION_IQR_RATIO_WARN;
             nv = numel(views);
-            % The 2-D map's IQR twice, as projected
+            % The 2D map's IQR twice, as projected
             % (unsmoothed: the ratio's basis) and after the 3 x 3 median the
             % CV step applies (rabbit_cv_map.median3), which the CV tab's
             % near-simultaneous check reads; display only
@@ -2750,7 +2750,7 @@ classdef rabbit_rhythm_reproject < handle
             warnings = {};
             for k = 1:numel(p)
                 if p(k).warn
-                    % both 2-D IQRs named
+                    % both 2D IQRs named
                     warnings{end + 1} = sprintf(['WARN Activation  %s: directly seen faces spread %d ms (IQR) ' ...
                         'against %d ms in its 2D map as projected (unsmoothed; %s ms after the CV step''s 3%s3 ' ...
                         'median)'], ...
@@ -4054,7 +4054,7 @@ classdef rabbit_rhythm_reproject < handle
                 m.cv_direction = result.cv_direction; % method and approximations
             end
             % Each view's directly seen faces
-            % against its 2-D map (activation only; display only)
+            % against its 2D map (activation only; display only)
             if isfield(result, 'activation_consistency') && isstruct(result.activation_consistency)
                 m.activation_consistency = result.activation_consistency;
             end
