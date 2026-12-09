@@ -619,6 +619,7 @@ checks that need no data still run. Their variables:
 | `OM_TEST_REPROJECTION_GOLDEN_ROOT` | probe_camera_view_restore, probe_reprojection_reference, probe_membrane_fit | the reprojection golden run |
 | `OM_TEST_VISUALISE_FIXTURE_ROOT` | probe_visualise_captions | the visualise fixtures |
 | `OM_TEST_JOURNEY_GOLDEN_ROOT`, `OM_TEST_JOURNEY_ATTEMPT_ROOT`, `OM_TEST_JOURNEY_ASSERTIONS` | probe_fresh_and_restore_journeys, `tests/helpers/journey_gui_events.m` (needs the app on screen) | the golden run, an empty folder to work in, and a new file for the check rows |
+| `OM_V2D_REAL`, `OM_V2D_VIRTUAL`, `OM_V2D_EXPECT` (optional) | probe_virtual2d | a real run and the run made from its 3D to 2D recording, each with `om2d.mat`; a JSON file with the expected `n`, `D_ms`, `U_ms`, `C_ms` |
 | `OM_COLMAP_EXE`, `OM_PYCAMSET_CHECKOUT` | probe_tool_path_prefs, probe_rabbit_gui_walk, test_pycamset_calibrate.py | the real tools |
 
 Where the data come from. The golden run is run `20260909T110043_d091bb44`
