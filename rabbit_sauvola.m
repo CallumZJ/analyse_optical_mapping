@@ -25,7 +25,7 @@ function out = rabbit_sauvola(img, window, k)
 % Output:
 %   out: uint8, 255 where the scaled image is above T, else 0
 if ndims(img) ~= 2
-    error('analyse_om:Calibration:Not2D', 'rabbit_sauvola needs a 2-D image.');
+    error('analyse_om:Calibration:Not2D', 'rabbit_sauvola needs a 2D image.');
 end
 window = double(window);
 if mod(window, 2) == 0

@@ -9,7 +9,7 @@ function probe_visualise_face_csv
 % on a copy of a completed run, with a CV map as probe_cv_range.
 %   C1  Save... offers CSV among its file types; a .csv name writes the
 %       per-face data, not a picture
-%   C2  the header: face, activation_ms, cv_image_plane_m_s, cv_surface_m_s,
+%   C2  the header: face, set, activation_ms, cv_image_plane_m_s, cv_surface_m_s,
 %       activation_class, activation_views, cv_class, cv_views,
 %       activation_shown_ms, apd_ms, apd_class, apd_views
 %       (one class and one views column per role); one row per
@@ -102,11 +102,13 @@ txt = txt(strlength(txt) > 0);
 rp = fullfile(run_dir, 'outputs', 'reprojection');
 fa = read_cdf_values(fullfile(rp, 'activation_projected.cdf'));
 n = numel(fa);
-want_head = "face,activation_ms,cv_image_plane_m_s,cv_surface_m_s,activation_class,activation_views,cv_class,cv_views," + ...
-    "activation_shown_ms,apd_ms,apd_class,apd_views";   % R2; D50 columns appended
+want_head = "face,set,activation_ms,cv_image_plane_m_s,cv_surface_m_s,activation_class,activation_views,cv_class,cv_views," + ...
+    "activation_shown_ms,apd_ms,apd_class,apd_views";   % R2; D50 columns appended; the source set after face
 cells = split(txt(2:end), ',');
-results = add(results, 'C2 header with units, one row per face, face = 1..n', txt(1) == want_head && ...
-    size(cells, 1) == n && isequal(str2double(cells(:, 1)), (1:n)'), sprintf('%s; %d rows, %d faces', txt(1), numel(txt) - 1, n));
+want_set = string(rabbit_reconstruction_tab.viewer_set_label('cross'));   % no 3-D set here: the cross-check
+results = add(results, 'C2 header with units, one row per face, face = 1..n, the set named', txt(1) == want_head && ...
+    size(cells, 1) == n && isequal(str2double(cells(:, 1)), (1:n)') && all(cells(:, 2) == want_set), ...
+    sprintf('%s; %d rows, %d faces; set "%s"', txt(1), numel(txt) - 1, n, want_set));
 
 %% C3
 num = @(c) str2double(c);                      % '' -> NaN
@@ -123,17 +125,17 @@ ss = double(w.speed_surface(:)); ss(~(ss > 0)) = NaN;
 same = @(a, b) isequal(isnan(a), isnan(b)) && all(a(~isnan(a)) == b(~isnan(b)));
 names = string(conf.class_names(:));
 results = add(results, 'C3 activation, CV image plane and surface, class: the projection''s values; NaN empty', ...
-    same(num(cells(:, 2)), act) && same(num(cells(:, 3)), cvv) && same(num(cells(:, 4)), ss) && ...
-    all(cells(:, 5) == names(cls)) && all(cells(:, 7) == names(ccls)) && all(cells(isnan(act), 2) == ""), ...
+    same(num(cells(:, 3)), act) && same(num(cells(:, 4)), cvv) && same(num(cells(:, 5)), ss) && ...
+    all(cells(:, 6) == names(cls)) && all(cells(:, 8) == names(ccls)) && all(cells(isnan(act), 3) == ""), ...
     sprintf('%d activation, %d CV, %d surface values; %d faces whose CV class differs from the activation''s', ...
     nnz(~isnan(act)), nnz(~isnan(cvv)), nnz(~isnan(ss)), nnz(cls ~= ccls)));
 
 %% C4
-[oka, why_a, multi_a] = views_ok(cells(:, 6), conf, cls, n);
-[okc, why_c, multi_c] = views_ok(cells(:, 8), cconf, ccls, n);
+[oka, why_a, multi_a] = views_ok(cells(:, 7), conf, cls, n);
+[okc, why_c, multi_c] = views_ok(cells(:, 9), cconf, ccls, n);
 results = add(results, 'C4 activation_views, cv_views: the views each face took that value from, View1-View4; empty when unassigned', oka && okc, ...
     sprintf('activation: %s; CV: %s; DIRECT faces listing more than one view (information): %d activation, %d CV; examples: %s', ...
-    why_a, why_c, multi_a, multi_c, strjoin(unique(cells(cells(:, 8) ~= "", 8))', ', ')));
+    why_a, why_c, multi_a, multi_c, strjoin(unique(cells(cells(:, 9) ~= "", 9))', ', ')));
 
 %% Summary
 n_pass = sum([results.ok]);

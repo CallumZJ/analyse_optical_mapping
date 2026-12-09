@@ -46,7 +46,11 @@ classdef rabbit_multiview_projection
             % with AngleCap, DepthTolerance, MinEdgeEdge, MinEdgeDefault,
             % DisagreeMs, PixelWeights (1 x nv cell or {}).
             % op: struct with M (nF x sum of pixels), the per-view parts,
-            % weights, theta, edge weights, flags and timings.
+            % weights, theta, edge weights, flags and timings. Kept for the
+            % 3-D processing: cams; Sraw{v}, each view's pixel coverage
+            % before pixel weights and row normalisation (visible faces
+            % only); visible (nF x nv); z, centroid depths (nF x nv,
+            % camera units).
             t0 = tic;
             nv = numel(views);
             nF = size(cells, 1);
@@ -55,6 +59,8 @@ classdef rabbit_multiview_projection
             ledge = zeros(nF, nv);
             cand = false(nF, nv);
             S = cell(1, nv);
+            Sraw = cell(1, nv);
+            zcen = nan(nF, nv);
             npix = zeros(1, nv);
             vis_depth = false(nF, nv);
             front_all = false(nF, nv);
@@ -68,6 +74,7 @@ classdef rabbit_multiview_projection
                 [U, V, Z] = rabbit_multiview_projection.project(c, pts);
                 zbuf = rabbit_multiview_projection.zbuffer(U, V, Z, cells, nr, nc);
                 [uc, vc, zc] = rabbit_multiview_projection.project(c, centroids);
+                zcen(:, v) = zc;
                 ray = c.centre(:)' - centroids;
                 ray = ray ./ vecnorm(ray, 2, 2);
                 cth = sum(norms .* ray, 2);
@@ -102,6 +109,7 @@ classdef rabbit_multiview_projection
                 ledge(:, v) = le;
                 % Pixels of the candidate faces
                 Sv = rabbit_multiview_projection.face_pixels(c, pts, cells, find(vis), U, V, nr, nc);
+                Sraw{v} = Sv;
                 pw = double(valid);
                 if ~isempty(o.PixelWeights) && numel(o.PixelWeights) >= v && ~isempty(o.PixelWeights{v})
                     q = o.PixelWeights{v};
@@ -156,6 +164,10 @@ classdef rabbit_multiview_projection
             op.mask_fraction = mask_frac;
             op.centroid_on_mask = centre_on;
             op.capped_only = capped_only;
+            op.cams = cams;
+            op.Sraw = Sraw;
+            op.visible = vis_depth;
+            op.z = zcen;
             op.dropped_view = zeros(nF, 1);
             op.n_dropped = zeros(nF, 1);
             op.one_low_left = false(nF, 1);
@@ -205,8 +217,18 @@ classdef rabbit_multiview_projection
 
         function op = leave_one_out(op, views)
             %% Drop the view furthest from the others' weighted mean while it differs by more than DisagreeMs
-            lim = op.params.DisagreeMs;
             A = rabbit_multiview_projection.per_view(op, views);
+            op = rabbit_multiview_projection.leave_one_out_values(op, A);
+        end
+
+        function op = leave_one_out_values(op, A)
+            %% Leave-one-out on given per-view values A (nF x nv, NaN = no value)
+            % Same loop and rule as leave_one_out. A comes from the 2-D
+            % maps (per_view) or from each view's own 3-D activation. With
+            % two views both are equally far from the other, so the
+            % lower-weight view is dropped. loo_dropped (nF x nv): the
+            % face-view pairs dropped here.
+            lim = op.params.DisagreeMs;
             use = op.used;
             w0 = op.weights;
             nv = size(use, 2);
@@ -240,6 +262,7 @@ classdef rabbit_multiview_projection
             end
             left_one = op.n_dropped > 0 & sum(use, 2) == 1;
             op.one_low_left = left_one & sum(w0 .* use, 2) < 0.5;
+            op.loo_dropped = op.used & ~use;
             op = rabbit_multiview_projection.blend(op, use);
         end
 
@@ -398,7 +421,7 @@ classdef rabbit_multiview_projection
             share = (n_late + n_win) ./ max(1, n_data);
             if strcmp(side, 'late'), how = 'later than'; else, how = 'from'; end
             rec = struct('rule', sprintf(['a pixel more than %g ms %s the median of its 5 x 5 neighbourhood ' ...
-                '(pixels with data), or outside the beat window, is left out of the projection; the 2-D ' ...
+                '(pixels with data), or outside the beat window, is left out of the projection; the 2D ' ...
                 'maps are not changed'], outlier_ms, how), 'outlier_ms', outlier_ms, 'side', side, ...
                 'window_ms', window_ms, 'window_source', window_source, ...
                 'views', {cellstr(names(:)')}, 'n_pixels', n_data, 'n_late', n_late, ...

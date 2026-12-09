@@ -264,11 +264,11 @@ lim4 = findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').CLim;
 % shown, "or clear it for auto"
 w4 = ~isempty(regexp(cap4, 'the top colour = later than the colour range too; type a wider Range \(e\.g\. -?\d+ -?\d+\) or clear it for auto', 'once'));
 w2 = strcmp(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2', 'View3', 'View4'}}, ...
-    'iqr_ms', [4.8 5.2 4.2 4.9])), sprintf('2-D maps: middle half of each view within 4%s5 ms', char(8211))) && ...   % R12: no cause
+    'iqr_ms', [4.8 5.2 4.2 4.9])), sprintf('2D maps: middle half of each view within 4%s5 ms', char(8211))) && ...   % R12: no cause
     isempty(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1'}}, 'iqr_ms', 12))) && ...
     ... % each view's recorded limit, as the CV alert: View2 (12 < 13 ms) only
     strcmp(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2', 'View3', 'View4'}}, ...
-    'iqr_ms', [18.7 12 14.3 22.3], 'warn_below_ms', [15 13 13 20])), '2-D maps: middle half of View2 within 12 ms') && ...   % R12
+    'iqr_ms', [18.7 12 14.3 22.3], 'warn_below_ms', [15 13 13 20])), '2D maps: middle half of View2 within 12 ms') && ...   % R12
     isempty(rabbit_reconstruction_tab.simultaneous_2d_words(struct('views', {{'View1', 'View2'}}, ...
     'iqr_ms', [4.8 5.2], 'warn_below_ms', [3.4 4.0]))) && ...
     strcmp(tab.viewer_range_how('app', 'projected'), 'recorded with the projection, Activation Map tab limits');
@@ -306,7 +306,7 @@ pd.Value = 0; pd.Callback(pd, []);
 l8 = isequal(e1, {'50.7', '147.5'}) && isequal(e2, {'0.00', '1.18'}) && isequal(e3, {'25', '45'}) && ...
     contains(cv_full, sprintf('median %.2f m/s (IQR ', median(cv_f(ck)))) && ...   % the caption's form
     contains(cv_full, 'faces shown), image plane') && ~contains(cv_full, 'Range ') && ...   % the colour range line, no "Range"
-    contains(cv_full, 'come from the 2-D CV maps') && ~contains(cv_full, [char(215) '3 median']) && ...   % no smoothing recorded here: none said
+    contains(cv_full, 'come from the 2D CV maps') && ~contains(cv_full, [char(215) '3 median']) && ...   % no smoothing recorded here: none said
     contains(cv_full, sprintf('colours %s', strjoin(tab.viewer_range_ends(findobj(fig, 'Type', 'axes', 'Tag', 'panel_cv').CLim), char(8211)))) && ...
     ~contains(cv_full, 'over vertices');
 results = add(results, 'L8 range ends with the same decimals; Panel details CV median per face, as the caption', l8, ...
@@ -352,12 +352,15 @@ bad_pd = overlaps(fig);
 pd.Value = 0; pd.Callback(pd, []);
 bad1 = [bad1, strcat({'details: '}, bad_pd)];
 pos = get(fig, 'Position');
-set(fig, 'Position', [pos(1) pos(2) 1050 pos(4)]);
+% Drawn again at 1050 px, as a source switch does: the panels sit in the
+% 'Maps' tab, and headless (no figure windows) a uitab keeps the size it
+% was made with
+fig.Position = [pos(1) pos(2) 1050 pos(4)];
+vis = getappdata(fig, 'reconstruction_vis');
+vis.target_figure = fig;
+[ok7, err7] = tab.visualise_artifacts(vis);
+assert(ok7, err7);
 drawnow;
-if isa(fig.SizeChangedFcn, 'function_handle')
-    % As the window manager does after a resize (headless figures may not)
-    fig.SizeChangedFcn(fig, []);
-end
 [bad2, n2] = overlaps(fig);
 sl_ok2 = slider_fills(fig);
 results = add(results, 'L7 no overlaps between controls, panels and colour bars; slider = panel width', ...
@@ -383,7 +386,7 @@ fid17 = fopen(mj17, 'w', 'n', 'UTF-8'); fwrite(fid17, jsonencode(pm17), 'char');
 fig = open_vis(tab, run_id);
 full_a = strjoin(tab.viewer_caption(fig, 'projected'), ' | ');
 full_c = strjoin(tab.viewer_caption(fig, 'cv'), ' | ');
-want_d = sprintf('WARN View4 spread 3.3%s its 2-D map: directly seen faces IQR 74 ms, 2-D map IQR 22 ms', char(215));
+want_d = sprintf('WARN View4 spread 3.3%s its 2D map: directly seen faces IQR 74 ms, 2D map IQR 22 ms', char(215));
 ok17 = contains(full_a, want_d) && contains(full_a, 'WARN mesh outside the OM outline: ') && ...
     contains(full_c, want_d) && contains(full_c, 'WARN mesh outside the OM outline: ');
 % Panel details off: the live caption keeps at most 4 lines, the tags are short
@@ -394,7 +397,7 @@ close(fig, 'force');
 fid17 = fopen(mj17, 'w', 'n', 'UTF-8'); fwrite(fid17, t17, 'char'); fclose(fid17);
 x = char(215);
 ok17 = ok17 && strcmp(rabbit_reconstruction_tab.warning_tag([want_d ' as projected (unsmoothed) (warn > 1.5' x ')']), ...
-    ['WARN View4 spread 3.3' x ' its 2-D map']) && ...
+    ['WARN View4 spread 3.3' x ' its 2D map']) && ...
     strcmp(rabbit_reconstruction_tab.warning_tag('WARN mesh outside the OM outline: V1 7 % (warn > 10 %; not missing mesh)'), ...
     'WARN mesh outside the OM outline') && ...
     strcmp(rabbit_reconstruction_tab.warning_tag('WARN 8.7 % of faces shown > 1.5 m/s, max 25 m/s: outliers present'), ...

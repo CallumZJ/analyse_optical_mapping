@@ -1957,9 +1957,14 @@ classdef rabbit_reconstruction_ui < handle
                 'apd_map', obj.reconstruction_apd_map(), 'apd_record', obj.reconstruction_apd_record(), ...
                 'frames', frames, 'fps', fps, 'video_note', video_note, ...
                 'activation_source', 'app.processed_data.activation_map', ...
+                'om_recipe', obj.reconstruction_om_recipe(), ...
+                'om_results_2d', obj.reconstruction_om_results_2d(), ...
+                'om_raw', obj.reconstruction_om_raw(), ...
+                'progress_3d', @(frac, msg) obj.reconstruction_progress_3d(progress, run_id, frac, msg), ...
                 'analysis_parameters', struct('note', 'GUI settings at run time')));
             clear progress_cleanup;
             obj.cancel_pending_run_id = '';
+            obj.reconstruction_mesh3d_history(run_id);
             if ~ok
                 if contains(err, 'STATE NOT CONFIRMED')
                     obj.unconfirmed_run_id = run_id;
@@ -2112,9 +2117,14 @@ classdef rabbit_reconstruction_ui < handle
                 'apd_map', obj.reconstruction_apd_map(), 'apd_record', obj.reconstruction_apd_record(), ...
                 'frames', frames, 'fps', fps, 'video_note', video_note, ...
                 'activation_source', 'app.processed_data.activation_map', ...
+                'om_recipe', obj.reconstruction_om_recipe(), ...
+                'om_results_2d', obj.reconstruction_om_results_2d(), ...
+                'om_raw', obj.reconstruction_om_raw(), ...
+                'progress_3d', @(frac, msg) obj.reconstruction_progress_3d(progress, run_id, frac, msg), ...
                 'analysis_parameters', struct('note', 'GUI settings at run time')));
             clear progress_cleanup;
             obj.cancel_pending_run_id = '';
+            obj.reconstruction_mesh3d_history(run_id);
             if ~ok
                 if contains(err, 'STATE NOT CONFIRMED')
                     obj.unconfirmed_run_id = run_id;
@@ -2470,7 +2480,8 @@ classdef rabbit_reconstruction_ui < handle
                     return;
                 end
                 choice = uiconfirm(obj.host.opticalmappingUIFigure, sprintf(['Redo the projection of run %s? ' ...
-                    'The earlier projection is kept in %s. The sparse model, mesh and cameras are reused.'], ...
+                    'The earlier projection is kept in %s. The sparse model, mesh and cameras are reused. ' ...
+                    '3D processing of the raw frames is also redone (about 2-5 min; seconds if nothing changed).'], ...
                     run_id, rabbit_reconstruction_tab.display_path(archive_rel)), 'Redo projection', ...
                     'Options', {'Redo projection', 'Cancel'}, 'DefaultOption', 1, 'CancelOption', 2);
                 if ~strcmp(choice, 'Redo projection')
@@ -2587,9 +2598,14 @@ classdef rabbit_reconstruction_ui < handle
                 'view_numbering', obj.ReconstructionViewNumberingDropDown.Value, ...
                 'activation_state', obj.reconstruction_activation_restore_for(run_id), ...
                 'activation_source', 'app.processed_data.activation_map', ...
+                'om_recipe', obj.reconstruction_om_recipe(), ...
+                'om_results_2d', obj.reconstruction_om_results_2d(), ...
+                'om_raw', obj.reconstruction_om_raw(), ...
+                'progress_3d', @(frac, msg) obj.reconstruction_progress_3d(progress, run_id, frac, msg), ...
                 'analysis_parameters', struct('note', 'GUI settings at run time')));
             clear progress_cleanup;
             obj.cancel_pending_run_id = '';
+            obj.reconstruction_mesh3d_history(run_id);
             if ~ok && redo && ~isempty(archive_rel)
                 err = sprintf('%s The earlier projection is kept in %s; Redo projection tries the projection again.', err, ...
                     rabbit_reconstruction_tab.display_path(archive_rel));
@@ -2723,6 +2739,8 @@ classdef rabbit_reconstruction_ui < handle
             busy_cleanup = onCleanup(@() obj.reconstruction_visualise_done());
             obj.VisualiseStatusText.Value = {sprintf('Loading the files of run %s...', run_id)};
             drawnow;
+            vis.om_keys = obj.reconstruction_om_keys();
+            vis.om_loaded = obj.reconstruction_loaded_recording();   % keys are compared only for this run's recording
             [ok, err, fig] = obj.reconstruction_tab.visualise_artifacts(vis);
             if ~ok
                 obj.VisualiseStatusText.Value = {sprintf('Visualisation failed: %s', err)};
@@ -3859,9 +3877,9 @@ classdef rabbit_reconstruction_ui < handle
                     % the user only needs to know the view is remembered.
                     if isfield(d, 'view_identity') && isstruct(d.view_identity) && ...
                             isfield(d.view_identity, 'camera_bound') && d.view_identity.camera_bound
-                        view_text = 'The 3-D view used for the selection is remembered for Apply.';
+                        view_text = 'The 3D view used for the selection is remembered for Apply.';
                     else
-                        view_text = 'The 3-D view is remembered when you make the selection.';
+                        view_text = 'The 3D view is remembered when you make the selection.';
                     end
                     line = sprintf('%s %s', line, view_text);
                 end
@@ -6725,6 +6743,8 @@ classdef rabbit_reconstruction_ui < handle
                 figure_handles = open_fig;
                 return;
             end
+            vis.om_keys = obj.reconstruction_om_keys();
+            vis.om_loaded = obj.reconstruction_loaded_recording();   % keys are compared only for this run's recording
             [ok, err, fig] = obj.reconstruction_tab.visualise_artifacts(vis);
             if ok && ~isempty(fig)
                 obj.reconstruction_tag_viewer(fig, info.run_id, sig);
@@ -6750,7 +6770,11 @@ classdef rabbit_reconstruction_ui < handle
             % The shown files with their size and time, so a viewer opened
             % before a file changed (e.g. a new projection) is not reused
             sig = '';
-            names = {'fused_ply', 'rebuilt_ply', 'projected_ply'};
+            names = {'fused_ply', 'rebuilt_ply', 'projected_ply', 'mesh3d_manifest'};
+            if isfield(vis, 'projected_ply') && ~isempty(vis.projected_ply)
+                % The 3-D processed set's record, beside the projection
+                vis.mesh3d_manifest = fullfile(fileparts(char(vis.projected_ply)), 'mesh3d', 'mesh3d_manifest.json');
+            end
             for k = 1:numel(names)
                 p = '';
                 if isfield(vis, names{k}), p = char(vis.(names{k})); end
@@ -9306,7 +9330,7 @@ classdef rabbit_reconstruction_ui < handle
                     tip = ['Project the activation map onto the selected run''s mesh again (WEIFR). ' ...
                         'The earlier projection is kept in outputs/reprojection_NN.'];
                 case 'ReconstructionVisualiseButton'
-                    tip = 'Open the linked 3-D viewer for the selected run.';
+                    tip = 'Open the linked 3D viewer for the selected run.';
                 case 'ReconstructionCheckToolsButton'
                     tip = 'Check that every tool path is set and each tool can be found.';
                 case 'ReconstructionCitationsButton'
@@ -9324,9 +9348,9 @@ classdef rabbit_reconstruction_ui < handle
                 case {'TouchupApplyButton', 'IntensityApplyButton', 'AreaApplyButton', 'SmoothApplyButton'}
                     tip = 'Save the previewed result as a new copy. The source file is not changed.';
                 case 'AreaSelectButton'
-                    tip = 'Draw the area to remove in the 3-D view.';
+                    tip = 'Draw the area to remove in the 3D view.';
                 case 'SmoothSelectButton'
-                    tip = 'Click the centre of the area to smooth in the 3-D view.';
+                    tip = 'Click the centre of the area to smooth in the 3D view.';
                 otherwise
                     tip = '';
             end
@@ -9397,6 +9421,100 @@ classdef rabbit_reconstruction_ui < handle
                     obj.reconstruction_cancel_run(run_id);
                 elseif strcmp(obj.cancel_pending_run_id, run_id)
                     obj.reconstruction_tab.request_cancel(run_id);
+                end
+            catch
+            end
+        end
+
+        function go = reconstruction_progress_3d(obj, progress, run_id, frac, msg)
+            % Progress of the 3-D processing in the run's dialog; false
+            % when Cancel was asked for (the stage stops between chunks)
+            go = true;
+            try
+                dlg = progress.dlg;
+                if ~isempty(dlg) && isvalid(dlg)
+                    dlg.Indeterminate = 'off';
+                    dlg.Value = max(0, min(1, frac));
+                    dlg.Message = char(msg);
+                    if dlg.CancelRequested, go = false; end
+                end
+            catch
+            end
+            drawnow limitrate;
+            if strcmp(obj.cancel_pending_run_id, run_id), go = false; end
+        end
+
+        function snap = reconstruction_om_recipe(obj)
+            % The app's recipe of 2-D steps (rabbit_om_recipe), [] when none
+            % (no processed data in the host, or an empty recipe); any other
+            % error is shown as a warning
+            snap = [];
+            h = obj.host;
+            if ~((isobject(h) && isprop(h, 'processed_data')) || (isstruct(h) && isfield(h, 'processed_data')))
+                return;
+            end
+            try
+                snap = rabbit_om_recipe.snapshot(h);
+            catch me
+                warning('rabbit_reconstruction_ui:OmRecipe', 'The 2D recipe could not be read: %s', me.message);
+            end
+            if ~(isstruct(snap) && isscalar(snap)), snap = []; end
+        end
+
+        function res = reconstruction_om_results_2d(obj)
+            % The app's 2-D results for the 3-D set (om2d.mat), [] when none
+            res = [];
+            try
+                res = rabbit_om_recipe.results_2d(obj.host);
+            catch
+            end
+            if ~(isstruct(res) && isscalar(res)), res = []; end
+        end
+
+        function raw = reconstruction_om_raw(obj)
+            % The loaded raw frames; [] after Load workspace, then the
+            % 3-D step reads the file
+            raw = [];
+            try
+                raw = obj.host.data.image_stack;
+            catch
+            end
+            if ~isnumeric(raw), raw = []; end
+        end
+
+        function keys = reconstruction_om_keys(obj)
+            % The app's recipe keys now, so the viewer can say when the
+            % 3-D maps are out of date ([] when there is no recipe)
+            keys = [];
+            snap = obj.reconstruction_om_recipe();
+            if isempty(snap), return; end
+            keys = struct();
+            parts = {'source', 'operator', 'series_act', 'series_apd', 'activation', 'apd', 'cv', 'video'};
+            for k = 1:numel(parts)
+                try
+                    keys.(parts{k}) = rabbit_om_recipe.key(snap, parts{k});
+                catch
+                end
+            end
+        end
+
+        function reconstruction_mesh3d_history(obj, run_id)
+            % History lines of the 3-D processing from its record (status,
+            % why and the step table)
+            try
+                run_dir = obj.reconstruction_tab.run_dir_for(run_id);
+                if isempty(run_dir), return; end
+                mj = fullfile(rabbit_reconstruction_tab.mesh3d_dir(run_dir), 'mesh3d_manifest.json');
+                if exist(mj, 'file') ~= 2, return; end
+                m = jsondecode(fileread(mj));
+                rec = struct('status', '', 'why', '', 'steps_text', {{}});
+                if isfield(m, 'status'), rec.status = m.status; end
+                if isfield(m, 'why'), rec.why = m.why; end
+                if isfield(m, 'steps') && ~isempty(m.steps), rec.steps_text = cellstr(m.steps); end
+                % One History line each: the status, then the step table
+                txt = splitlines(sprintf('Run %s: %s', run_id, obj.reconstruction_tab.mesh3d_note(rec)));
+                for k = 1:numel(txt)
+                    obj.host.history_field.Value{end+1,1} = txt{k};
                 end
             catch
             end

@@ -754,6 +754,12 @@ classdef rabbit_reconstruction_tab < handle
             ms = 80;
         end
 
+        function t = MESH3D_HOW()
+            %% How a 3-D processed map is made, in one line (panel subtitles and (i))
+            t = ['3D processed (on the heart''s surface): raw frames projected, then the 2D steps ' ...
+                'redone on the surface'];
+        end
+
         function ms = SIMULTANEOUS_IQR_MS()
             %% The activation IQR (25-75 %, ms) of a view below which CV is an apparent speed
             % 10 ms, chosen for the rabbit data, not taken from a reference.
@@ -818,7 +824,7 @@ classdef rabbit_reconstruction_tab < handle
             t = '';
             if isstruct(fc) && isfield(fc, 'ambiguous_frames') && ~isempty(fc.ambiguous_frames) && ...
                     isfield(fc, 'ambiguous_turn_deg') && ~isempty(fc.ambiguous_turn_deg)
-                t = sprintf('surface speed rests on the OM pose (uncertain up to %.0f%s)', ...
+                t = sprintf('image-plane speed, tilt-corrected, rests on the OM pose (uncertain up to %.0f%s)', ...
                     max(double(fc.ambiguous_turn_deg(:))), char(176));
             end
         end
@@ -837,7 +843,7 @@ classdef rabbit_reconstruction_tab < handle
             % The record's own words when it has them (text); a count
             % recorded without thousands commas gets them, as format_count
             if isfield(ss, 'text') && ~isempty(ss.text)
-                t = char(ss.text);
+                t = regexprep(char(ss.text), '^surface speed ', 'tilt-corrected speed ');   % the speed glossary's name
                 n = regexp(t, '(?<=left out on )\d{4,}(?= steep)', 'match', 'once');
                 if ~isempty(n)
                     t = strrep(t, ['on ' n ' steep'], ['on ' regexprep(n, '(\d)(?=(\d{3})+$)', '$1,') ' steep']);
@@ -850,7 +856,7 @@ classdef rabbit_reconstruction_tab < handle
             end
             % the count with thousands commas, as format_count
             cnt = regexprep(sprintf('%d', round(double(ss.steep_faces_left_out))), '(\d)(?=(\d{3})+$)', '$1,');
-            t = sprintf('surface speed left out on %s steep faces (correction > %g%s)', cnt, cap, char(215));
+            t = sprintf('tilt-corrected speed left out on %s steep faces (correction > %g%s)', cnt, cap, char(215));
         end
 
         function t = weifr_outlier_lines(pm)
@@ -922,8 +928,20 @@ classdef rabbit_reconstruction_tab < handle
             % a bracket within a bracket ("(CV panel 4,088; see (i))") would
             % leave half of it in the tag
             c = regexprep(c, ';\s*see \(i\)\)', ')');
+            % The 3-D sentences matched below are made in
+            % viewer_cv_simultaneous_3d; change both together
             if startsWith(c, 'Activation nearly simultaneous')
-                t = 'WARN apparent speed, not CV (nearly simultaneous)';
+                % Short so the whole tag fits one line of a CV panel
+                t = 'WARN apparent, not CV';
+                % The 3-D rule on some Views only: "WARN apparent in View3, View4"
+                tk = regexp(c, '^Activation nearly simultaneous in ([^:]+):.*speeds there are apparent', 'tokens', 'once');
+                if ~isempty(tk), t = sprintf('WARN apparent in %s', tk{1}); end
+            elseif contains(c, 'of the surface activates nearly at once') || contains(c, 'of the surface flagged:')
+                % The 3-D CV's flagged share, short so it fits one line:
+                % "WARN 23 % apparent speed"; why is in (i)
+                pct = str2double(regexp(c, '^([\d.]+) %', 'tokens', 'once'));
+                t = 'WARN apparent speed';
+                if isfinite(pct), t = sprintf('WARN %.0f %% apparent speed', pct); end
             elseif contains(c, 'outliers present')
                 tk = regexp(c, '^(?:WARN )?([\d.]+ %) of .*? > ([\d.]+ m/s)', 'tokens', 'once');   % "WARN" may lead the text
                 t = 'WARN outliers present';
@@ -947,16 +965,103 @@ classdef rabbit_reconstruction_tab < handle
             t = 'apparent speed (m/s), not CV';
         end
 
+        function t = viewer_cv_bar(source_path)
+            %% The CV colour bar's label: image-plane speed (cross-check) or speed on the surface (3-D)
+            % 3-D: "apparent ..., not CV" only when the rule covers the
+            % surface; when some Views fire, it names them (as the 2-D alert).
+            [scope, who] = rabbit_reconstruction_tab.cv_simultaneous_scope(source_path);
+            if rabbit_reconstruction_tab.viewer_is_3d(source_path)
+                t = rabbit_viewer3d.LABELS.speed_surface;
+                if strcmp(scope, 'all'), t = rabbit_viewer3d.LABELS.speed_apparent; end
+                if strcmp(scope, 'some'), t = sprintf('%s; apparent in %s', rabbit_viewer3d.LABELS.speed_surface, who); end
+            else
+                t = rabbit_viewer3d.LABELS.speed_image;
+                if ~isempty(scope), t = rabbit_reconstruction_tab.CV_APPARENT_BAR; end
+            end
+        end
+
         function yes = cv_simultaneous_at(source_path)
-            %% True when the CV projection beside a panel's file records a near-simultaneous view (simultaneous_from_record)
-            yes = false;
+            %% True when the near-simultaneous rule marks the whole CV panel apparent (cv_simultaneous_scope 'all')
+            yes = strcmp(rabbit_reconstruction_tab.cv_simultaneous_scope(source_path), 'all');
+        end
+
+        function [scope, who] = cv_simultaneous_scope(source_path)
+            %% Where the near-simultaneous rule fires: '' (nowhere), 'some' (some Views) or 'all'; who: those Views
+            % Cross-check: any View firing gives 'all'. 3-D set: the per-View
+            % rule on mesh3d_manifest.json activation_spread, 'all' when every
+            % View fires or the firing Views hold over half the area (area_mm2).
+            % A record without View names is not used
+            scope = '';
+            who = '';
             if isempty(source_path), return; end
-            mj = fullfile(fileparts(char(source_path)), 'cv_reprojection_manifest.json');
+            mj = rabbit_reconstruction_tab.viewer_set_file(fileparts(char(source_path)), 'cv_manifest');
             if exist(mj, 'file') ~= 2, return; end
             try
-                yes = ~isempty(rabbit_reconstruction_tab.simultaneous_from_record(jsondecode(fileread(mj))));
+                m = jsondecode(fileread(mj));
+                if ~rabbit_reconstruction_tab.viewer_is_3d(source_path)
+                    if ~isempty(rabbit_reconstruction_tab.simultaneous_from_record(m)), scope = 'all'; end
+                    return;
+                end
+                [names, s, lim] = rabbit_reconstruction_tab.simultaneous_record_spread(m);
+                if isempty(names) || all(cellfun(@isempty, names)) || numel(names) ~= numel(s), return; end
+                hit = rabbit_reconstruction_tab.simultaneous_hits(s, lim);
+                if isempty(hit), return; end
+                who = strjoin(names(hit), ', ');
+                scope = 'some';
+                if numel(hit) == numel(names)
+                    scope = 'all';
+                    return;
+                end
+                a = [];
+                if isfield(m.activation_spread, 'area_mm2'), a = double(m.activation_spread.area_mm2(:)'); end
+                if numel(a) == numel(names) && all(isfinite(a)) && sum(a) > 0 && sum(a(hit)) > sum(a) / 2
+                    scope = 'all';
+                end
             catch
-                yes = false;
+                scope = '';
+                who = '';
+            end
+        end
+
+        function s = simultaneous_3d(folder)
+            %% The 3-D set's near-simultaneous faces: share of the tested surface area (%), disc radius (mm), per-face flags
+            % From mesh3d_manifest.json activation_spread and cv_direction_3d.mat.
+            % Without a recorded share: flagged area over the area of the faces
+            % with a speed, areas from activation_3d.ply. n_spread and n_speed
+            % (spread test, fitted speed > 1.5 mm/ms) overlap; NaN if unknown
+            s = struct('share_pct', NaN, 'r_mm', NaN, 'flag', [], 'n_tested', NaN, 'n_spread', NaN, 'n_speed', NaN);
+            folder = char(folder);
+            try
+                w = load(fullfile(folder, 'cv_direction_3d.mat'), 'near_simultaneous', 'speed');
+                s.flag = logical(w.near_simultaneous(:));
+            catch
+                w = struct();
+            end
+            try
+                m = jsondecode(fileread(fullfile(folder, 'mesh3d_manifest.json')));
+                a = m.activation_spread;
+                if isfield(a, 'r_mm') && ~isempty(a.r_mm), s.r_mm = double(a.r_mm); end
+                f3 = {'n_tested', 'n_faces_tested'; 'n_spread', 'n_flagged_spread'; 'n_speed', 'n_flagged_speed'};
+                for k = 1:size(f3, 1)
+                    if isfield(a, f3{k, 2}) && isscalar(a.(f3{k, 2})), s.(f3{k, 1}) = double(a.(f3{k, 2})); end
+                end
+                if isfield(a, 'share_area_pct') && ~isempty(a.share_area_pct)
+                    s.share_pct = double(a.share_area_pct);
+                    return;
+                end
+            catch
+            end
+            if isempty(s.flag), return; end
+            if ~any(s.flag), s.share_pct = 0; return; end
+            try
+                mesh = rabbit_rhythm_reproject.read_ply_mesh(fullfile(folder, 'activation_3d.ply'));
+                P = double(mesh.pts); F = double(mesh.faces);
+                area = vecnorm(cross(P(F(:, 2), :) - P(F(:, 1), :), P(F(:, 3), :) - P(F(:, 1), :), 2), 2, 2) / 2;
+                tested = isfinite(double(w.speed(:))) & double(w.speed(:)) > 0;
+                if numel(area) == numel(s.flag) && numel(tested) == numel(s.flag) && any(tested)
+                    s.share_pct = 100 * sum(area(s.flag & tested)) / sum(area(tested));
+                end
+            catch
             end
         end
 
@@ -989,7 +1094,7 @@ classdef rabbit_reconstruction_tab < handle
             if isequal(sm, true)
                 how = sprintf(' (3%s3 median)', char(215));
             end
-            t = ['Speed and arrows come from the 2-D CV maps' how ', not from the 3-D activation shown; ' ...
+            t = ['Speed and arrows come from the 2D CV maps' how ', not from the 3D activation shown; ' ...
                 'the two differ'];
         end
 
@@ -1031,7 +1136,7 @@ classdef rabbit_reconstruction_tab < handle
                 otherwise
                     k = 100;
                     if ~isempty(regexp(lab, '^View\d$', 'once')), k = 55; end   % geometry suspect, after the per-view rows
-                    if isempty(lab) && startsWith(txt, {'Surface speed median', 'Image plane median'}), k = 62; end   % the CV speed line, under the CV row
+                    if isempty(lab) && startsWith(txt, {'Image-plane speed, tilt-corrected', 'Surface speed median', 'Image plane median'}), k = 62; end   % the CV speed line, under the CV row
             end
         end
 
@@ -1093,7 +1198,7 @@ classdef rabbit_reconstruction_tab < handle
             u = double(surface(:));
             u = u(isfinite(u) & u > 0);
             if ~isempty(u)
-                surf_words = sprintf(' (surface speed %.1f %%)', 100 * nnz(u > lim) / numel(u));   % the tilt-corrected share
+                surf_words = sprintf(' (tilt-corrected %.1f %%)', 100 * nnz(u > lim) / numel(u));   % the tilt-corrected share
             end
             % warning_tag and the Results row order match "outliers present"
             t = sprintf('%.1f %% of %s > %s m/s%s; 99th percentile %.1f m/s, max %.1f m/s: outliers present.', ...
@@ -1231,7 +1336,7 @@ classdef rabbit_reconstruction_tab < handle
             else
                 who = strjoin(names(hit), ', ');
             end
-            t = sprintf('2-D maps: middle half of %s within %s ms', who, within);
+            t = sprintf('2D maps: middle half of %s within %s ms', who, within);
         end
 
         function t = simultaneous_from_record(m, form)
@@ -1413,6 +1518,198 @@ classdef rabbit_reconstruction_tab < handle
             comp = conncomp(g)';
             cut_comp = unique(comp(nodata & on_edge));
             keep(nodata & ismember(comp, cut_comp)) = false;
+        end
+
+        function host = viewer_host(fig)
+            %% The container the viewer's Maps content lives in: its 'Maps' tab, else the figure
+            host = fig;
+            if isempty(fig) || ~isgraphics(fig), return; end
+            h = getappdata(fig, 'reconstruction_host');
+            if ~isempty(h) && isgraphics(h), host = h; end
+        end
+
+        function px = viewer_host_px(fig)
+            %% The Maps tab's drawing area in pixels: from a panel's axes, else the tab (or its group less the strip)
+            host = rabbit_reconstruction_tab.viewer_host(fig);
+            px = getpixelposition(host);
+            if ~isa(host, 'matlab.ui.container.Tab') || ~isgraphics(host.Parent), return; end
+            % A panel's axes give the true size (a tab's reported size can
+            % include its strip or lag a resize)
+            for ax = findobj(host, '-depth', 1, 'Type', 'axes', '-regexp', 'Tag', '^panel_')'
+                if ~strcmp(ax.Units, 'normalized') || any(ax.Position(3:4) < 0.05), continue; end
+                gp = getpixelposition(ax);
+                px = [px(1:2), gp(3:4) ./ ax.Position(3:4)];
+                return;
+            end
+            % A tab up to 60 px smaller than its group is taken as it is and
+            % the strip noted; else (a figure without a window keeps a tab at
+            % its first size) the group less the strip last noted
+            g = getpixelposition(host.Parent);
+            d = g(3:4) - px(3:4);
+            if all(d >= 0 & d <= 60)
+                setappdata(fig, 'reconstruction_host_inset', d);
+                return;
+            end
+            inset = getappdata(fig, 'reconstruction_host_inset');
+            if isempty(inset), inset = [0 0]; end
+            px = [px(1:2), max(1, g(3:4) - inset)];
+        end
+
+        function d = mesh3d_dir(run_dir)
+            %% The 3-D processed set of a run: inside its projection folder
+            d = fullfile(char(run_dir), 'outputs', 'reprojection', 'mesh3d');
+        end
+
+        function name = viewer_set_file(folder, kind)
+            %% File name of one kind in a source set's folder (cross-check names, or the 3-D names in mesh3d/)
+            % kind: activation_cdf, cv_cdf, apd_cdf, activation_confidence,
+            % cv_confidence, apd_confidence, cv_direction, cv_manifest
+            three_d = rabbit_reconstruction_tab.viewer_is_3d(folder);
+            if three_d
+                switch kind
+                    case 'activation_cdf', name = 'activation_3d.cdf';
+                    case 'cv_cdf', name = 'cv_3d.cdf';
+                    case 'apd_cdf', name = 'apd_3d.cdf';
+                    case {'activation_confidence', 'cv_confidence', 'apd_confidence'}
+                        name = 'confidence_3d.mat';
+                    case 'cv_direction', name = 'cv_direction_3d.mat';
+                    case 'cv_manifest', name = 'mesh3d_manifest.json';
+                    otherwise, error('analyse_om:Visualise:SetFile', 'Unknown file kind %s.', kind);
+                end
+            else
+                switch kind
+                    case 'activation_cdf', name = 'activation_projected.cdf';
+                    case 'cv_cdf', name = 'cv_projected.cdf';
+                    case 'apd_cdf', name = 'apd_projected.cdf';
+                    case 'activation_confidence', name = 'activation_confidence.mat';
+                    case 'cv_confidence', name = 'cv_confidence.mat';
+                    case 'apd_confidence', name = 'apd_confidence.mat';
+                    case 'cv_direction', name = 'cv_direction.mat';
+                    case 'cv_manifest', name = 'cv_reprojection_manifest.json';
+                    otherwise, error('analyse_om:Visualise:SetFile', 'Unknown file kind %s.', kind);
+                end
+            end
+            name = fullfile(char(folder), name);
+        end
+
+        function yes = viewer_is_3d(folder)
+            %% True for a file or folder of the 3-D processed set (outputs/reprojection/mesh3d)
+            folder = strrep(char(folder), '\', '/');
+            if ~isempty(regexp(folder, '\.[A-Za-z]+$', 'once')), folder = fileparts(folder); end
+            [~, last] = fileparts(folder);
+            yes = strcmp(last, 'mesh3d');
+        end
+
+        function keep = viewer_cv_auto_keep(folder, n_faces)
+            %% 3-D set: the faces the CV auto range may use (not nearly at once by the spread test, not removed as outliers); [] otherwise
+            % From cv_direction_3d.mat (near_simultaneous_spread,
+            % outlier_removed). [] for the cross-check, or a set made
+            % before the spread mask was saved (then all faces shown).
+            keep = [];
+            if ~rabbit_reconstruction_tab.viewer_is_3d(folder), return; end
+            path = fullfile(char(folder), 'cv_direction_3d.mat');
+            try
+                names = who('-file', path);   % an older set has no mask: no load warning
+                if ~ismember('near_simultaneous_spread', names), return; end
+                w = load(path, names{ismember(names, {'near_simultaneous_spread', 'outlier_removed'})});
+            catch
+                return;
+            end
+            if numel(w.near_simultaneous_spread) ~= n_faces, return; end
+            keep = ~logical(w.near_simultaneous_spread(:));
+            if isfield(w, 'outlier_removed') && numel(w.outlier_removed) == n_faces
+                keep = keep & ~logical(w.outlier_removed(:));
+            end
+        end
+
+        function folder = viewer_record_folder(source_path)
+            %% The folder of the projection records of a panel's file (for the 3-D set: the projection folder above it)
+            folder = fileparts(char(source_path));
+            if rabbit_reconstruction_tab.viewer_is_3d(folder), folder = fileparts(folder); end
+        end
+
+        function d = viewer_run_folder(fig)
+            %% The run folder of a viewer window ('' when not known)
+            d = '';
+            ud = get(fig, 'UserData');
+            if isstruct(ud) && isfield(ud, 'run_dir'), d = char(ud.run_dir); end
+        end
+
+        function N = viewer_vertex_normals(V, F)
+            %% Vertex normals from the winding (area-weighted), one sign for the whole mesh (outward)
+            % The sign: the faces' normals point away from the mesh's middle
+            % on balance (a signed-volume test that also holds for an open
+            % shell); vertices of no face get [0 0 0].
+            n = cross(V(F(:, 2), :) - V(F(:, 1), :), V(F(:, 3), :) - V(F(:, 1), :), 2);
+            C = (V(F(:, 1), :) + V(F(:, 2), :) + V(F(:, 3), :)) / 3;
+            mid = mean(V(unique(F(:)), :), 1);
+            if sum(sum(n .* (C - mid), 2)) < 0, n = -n; end
+            N = zeros(size(V));
+            for k = 1:3
+                N = N + [accumarray(F(:, k), n(:, 1), [size(V, 1) 1]), accumarray(F(:, k), n(:, 2), [size(V, 1) 1]), ...
+                    accumarray(F(:, k), n(:, 3), [size(V, 1) 1])];
+            end
+            len = vecnorm(N, 2, 2);
+            ok = len > 0;
+            N(ok, :) = N(ok, :) ./ len(ok);
+        end
+
+        function vv = viewer_face_to_vertex(faces, fv, assigned, nv)
+            %% Vertex values: the mean of each vertex's faces with data (NaN without any)
+            f = faces(assigned(:), :);
+            val = double(fv(assigned(:)));
+            s = accumarray(f(:), repmat(val(:), 3, 1), [nv 1]);
+            c = accumarray(f(:), 1, [nv 1]);
+            vv = nan(nv, 1);
+            vv(c > 0) = s(c > 0) ./ c(c > 0);
+        end
+
+        function st = mesh3d_state(run_dir)
+            %% The run's 3-D processed set: made and linked to the present projection, or why not
+            % Made only when mesh3d_manifest.json says 'made' and its
+            % projection_id is the sha256 of the present reprojection_manifest.json
+            % (a run without that file passes). One rule for the Results row
+            % and the viewer: rabbit_viewer3d.mesh3d_state calls this
+            st = struct('made', false, 'why', '', 'manifest', struct(), 'dir', '', 'manifest_path', '');
+            if isempty(run_dir), st.why = 'no run folder'; return; end
+            st.dir = rabbit_reconstruction_tab.mesh3d_dir(run_dir);
+            st.manifest_path = fullfile(st.dir, 'mesh3d_manifest.json');
+            if exist(st.manifest_path, 'file') ~= 2
+                st.why = 'no 3D processing in this run; Redo projection to make it';
+                return;
+            end
+            try
+                m = jsondecode(fileread(st.manifest_path));
+            catch
+                st.why = 'its record cannot be read';
+                return;
+            end
+            st.manifest = m;
+            status = '';
+            if isfield(m, 'status') && ~isempty(m.status), status = char(m.status); end
+            if ~strcmp(status, 'made')
+                st.why = status;
+                if isfield(m, 'why') && ~isempty(m.why), st.why = char(m.why); end
+                if isempty(st.why), st.why = 'status unknown'; end
+                return;
+            end
+            proj = fullfile(fileparts(st.dir), 'reprojection_manifest.json');
+            pid = '';
+            if isfield(m, 'projection_id') && ~isempty(m.projection_id), pid = char(m.projection_id); end
+            if exist(proj, 'file') == 2 && ~strcmpi(pid, rabbit_mesh_cleanup.sha256_file(proj))
+                st.why = 'made for an earlier projection; Redo projection to update';
+                return;
+            end
+            st.made = true;
+        end
+
+        function s = viewer_set_label(name)
+            %% The fixed words of a source set
+            switch char(name)
+                case '3d', s = '3D processed';
+                case '2d', s = '2D (app)';
+                otherwise, s = '2D projected (cross-check)';
+            end
         end
 
         function s = viewer_tick_s(fps)
@@ -3096,6 +3393,89 @@ classdef rabbit_reconstruction_tab < handle
             end
         end
 
+        function [rec, res, warn] = reprojection_mesh3d(obj, run_dir, out_dir, roi_json, mesh_use, r, opts, make_video)
+            %% 3-D processing after the projection: the recorded 2-D steps redone on the mesh
+            % rabbit_mesh3d_stage.run never throws; here too a problem is
+            % only a warning and a 'failed' record, the projection stands.
+            res = [];
+            warn = '';
+            rec = struct('status', 'skipped', 'why', '', 'steps_text', '');
+            ctx = obj.mesh3d_context(run_dir, out_dir, roi_json, mesh_use, r, opts, make_video);
+            try
+                [rec, res, warn] = rabbit_mesh3d_stage.run(ctx);
+            catch ME
+                rec.status = 'failed';
+                rec.why = ME.message;
+                warn = ['3D processing failed: ' ME.message];
+            end
+            if iscell(warn), warn = strjoin(warn(:)', ' '); end
+            if ~ischar(warn), warn = ''; end
+        end
+
+        function ctx = mesh3d_context(obj, run_dir, out_dir, roi_json, mesh_use, r, opts, make_video)
+            %% The inputs of rabbit_mesh3d_stage.run from this projection and the app's options
+            % opts.om_recipe (snapshot), om_results_2d, om_raw (the loaded
+            % frames, or [] after Load workspace: the stage reads the file)
+            % and progress_3d (@(frac, msg) returning false to cancel) come
+            % from the app; without a recipe the stage says why it skips.
+            ctx = struct();
+            ctx.run_dir = run_dir;
+            ctx.proj_dir = out_dir;
+            ctx.roi_json = roi_json;
+            ctx.mesh_file = mesh_use;
+            ctx.r = r;
+            % The projection's resolved parameters: the run's record when
+            % it keeps them, else the options this step gave it
+            if isfield(r, 'p') && isstruct(r.p)
+                ctx.p = r.p;
+            else
+                ctx.p = struct('MinEdgeEdge', r.min_edge_edge, 'Shifts', r.shifts, ...
+                    'ViewFlips', {r.view_flips}, 'FlipRows', r.flip_rows, 'UnitScale', r.unit_scale);
+            end
+            ctx.recipe = obj.vis_field(opts, 'om_recipe', []);
+            ctx.results_2d = obj.vis_field(opts, 'om_results_2d', []);
+            ctx.raw = obj.vis_field(opts, 'om_raw', []);
+            ctx.make_video = logical(make_video);
+            prog = obj.vis_field(opts, 'progress_3d', []);
+            if isempty(prog) || ~isa(prog, 'function_handle')
+                prog = @(~, ~) true;
+            end
+            ctx.progress = prog;
+            ctx.display_limits = obj.mesh3d_display_limits(opts, ctx.recipe);
+        end
+
+        function lim = mesh3d_display_limits(obj, opts, recipe)
+            %% The colour ranges the 3-D stage keeps as the user's: the app's, less its automatic pairs, plus APD
+            % An automatic app range is not a choice: dropped, so the 3-D maps
+            % take their own auto range. [] when the app gave none (the stage
+            % then reads the recipe's limits itself)
+            lim = obj.reprojection_display_limits(opts);
+            if ~isstruct(lim), return; end
+            for f = {'activation', 'cv'}
+                if isfield(lim, [f{1} '_auto']) && isequal(logical(lim.([f{1} '_auto'])), true)
+                    lim.(f{1}) = [];
+                end
+            end
+            if isstruct(recipe) && isfield(recipe, 'limits') && isstruct(recipe.limits) && isfield(recipe.limits, 'apd')
+                lim.apd = recipe.limits.apd;
+            end
+        end
+
+        function txt = mesh3d_note(~, rec)
+            %% The stage note and History line of the 3-D processing: status, why, the step table
+            status = 'skipped';
+            if isstruct(rec) && isfield(rec, 'status') && ~isempty(rec.status), status = char(rec.status); end
+            txt = sprintf('3D processing %s', status);
+            if isstruct(rec) && isfield(rec, 'why') && ~isempty(rec.why)
+                txt = sprintf('%s: %s', txt, char(rec.why));
+            end
+            if isstruct(rec) && isfield(rec, 'steps_text') && ~isempty(rec.steps_text)
+                st = rec.steps_text;
+                if iscell(st), st = strjoin(st(:)', newline); end
+                txt = sprintf('%s\n%s', txt, char(st));
+            end
+        end
+
         function [rec, res, warn] = reprojection_apd(obj, opts, roi_json, view_flips, frame_check, ...
                 cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir, act_op)
             %% The APD map on the mesh, next to the activation map
@@ -3988,6 +4368,11 @@ classdef rabbit_reconstruction_tab < handle
             end
             if ~isempty(r.projected)
                 lines = [lines, obj.results_row(struct('tag', '', 'label', 'Projected', 'text', r.projected, 'limit', ''))];
+                % The 3-D processed set beside it
+                m3_txt = obj.results_mesh3d_text(obj.run_dir_for(run_id));
+                if ~isempty(m3_txt)
+                    lines = [lines, obj.results_row(struct('tag', '', 'label', '3D', 'text', m3_txt, 'limit', ''))];
+                end
             end
             % The rhythm decides how the CV row is read: directly under
             % Projected
@@ -4016,6 +4401,91 @@ classdef rabbit_reconstruction_tab < handle
             end
             % Paths in one separator style
             lines = rabbit_reconstruction_tab.display_paths_in(lines);
+        end
+
+        function txt = results_mesh3d_text(obj, run_dir)
+            %% The Results 3-D row: the 3-D processed set made (its medians, its agreement with the cross-check) or why not
+            txt = '';
+            if isempty(run_dir), return; end
+            st = rabbit_reconstruction_tab.mesh3d_state(run_dir);
+            if exist(st.manifest_path, 'file') ~= 2, return; end
+            if ~st.made
+                why = strtrim(st.why);
+                if ~endsWith(why, '.'), why = [why '.']; end
+                txt = ['3D processed maps not made: ' why];
+                return;
+            end
+            txt = '3D processed (on the heart''s surface): made; the viewer shows them by default.';
+            % Its own medians: APD and the speed on the surface (all faces)
+            parts = {};
+            apd = obj.viewer_read_cdf(fullfile(st.dir, 'apd_3d.cdf'));
+            apd = apd(isfinite(apd) & apd > 0);
+            if ~isempty(apd)
+                parts{end + 1} = sprintf('%s median %.0f ms', ...
+                    obj.results_apd_name_3d(run_dir, st.manifest), median(apd));
+            end
+            try
+                w = load(fullfile(st.dir, 'cv_direction_3d.mat'), 'speed', 'near_simultaneous');
+                sp = double(w.speed(:));
+                ok = isfinite(sp) & sp > 0;
+                fl = false(size(ok));
+                if isfield(w, 'near_simultaneous') && numel(w.near_simultaneous) == numel(ok)
+                    fl = logical(w.near_simultaneous(:));
+                end
+                if any(ok)
+                    % Median over every face with a speed, flagged ones too
+                    % (as 2-D): the flag includes a fitted speed > 1.5 mm/ms,
+                    % so leaving them out would cap the median below 1.5 m/s
+                    [scope, who] = rabbit_reconstruction_tab.cv_simultaneous_scope(fullfile(st.dir, 'cv_3d.ply'));
+                    nm = 'speed on the surface';
+                    if strcmp(scope, 'all'), nm = 'apparent speed on the surface (nearly simultaneous; not CV)'; end
+                    s_txt = sprintf('%s median %.2f m/s (all %s faces with a speed', nm, median(sp(ok)), ...
+                        obj.format_count(nnz(ok)));
+                    if any(ok & fl)
+                        s_txt = sprintf('%s, %.0f %% of them flagged nearly at once or above 1.5 m/s', s_txt, ...
+                            100 * nnz(ok & fl) / nnz(ok));
+                    end
+                    s_txt = [s_txt ')'];
+                    if strcmp(scope, 'some')
+                        s_txt = sprintf('%s; apparent in %s (nearly simultaneous)', s_txt, who);
+                    end
+                    parts{end + 1} = s_txt;
+                end
+            catch
+            end
+            if ~isempty(parts)
+                txt = sprintf('3D processed (on the heart''s surface): %s.', strjoin(parts, '; '));
+            end
+            try
+                % The stage compares on the faces the cross-check has 2-D
+                % data for, rim left out (not on every common face)
+                c = st.manifest.checks.activation;
+                on = 'faces with 2D data';
+                if isfield(c, 'n_faces') && isnumeric(c.n_faces) && isscalar(c.n_faces)
+                    on = sprintf('%s %s', obj.format_count(c.n_faces), on);
+                end
+                txt = sprintf('%s Activation vs cross-check r = %.3f, median |diff| %.1f ms (on %s, rim left out).', ...
+                    txt, c.corr, c.median_abs_diff, on);
+            catch
+                % No comparison recorded
+            end
+            try
+                % APD on the same faces: its median shift (3-D minus cross-check)
+                c = st.manifest.checks.apd;
+                txt = sprintf('%s %s vs cross-check median diff %+.1f ms.', txt, ...
+                    obj.results_apd_name_3d(run_dir, st.manifest), c.median_diff);
+            catch
+                % No APD comparison recorded
+            end
+        end
+
+        function name = results_apd_name_3d(~, run_dir, m)
+            %% "APD80" from the 3-D set's recorded APD % (rabbit_viewer3d.apd_name), "APD" when not known
+            name = 'APD';
+            try
+                name = rabbit_viewer3d.apd_name(rabbit_viewer3d.apd_percent_of(run_dir, m));
+            catch
+            end
         end
 
         function [txt, head] = results_other_recording(~, r, loaded)
@@ -4306,7 +4776,7 @@ classdef rabbit_reconstruction_tab < handle
                     if contains(t{k}, 'as projected'), continue; end
                     v = regexp(t{k}, '^(View\d+):', 'tokens', 'once');
                     if ~isempty(v)
-                        t{k} = regexprep(t{k}, '(in its 2-D map)(?=;)', ['$1' obj.h3_map_words(v{1}, cvm, a)], 'once');
+                        t{k} = regexprep(t{k}, '(in its 2D map)(?=;)', ['$1' obj.h3_map_words(v{1}, cvm, a)], 'once');
                         if ~contains(t{k}, '(warn >'), t{k} = [t{k} lim_txt]; end
                     end
                 end
@@ -4319,7 +4789,7 @@ classdef rabbit_reconstruction_tab < handle
             w = logical(a.warn(:)');
             if numel(names) ~= numel(w) || numel(i3) ~= numel(w) || numel(i2) ~= numel(w), return; end
             for k = find(w)
-                t{end + 1} = sprintf('%s: directly seen faces IQR %.0f ms, 2-D map IQR %.0f ms%s%s', names{k}, i3(k), i2(k), ...
+                t{end + 1} = sprintf('%s: directly seen faces IQR %.0f ms, 2D map IQR %.0f ms%s%s', names{k}, i3(k), i2(k), ...
                     obj.h3_map_words(names{k}, cvm, a), lim_txt); %#ok<AGROW>
             end
         end
@@ -4558,8 +5028,8 @@ classdef rabbit_reconstruction_tab < handle
                 if ~isempty(outl)
                     % The surface share's basis named, the
                     % vertices that have a surface speed
-                    outl = regexprep(outl, '\(surface speed ([\d.]+) %\)', ...
-                        sprintf('(surface speed $1 %% of the %s vertices that have one)', ...
+                    outl = regexprep(outl, '\(tilt-corrected ([\d.]+) %\)', ...
+                        sprintf('(tilt-corrected $1 %% of the %s vertices that have one)', ...
                         obj.format_count(nnz(isfinite(sv_out) & sv_out > 0))), 'once');
                     rows(end + 1) = row('reprojection', 'WARN', 'CV', outl, '');
                 end
@@ -5120,7 +5590,7 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(sv)
                 % "apparent" too when the near-simultaneous rule fires: a
                 % reader would otherwise quote it as CV
-                sk = 'surface speed (tilt-corrected)';
+                sk = 'image-plane speed, tilt-corrected';
                 if sim_fires, sk = ['apparent ' sk]; end
                 % The surface speed and the image-plane speed on one face
                 % set, the faces that have a surface speed
@@ -5240,7 +5710,7 @@ classdef rabbit_reconstruction_tab < handle
             img_v = [];
             sur_v = [];
             folder = fullfile(run_dir, 'outputs', 'reprojection');
-            v = obj.viewer_read_cdf(fullfile(folder, 'cv_projected.cdf'));
+            v = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'cv_cdf'));
             if isempty(v), return; end
             try
                 w = load(fullfile(folder, 'cv_confidence.mat'), 'face_class', 'face_views');
@@ -5320,7 +5790,7 @@ classdef rabbit_reconstruction_tab < handle
             % either is missing.
             qs = []; n = 0; mi = NaN;
             folder = fullfile(run_dir, 'outputs', 'reprojection');
-            v = obj.viewer_read_cdf(fullfile(folder, 'cv_projected.cdf'));
+            v = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'cv_cdf'));
             if isempty(v), return; end
             s = obj.surface_speeds(folder, numel(v));
             if isempty(s), return; end
@@ -5363,8 +5833,8 @@ classdef rabbit_reconstruction_tab < handle
             if ~isempty(info.surface)
                 vs = '';
                 if numel(info.view_surface) >= 2, vs = vm(info.view_surface); end
-                t = sprintf(['Surface speed median %.2f m/s (IQR %.2f%s%.2f%s), image plane %.2f m/s ' ...
-                    '(IQR %.2f%s%.2f) (surface on faces, image plane on vertices)'], ...
+                t = sprintf(['Image-plane speed, tilt-corrected, median %.2f m/s (IQR %.2f%s%.2f%s), uncorrected %.2f m/s ' ...
+                    '(IQR %.2f%s%.2f) (corrected on faces, uncorrected on vertices)'], ...
                     info.surface(2), info.surface(1), en, info.surface(3), vs, ...
                     info.image(2), info.image(1), en, info.image(3));
             else
@@ -5440,7 +5910,7 @@ classdef rabbit_reconstruction_tab < handle
                         if j > numel(r) || j > numel(nm), continue; end
                         k = str2double(regexp(nm{j}, '\d+$', 'match', 'once'));
                         if ~(k >= 1 && k <= 4), continue; end
-                        words{k}{end + 1} = sprintf('directly seen faces spread %.1f%s its 2-D map', r(j), char(215));
+                        words{k}{end + 1} = sprintf('directly seen faces spread %.1f%s its 2D map', r(j), char(215));
                     end
                 end
             end
@@ -5494,8 +5964,8 @@ classdef rabbit_reconstruction_tab < handle
             amount = sprintf('%.1f%s%.1f %%', min(a), char(8211), max(a));
             if round(min(a), 1) == round(max(a), 1), amount = sprintf('%.1f %%', max(a)); end
             high = max(100 * (1 ./ (1 + pc / 100) - 1));   % image-plane speeds read high by cube / heart - 1
-            t = sprintf(['%s (heart %s smaller; image-plane speeds up to %.1f %% high; the surface speed ' ...
-                'corrects this)'], t, amount, high);
+            t = sprintf(['%s (heart %s smaller; image-plane speeds up to %.1f %% high; the tilt-corrected ' ...
+                'speed corrects this)'], t, amount, high);
         end
 
         function vv = report_cv_values(obj, run_dir, which, keep)
@@ -5512,7 +5982,7 @@ classdef rabbit_reconstruction_tab < handle
             if nargin < 4, keep = []; end
             vv = [];
             folder = fullfile(run_dir, 'outputs', 'reprojection');
-            fv = obj.viewer_read_cdf(fullfile(folder, 'cv_projected.cdf'));
+            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'cv_cdf'));
             if isempty(fv), return; end
             if strcmp(which, 'surface')
                 fv = obj.surface_speeds(folder, numel(fv));
@@ -5625,7 +6095,7 @@ classdef rabbit_reconstruction_tab < handle
             v = [];
             hidden = false;
             folder = fullfile(run_dir, 'outputs', 'reprojection');
-            fv = obj.viewer_read_cdf(fullfile(folder, 'activation_projected.cdf'));
+            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'activation_cdf'));
             if isempty(fv), return; end
             try
                 mesh = rabbit_rhythm_reproject.read_ply_mesh(fullfile(folder, 'activation_projected.ply'));
@@ -8088,6 +8558,22 @@ classdef rabbit_reconstruction_tab < handle
                         artifacts(end+1) = obj.artifact(apd_res.cdf_path);
                         artifacts(end+1) = obj.artifact(apd_res.ply_path);
                         artifacts(end+1) = obj.artifact(apd_res.manifest_path);
+                    end
+                    % 3-D processing: the raw frames processed on the mesh
+                    % with the recorded 2-D steps (rabbit_mesh3d_stage). It
+                    % never fails the step; the cross-check above is
+                    % unchanged. Its files go to outputs/reprojection/mesh3d
+                    [m3_rec, ~, m3_warn] = obj.reprojection_mesh3d(run_dir, out_dir, roi_json, mesh_use, r, opts, ...
+                        ~isempty(frames));
+                    if ~isempty(m3_warn), warnings{end+1} = m3_warn; end
+                    m3_note = obj.mesh3d_note(m3_rec);
+                    obj.write_stage_note(run_dir, stage, m3_note);
+                    if strcmp(m3_rec.status, 'made')
+                        m3_files = dir(fullfile(out_dir, 'mesh3d', '*.*'));
+                        m3_files = m3_files(~[m3_files.isdir]);
+                        for m3_k = 1:numel(m3_files)
+                            artifacts(end+1) = obj.artifact(fullfile(m3_files(m3_k).folder, m3_files(m3_k).name)); %#ok<AGROW>
+                        end
                     end
                     % A changed edge threshold is said
                     if isfield(r, 'min_edge_edge') && r.min_edge_edge ~= rabbit_rhythm_reproject.MIN_EDGE_EDGE
@@ -11824,6 +12310,18 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 return;
             end
             extra = obj.viewer_extra_panels(vis, panels);
+            % The source set: 3-D processed by default when made for this
+            % projection, else the 2-D projected cross-check. The atria cut
+            % comes from the 3-D activation whichever set is shown, so the
+            % rim does not move on a switch
+            m3 = rabbit_reconstruction_tab.mesh3d_state(panels(1).run_dir);
+            set_name = char(obj.vis_field(vis, 'source_set', ''));
+            if ~any(strcmp(set_name, {'3d', 'cross'}))
+                set_name = 'cross';
+                if m3.made, set_name = '3d'; end
+            end
+            if ~m3.made, set_name = 'cross'; end
+            [panels, extra, cut_panel] = obj.viewer_source_panels(panels, extra, set_name, m3);
             opt = struct();
             opt.activation_limits = obj.viewer_limits(obj.vis_field(vis, 'activation_limits', []));
             opt.cv_limits = obj.viewer_limits(obj.vis_field(vis, 'cv_limits', []));
@@ -11835,6 +12333,20 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % The APD panel: typed (apd_limits), else auto
             opt.apd_limits = obj.viewer_limits(obj.vis_field(vis, 'apd_limits', []));
             if ~isempty(opt.apd_limits), opt.range_source.apd_map = 'typed'; end
+            % The 3-D set: an APD range the app recorded (mesh3d_manifest.json
+            % display_limits, source "user ..."); its auto ranges are not
+            % used (the panels' own auto range, over the faces drawn).
+            % Activation and CV take the recorded ranges below: the same
+            % numbers, with the app's automatic pair told apart
+            if isempty(opt.apd_limits) && strcmp(set_name, '3d') && isstruct(m3.manifest) && ...
+                    isfield(m3.manifest, 'display_limits') && isstruct(m3.manifest.display_limits) && ...
+                    isfield(m3.manifest.display_limits, 'apd')
+                dl = m3.manifest.display_limits.apd;
+                if isstruct(dl) && isfield(dl, 'source') && startsWith(char(dl.source), 'user') && isfield(dl, 'limits')
+                    opt.apd_limits = obj.viewer_limits(dl.limits);
+                    if ~isempty(opt.apd_limits), opt.range_source.apd_map = 'app'; end
+                end
+            end
             % Without limits given here, the colour ranges the projection
             % recorded from the app (display_limits) are the default
             if isempty(opt.activation_limits)
@@ -11942,9 +12454,33 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             fig_y = max(50, (screen_sz(4) - fig_h) / 2);
             % No MATLAB menu bar or toolbar: their Save writes a .fig, next
             % to the window's own Save...
-            fig = figure('Name', sprintf('Reconstruction visualisation - run %s', panels(1).run_id), ...
-                'NumberTitle', 'off', 'Color', 'w', 'MenuBar', 'none', 'ToolBar', 'none', ...
-                'Position', [fig_x, fig_y, fig_w, fig_h]);
+            fig = obj.vis_field(vis, 'target_figure', []);
+            if ~isempty(fig) && isscalar(fig) && isgraphics(fig, 'figure')
+                % A switch of the source set: the same window, drawn again
+                obj.viewer_clear_figure(fig);
+                set(fig, 'Name', sprintf('Reconstruction visualisation - run %s', panels(1).run_id));
+            else
+                fig = figure('Name', sprintf('Reconstruction visualisation - run %s', panels(1).run_id), ...
+                    'NumberTitle', 'off', 'Color', 'w', 'MenuBar', 'none', 'ToolBar', 'none', ...
+                    'Position', [fig_x, fig_y, fig_w, fig_h]);
+            end
+            % Two tabs: Maps (every panel and control) and AP and APD<p>
+            % (built on its first selection)
+            tabs = uitabgroup(fig, 'Units', 'normalized', 'Position', [0 0 1 1], ...
+                'Tag', 'ReconstructionViewerTabs');
+            host = uitab(tabs, 'Title', 'Maps', 'BackgroundColor', 'w', 'Tag', 'ReconstructionMapsTab');
+            sig_tab = uitab(tabs, 'Title', sprintf('AP and %s', obj.viewer_apd_label(panels(1).run_dir)), ...
+                'BackgroundColor', 'w', 'Tag', 'ReconstructionSignalsTab');
+            setappdata(fig, 'reconstruction_host', host);
+            set(tabs, 'SelectionChangedFcn', @(~, ev) obj.viewer_tab_changed(fig, ev.NewValue));
+            % What the window shows, for a switch of the source set
+            vis_keep = vis;
+            if ~isstruct(vis_keep), vis_keep = struct('run_id', char(vis)); end
+            if isfield(vis_keep, 'target_figure'), vis_keep = rmfield(vis_keep, 'target_figure'); end
+            setappdata(fig, 'reconstruction_vis', vis_keep);
+            setappdata(fig, 'reconstruction_source_set', set_name);
+            setappdata(fig, 'reconstruction_mesh3d', m3);
+            setappdata(fig, 'reconstruction_signals_tab', sig_tab);
 
             units = 'model units';
             if isfield(panels, 'run_dir') && ~isempty(panels(1).run_dir)
@@ -11956,7 +12492,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % the run id's underscore is shown as it is. Line 2 is the
             % orientation note: empty, orange when the orientation checks
             % disagree, the whole note under Panel details.
-            annotation(fig, 'textbox', [0.05, 0.958, 0.90, 0.035], ...
+            annotation(host, 'textbox', [0.05, 0.958, 0.90, 0.035], ...
                 'Tag', 'ReconstructionHeader', 'String', sprintf('Run %s', panels(1).run_id), ...
                 'Interpreter', 'none', 'LineStyle', 'none', 'FontWeight', 'bold', 'FontSize', 10, ...
                 'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle');
@@ -11989,19 +12525,21 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             raw_lines = struct();   % the same before wrapping
             wrap_px = struct();     % the width each caption is wrapped to
             % Atria cut: every mesh panel leaves out the faces without
-            % activation data that reach the open edge
+            % activation data that reach the open edge. Made from the 3-D
+            % activation when there is one, so it is the same for both sets
             cut = struct('keep', [], 'nv', 0);
-            pa = all_panels(strcmp(role_ids, 'projected'));
+            pa = cut_panel;
             if isscalar(pa) && strcmp(pa.render_status, 'READY') && isfield(pa.info, 'scalar') && ...
                     ~isempty(pa.info.scalar) && pa.info.has_faces && ~isempty(pa.info.faces)
                 cut.keep = rabbit_reconstruction_tab.viewer_data_cut(double(pa.info.faces), ...
                     isfinite(double(pa.info.scalar(:))));
                 cut.nv = size(pa.info.pts, 1);
             end
+            setappdata(fig, 'reconstruction_cut_keep', cut.keep);
             for t = 1:n_tiles
                 role = order{t};
                 p = all_panels(strcmp(role_ids, role));
-                ax = axes(fig, 'Position', tile_pos(t, :));
+                ax = axes(host, 'Position', tile_pos(t, :));
                 all_axes(t) = ax;
                 % The panel is saved with its Save panel... button (next
                 % to its (i)) or its right-click menu (om_export). It has no
@@ -12069,9 +12607,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             if isfield(cv_state, 'handle'), setappdata(fig, 'reconstruction_cv', cv_state); end
                             % Near-simultaneous activation: the colour bar
                             % says the speed is apparent
-                            if ~isempty(h) && isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar) && ...
-                                    rabbit_reconstruction_tab.cv_simultaneous_at(obj.vis_field(p, 'source_path', ''))
-                                ylabel(ax.Colorbar, rabbit_reconstruction_tab.CV_APPARENT_BAR, 'Interpreter', 'none');
+                            if ~isempty(h) && isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar)
+                                ylabel(ax.Colorbar, rabbit_reconstruction_tab.viewer_cv_bar( ...
+                                    obj.vis_field(p, 'source_path', '')), 'Interpreter', 'none');
                             end
                             if ~isempty(h) && v.has_faces, lights(end+1) = camlight(ax, 'headlight'); end %#ok<AGROW>
                             % The CV direction as arrows on the mesh
@@ -12082,6 +12620,15 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         if ~isempty(cut.keep) && size(hp.Faces, 1) == numel(cut.keep) && size(hp.Vertices, 1) == cut.nv
                             hp.Faces = hp.Faces(cut.keep, :);
                         end
+                    end
+                    % Black rim along the cut, dark-grey inside of the wall
+                    if any(strcmp(role, {'rebuilt', 'projected', 'video', 'apd_map', 'cv'}))
+                        obj.viewer_cut_style(ax);
+                    end
+                    % A click on a data panel (Rotate, Pan and Zoom off)
+                    % picks the face for the AP tab
+                    if any(strcmp(role, {'projected', 'video', 'apd_map', 'cv'}))
+                        obj.viewer_pick_hook(fig, ax);
                     end
                 else
                     % Nothing drawn to measure: no scale bar
@@ -12099,20 +12646,20 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 % (viewer_refresh_captions)
                 subtitle_lines = obj.viewer_subtitle(all_panels, role, video, cap_line);
                 raw_lines.(role) = subtitle_lines;   % before wrapping, for range changes
-                fig_px = getpixelposition(fig);
+                fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
                 wrap_px.(role) = 0.85 * tile_pos(t, 3) * fig_px(3);
                 subtitle(ax, obj.viewer_wrap_lines(subtitle_lines, wrap_px.(role), 7.5), ...
                     'FontSize', 7.5, 'Interpreter', 'none');
                 sub_lines.(role) = subtitle_lines;
                 % The (i) button at the top right of the panel's cell: its
                 % tooltip names what the panel shows and its file
-                h_info = uicontrol(fig, 'Style', 'pushbutton', 'String', '(i)', ...
+                h_info = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'pushbutton', 'String', '(i)', ...
                     'Tag', ['ReconstructionPanelInfo_' role], 'FontSize', 7, ...
                     'TooltipString', obj.viewer_info_tip(p), 'UserData', obj.viewer_info_tip(p), ...
                     'Callback', @(src, ~) msgbox(get(src, 'TooltipString'), obj.viewer_title(p), 'help'));
                 obj.viewer_place(fig, h_info, ['info_' num2str(t)], 22, 0);
                 % Save panel..., always shown, left of the (i)
-                h_save = uicontrol(fig, 'Style', 'pushbutton', 'String', 'Save panel...', ...
+                h_save = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'pushbutton', 'String', 'Save panel...', ...
                     'Tag', ['ReconstructionPanelSave_' role], 'FontSize', 7, ...
                     'TooltipString', 'Save this panel as PNG, JPG or PDF...', ...
                     'Callback', @(~, ~) om_export.save_dialog(ax, 'image'));
@@ -12122,7 +12669,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 % with nothing selected, so it can be put back at its top
                 % line after each filling (ListboxTop; an edit box
                 % opens scrolled to the middle)
-                uicontrol(fig, 'Style', 'listbox', 'Max', 2, 'Min', 0, 'Value', [], ...
+                uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'listbox', 'Max', 2, 'Min', 0, 'Value', [], ...
                     'Tag', ['ReconstructionPanelDetailsText_' role], 'FontSize', 7, ...
                     'HorizontalAlignment', 'left', 'BackgroundColor', [0.98 0.98 0.98], ...
                     'Units', 'pixels', 'Visible', 'off', 'String', {''}, ...
@@ -12214,14 +12761,23 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % The CV colour range over the faces shown
             obj.viewer_cv_face_range(fig);
             % Panel details: the full captions, so Save... records them
-            h_pd = uicontrol(fig, 'Style', 'checkbox', 'String', 'Panel details', 'Value', 0, ...
+            h_pd = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'checkbox', 'String', 'Panel details', 'Value', 0, ...
                 'BackgroundColor', get(fig, 'Color'), 'Tag', 'ReconstructionPanelDetails', ...
                 'TooltipString', ['Show the full captions (counts, ranges, files) of every panel, in a ' ...
                 'box under it; Save... and Save panel... then record them'], ...
                 'Callback', @(~, ~) obj.viewer_layout(fig, true));
             obj.viewer_place(fig, h_pd, 'global', 100, 0);
+            % What the black line and the greys mean
+            h_leg = uicontrol(host, 'Style', 'text', 'String', ...
+                'Black line: atria cut. Dark grey: inside of the wall. Light grey: no value.', ...
+                'Tag', 'ReconstructionCutLegend', 'FontSize', 7.5, 'BackgroundColor', get(fig, 'Color'), ...
+                'HorizontalAlignment', 'left');
+            obj.viewer_place(fig, h_leg, 'global', 330, -4);
+            % The source set and Align with 2-D, on the row under the header
+            obj.viewer_source_controls(fig, m3, set_name, vis);
+            obj.viewer_align_controls(fig);
             % The status line: where the last picture was saved
-            h_st = uicontrol(fig, 'Style', 'text', 'String', '', 'Tag', 'ReconstructionViewerStatus', ...
+            h_st = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'text', 'String', '', 'Tag', 'ReconstructionViewerStatus', ...
                 'BackgroundColor', get(fig, 'Color'), 'HorizontalAlignment', 'left', ...
                 'TooltipString', 'Where the last picture was saved');
             obj.viewer_place(fig, h_st, 'global', Inf, -4);
@@ -12267,7 +12823,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             note_colour = [0.4 0.4 0.4];
             if ~isempty(orient.warning), note_colour = [0.75 0.3 0]; end
             % Line 2 of the header (viewer_refresh_captions fills it)
-            annotation(fig, 'textbox', [0.05, 0.932, 0.90, 0.024], ...
+            annotation(host, 'textbox', [0.05, 0.932, 0.90, 0.024], ...
                 'Tag', 'ReconstructionOrientationNote', 'String', '', ...
                 'Interpreter', 'none', 'LineStyle', 'none', 'FontSize', 7.5, ...
                 'Color', note_colour, 'HorizontalAlignment', 'center', ...
@@ -12293,9 +12849,568 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         ['UNAVAILABLE: ' camera_err]);
                 end
             end
+            % A switch of the source set keeps the camera it had
+            keep_cam = obj.vis_field(vis, 'keep_camera', []);
+            if isstruct(keep_cam) && all(isfield(keep_cam, {'position', 'target', 'up', 'view_angle'}))
+                set(role_axes(1), 'CameraPosition', keep_cam.position, 'CameraTarget', keep_cam.target, ...
+                    'CameraUpVector', keep_cam.up, 'CameraViewAngle', keep_cam.view_angle);
+            end
             setappdata(fig, 'reconstruction_decorations_ready', true);
             obj.viewer_update_lights(fig);
             ok = true;
+        end
+
+        function viewer_clear_figure(obj, fig)
+            %% Empty a viewer window for drawing it again (source switch): timer, listeners, children, records
+            obj.viewer_stop_timer(fig);
+            try
+                rabbit_viewer3d.align_off(fig);
+            catch
+            end
+            set(fig, 'WindowKeyPressFcn', '', 'SizeChangedFcn', '');
+            ls = getappdata(fig, 'reconstruction_light_listener');
+            if ~isempty(ls), delete(ls(isvalid(ls))); end
+            keep = {'reconstruction_viewer_signature'};
+            ad = getappdata(fig);
+            names = fieldnames(ad);
+            for k = 1:numel(names)
+                if startsWith(names{k}, 'reconstruction_') && ~any(strcmp(names{k}, keep))
+                    rmappdata(fig, names{k});
+                end
+            end
+            rotate3d(fig, 'off');
+            pan(fig, 'off');
+            zoom(fig, 'off');
+            delete(allchild(fig));
+        end
+
+        function viewer_source_controls(obj, fig, m3, set_name, vis)
+            %% The source set popup and its note (3-D not made, or made before the 2-D steps changed)
+            host = rabbit_reconstruction_tab.viewer_host(fig);
+            names = {'3d', 'cross'};
+            items = {'3D processed', '2D projected (cross-check)'};
+            tip = 'The maps shown: processed on the heart''s surface (3D), or the 2D maps projected onto it';
+            enable = 'on';
+            if ~m3.made
+                enable = 'off';
+                tip = ['3D maps: not made (' m3.why ')'];
+            end
+            h = uicontrol(host, 'Style', 'popupmenu', 'String', items, ...
+                'Value', find(strcmp(names, set_name), 1), 'Tag', 'ReconstructionSourceSet', ...
+                'Enable', enable, 'TooltipString', tip, 'UserData', names, ...
+                'Callback', @(src, ~) obj.viewer_switch_source(fig, names{get(src, 'Value')}));
+            obj.viewer_place(fig, h, 'align', 190, 0);
+            % The note: what is shown, or why the 3-D maps are not
+            % text: the status line (one line, cut to fit); tip: in full
+            colour = [0.4 0.4 0.4];
+            tip = '';
+            if strcmp(set_name, '3d')
+                note = 'Showing: 3D processed (on the heart''s surface)';
+                [stale, other] = obj.viewer_stale_parts(m3, vis);
+                if other
+                    note = 'The recording loaded in the app is not this run''s; 3D maps not checked against it.';
+                    colour = [0.75 0.3 0];   % a caution, kept (a face pick does not replace it)
+                elseif ~isempty(stale)
+                    note = 'The 2D steps have changed since these 3D maps were made. Redo projection to update.';
+                    tip = sprintf(['The 2D steps have changed since these 3D maps were made (%s). ' ...
+                        'Redo projection to update.'], strjoin(stale, ', '));
+                    colour = [0.75 0.3 0];
+                end
+            elseif ~m3.made
+                note = ['Showing: 2D projected (cross-check). 3D maps: not made (' m3.why ')'];
+                colour = [0.75 0.3 0];
+            else
+                note = 'Showing: 2D projected (cross-check)';
+            end
+            if isempty(tip), tip = note; end
+            setappdata(fig, 'reconstruction_source_note', struct('text', note, 'colour', colour, 'tip', tip));
+        end
+
+        function [parts, other] = viewer_stale_parts(obj, m3, vis)
+            %% The recipe parts, in words, whose key in the app now differs from the 3-D set's ({} when not known)
+            % vis.om_keys: the app's rabbit_om_recipe keys; vis.om_loaded: the
+            % recording loaded in the app. other: that recording is not the one
+            % projected, so nothing is compared (every key would differ)
+            parts = {};
+            other = false;
+            keys_app = [];
+            if isstruct(vis) && isfield(vis, 'om_keys'), keys_app = vis.om_keys; end
+            if ~isstruct(keys_app) || ~isstruct(m3.manifest) || ~isfield(m3.manifest, 'keys') || ...
+                    ~isstruct(m3.manifest.keys)
+                return;
+            end
+            if isfield(vis, 'om_loaded') && isstruct(vis.om_loaded) && ~isempty(m3.dir)
+                run_dir = fileparts(fileparts(fileparts(m3.dir)));   % <run>/outputs/reprojection/mesh3d
+                r = struct('projected_name', '', 'projected_path', '', 'rhythm_record', []);
+                [~, r.projected_name, r.projected_path] = obj.report_projected(run_dir, ...
+                    obj.viewer_json(fullfile(run_dir, 'manifest.json')));
+                loaded = vis.om_loaded;
+                loaded.rhythm = [];   % the recording only, not its marker
+                other = ~isempty(obj.results_other_recording(r, loaded));
+                if other, return; end
+            end
+            names = {'source', 'operator', 'series_act', 'series_apd', 'activation', 'apd', 'cv', 'video'};
+            words = {'the recording', 'projection weights', 'activation steps', 'APD steps', ...
+                'activation map', 'APD map', 'CV', 'video'};
+            for k = 1:numel(names)
+                f = names{k};
+                if isfield(keys_app, f) && isfield(m3.manifest.keys, f) && ...
+                        ~strcmpi(char(keys_app.(f)), char(m3.manifest.keys.(f)))
+                    parts{end + 1} = words{k}; %#ok<AGROW>
+                end
+            end
+        end
+
+        function viewer_switch_source(obj, fig, name)
+            %% Show the other source set: the window is drawn again, same camera, same tab
+            if ~isgraphics(fig) || strcmp(getappdata(fig, 'reconstruction_source_set'), name), return; end
+            vis = getappdata(fig, 'reconstruction_vis');
+            role_axes = getappdata(fig, 'reconstruction_axes_handles');
+            if obj.viewer_aligned(fig), obj.viewer_align_toggle(fig, false); end
+            if ~isempty(role_axes) && all(isgraphics(role_axes))
+                vis.keep_camera = obj.capture_camera_state(role_axes);
+            end
+            vis.source_set = name;
+            vis.target_figure = fig;
+            [ok, err] = obj.visualise_artifacts(vis);
+            if ~ok
+                errordlg(sprintf('The maps could not be shown: %s', err), 'Visualise');
+            end
+        end
+
+        function viewer_align_controls(obj, fig)
+            %% Align with 2-D: the toggle, the View, the three layers and the 2-D mask; always placed
+            host = rabbit_reconstruction_tab.viewer_host(fig);
+            bg = get(fig, 'Color');
+            run_dir = rabbit_reconstruction_tab.viewer_run_folder(fig);
+            [can, why] = obj.viewer_align_available(run_dir);
+            tip = ['Show each map panel as the app''s 2D canvas, with the 3D maps on the same pixels; ' ...
+                'flip between 2D and 3D in the same place (key f).'];
+            if ~can, tip = ['Align with 2D is not available: ' why]; end
+            h = uicontrol(host, 'Style', 'togglebutton', 'String', 'Align with 2D', ...
+                'Tag', 'ReconstructionAlign', 'BackgroundColor', bg, 'TooltipString', tip, ...
+                'Enable', obj.on_off(can), ...
+                'Callback', @(src, ~) obj.viewer_align_toggle(fig, logical(get(src, 'Value'))));
+            obj.viewer_place(fig, h, 'align', 104, 0);
+            h = uicontrol(host, 'Style', 'popupmenu', 'String', {'All Views', 'View1', 'View2', 'View3', 'View4'}, ...
+                'Tag', 'ReconstructionAlignView', 'Enable', 'off', ...
+                'TooltipString', 'All Views: the named Views laid out (2 x 2 for four, or side by side); or one View', ...
+                'Callback', @(src, ~) obj.viewer_align_options(fig));
+            obj.viewer_place(fig, h, 'align', 86, 0);
+            layers = {'2d', 'cross', '3d'};
+            words = {'2D (app)', '2D projected (cross-check)', '3D processed'};
+            tags = {'ReconstructionAlignLayer2d', 'ReconstructionAlignLayerCross', 'ReconstructionAlignLayer3d'};
+            widths = [74 164 96];
+            tips = {'The app''s own 2D maps on its canvas (key f flips to 3D processed)', ...
+                'The 2D maps projected onto the mesh, back on the canvas', ...
+                'The maps processed on the surface, back on the canvas (key f flips to 2D)'};
+            for k = 1:3
+                h = uicontrol(host, 'Style', 'togglebutton', 'String', words{k}, 'Tag', tags{k}, ...
+                    'BackgroundColor', bg, 'Enable', 'off', 'TooltipString', tips{k}, ...
+                    'Callback', @(~, ~) obj.viewer_align_layer(fig, layers{k}));
+                obj.viewer_place(fig, h, 'align', widths(k), 0);
+            end
+            h = uicontrol(host, 'Style', 'checkbox', 'String', 'Only where 2D has data', 'Value', 1, ...
+                'Tag', 'ReconstructionAlignOnly2d', 'BackgroundColor', bg, 'Enable', 'off', ...
+                'TooltipString', 'Blank the projected and 3D layers where the 2D map has no value', ...
+                'Callback', @(~, ~) obj.viewer_align_options(fig));
+            obj.viewer_place(fig, h, 'align', 150, 0);
+            note = getappdata(fig, 'reconstruction_source_note');
+            if ~isstruct(note), note = struct('text', '', 'colour', [0.4 0.4 0.4]); end
+            if ~isfield(note, 'tip'), note.tip = note.text; end
+            h = uicontrol(host, 'Style', 'text', 'String', note.text, 'Tag', 'ReconstructionAlignStatus', ...
+                'BackgroundColor', bg, 'ForegroundColor', note.colour, 'HorizontalAlignment', 'left', ...
+                'FontSize', 7.5, 'TooltipString', note.tip, 'UserData', note.text);
+            obj.viewer_place(fig, h, 'align', Inf, -4);
+        end
+
+        function [can, why] = viewer_align_available(~, run_dir)
+            %% Align needs the 2-D results and the back-projection saved with the 3-D set
+            can = false;
+            why = '';
+            d = rabbit_reconstruction_tab.mesh3d_dir(run_dir);
+            if isempty(run_dir) || exist(fullfile(d, 'om2d.mat'), 'file') ~= 2
+                why = 'no 2D results were saved with this run (om2d.mat); Redo projection with the recording loaded';
+            elseif exist(fullfile(d, 'align_3d.mat'), 'file') ~= 2
+                why = 'the 3D set has no back-projection (align_3d.mat); Redo projection';
+            elseif exist('rabbit_viewer3d', 'file') ~= 2
+                why = 'rabbit_viewer3d.m is not on the path';
+            else
+                can = true;
+            end
+        end
+
+        function s = on_off(~, tf)
+            %% 'on' or 'off'
+            s = 'off';
+            if tf, s = 'on'; end
+        end
+
+        function yes = viewer_aligned(~, fig)
+            %% True while Align with 2-D is on
+            yes = isgraphics(fig) && isequal(getappdata(fig, 'reconstruction_align_on'), true);
+        end
+
+        function viewer_align_toggle(obj, fig, on)
+            %% Align with 2-D on or off
+            h = findobj(fig, 'Tag', 'ReconstructionAlign');
+            if on == obj.viewer_aligned(fig), return; end
+            if on
+                % No rotate, pan or zoom mode while the overlays are made
+                obj.viewer_set_mode(fig, '', false);
+                A = getappdata(fig, 'reconstruction_align_model');
+                try
+                    if isempty(A)
+                        A = rabbit_viewer3d.align_model(rabbit_reconstruction_tab.viewer_run_folder(fig));
+                        setappdata(fig, 'reconstruction_align_model', A);
+                    end
+                    rabbit_viewer3d.align_on(fig, A);
+                    obj.viewer_align_options(fig, false);
+                catch ME
+                    set(h, 'Value', 0);
+                    obj.viewer_align_status(fig, sprintf('Align with 2D failed: %s', ME.message), [0.75 0.3 0]);
+                    return;
+                end
+                setappdata(fig, 'reconstruction_align_on', true);
+                % Controls that do not apply while aligned, with the reason
+                obj.viewer_align_disable(fig, true);
+                obj.viewer_align_legend(fig, true);
+                set(fig, 'WindowKeyPressFcn', @(~, ev) obj.viewer_align_key(fig, ev));
+                layer = '3d';
+                if ~strcmp(getappdata(fig, 'reconstruction_source_set'), '3d'), layer = 'cross'; end
+                obj.viewer_align_layer(fig, layer);
+            else
+                try
+                    rabbit_viewer3d.align_off(fig);
+                catch ME
+                    warning('analyse_om:Visualise:AlignOff', 'Align off: %s', ME.message);
+                end
+                setappdata(fig, 'reconstruction_align_on', false);   % align_off restored the key handler
+                obj.viewer_align_disable(fig, false);
+                obj.viewer_align_legend(fig, false);
+                note = getappdata(fig, 'reconstruction_source_note');
+                if isstruct(note)
+                    if ~isfield(note, 'tip'), note.tip = note.text; end
+                    obj.viewer_align_status(fig, note.text, note.colour, note.tip);
+                end
+            end
+            if ~isempty(h), set(h, 'Value', double(on)); end
+        end
+
+        function viewer_align_disable(~, fig, aligned)
+            %% While aligned: the Align controls on; Rotate, Arrows and low-confidence fills off (with the reason)
+            on_tags = {'ReconstructionAlignView', 'ReconstructionAlignLayer2d', 'ReconstructionAlignLayerCross', ...
+                'ReconstructionAlignLayer3d', 'ReconstructionAlignOnly2d'};
+            enable = 'off';
+            if aligned, enable = 'on'; end
+            for k = 1:numel(on_tags)
+                set(findobj(fig, 'Tag', on_tags{k}), 'Enable', enable);
+            end
+            off_tags = {'ReconstructionViewerRotate', 'ReconstructionCvArrowsShow', 'ReconstructionCvArrowDensity', ...
+                'ReconstructionLowConfidence', 'ReconstructionSourceSet'};
+            saved = getappdata(fig, 'reconstruction_align_saved_enable');
+            if aligned
+                saved = struct('h', {}, 'enable', {}, 'tip', {});
+                for k = 1:numel(off_tags)
+                    for h = findobj(fig, 'Tag', off_tags{k})'
+                        saved(end + 1) = struct('h', h, 'enable', get(h, 'Enable'), ...
+                            'tip', get(h, 'TooltipString')); %#ok<AGROW>
+                        set(h, 'Enable', 'off', 'TooltipString', ...
+                            'Not while aligned with 2D: turn Align with 2D off first');
+                    end
+                end
+                setappdata(fig, 'reconstruction_align_saved_enable', saved);
+            elseif ~isempty(saved)
+                for k = 1:numel(saved)
+                    if isgraphics(saved(k).h)
+                        set(saved(k).h, 'Enable', saved(k).enable, 'TooltipString', saved(k).tip);
+                    end
+                end
+                setappdata(fig, 'reconstruction_align_saved_enable', []);
+            end
+        end
+
+        function viewer_align_legend(~, fig, aligned)
+            %% The legend line under the panels: the cut and greys of the 3-D panels, or (aligned) what grey/blank means there
+            % Align draws no rim and no inside; the 3-D words come back on Align off
+            h = findobj(fig, 'Tag', 'ReconstructionCutLegend');
+            if isempty(h), return; end
+            h = h(1);
+            if aligned
+                if isempty(getappdata(h, 'legend_3d')), setappdata(h, 'legend_3d', get(h, 'String')); end
+                words = 'grey/blank: no data or cut away';
+                try
+                    L = rabbit_viewer3d.LABELS;
+                    words = L.align_no_data;
+                catch
+                end
+                set(h, 'String', sprintf('Aligned with 2D: %s.', words));
+            elseif ~isempty(getappdata(h, 'legend_3d'))
+                set(h, 'String', getappdata(h, 'legend_3d'));
+                rmappdata(h, 'legend_3d');
+            end
+        end
+
+        function viewer_align_bar_zero(~, fig)
+            %% While aligned with "0 = lower limit" on: the overlays' activation bar says so (align_refresh subtracts the zero)
+            % rabbit_viewer3d.align_show sets the label each time, so this
+            % runs after each layer change, option change and refresh
+            st = getappdata(fig, 'viewer3d_align');
+            if ~isstruct(st) || ~isfield(st, 'ov') || isempty(st.ov), return; end
+            d = getappdata(fig, 'reconstruction_activation');
+            if ~isstruct(d) || ~isfield(d, 'relative') || ~isequal(d.relative, true), return; end
+            for k = 1:numel(st.ov)
+                o = st.ov(k);
+                if ~strcmp(o.q, 'activation') || ~isgraphics(o.cb), continue; end
+                lab = char(string(o.cb.Label.String));
+                if contains(lab, '0 = lower limit'), continue; end
+                lab = regexprep(lab, 'activation \(ms\)$', 'activation (ms, 0 = lower limit)');
+                ylabel(o.cb, lab, 'Interpreter', 'none');
+            end
+        end
+
+        function viewer_align_options(obj, fig, refresh)
+            %% The View and the 2-D mask choice to rabbit_viewer3d.align_options (it redraws the overlays)
+            v = findobj(fig, 'Tag', 'ReconstructionAlignView');
+            c = findobj(fig, 'Tag', 'ReconstructionAlignOnly2d');
+            k = 0;
+            if ~isempty(v), k = get(v(1), 'Value') - 1; end      % 0 = All Views, k = View k
+            only = true;
+            if ~isempty(c), only = logical(get(c(1), 'Value')); end
+            if isappdata(fig, 'viewer3d_align')
+                try
+                    rabbit_viewer3d.align_options(fig, 'view', k);
+                    rabbit_viewer3d.align_options(fig, 'only_2d', only);
+                catch ME
+                    warning('analyse_om:Visualise:AlignOptions', 'Align options: %s', ME.message);
+                end
+                obj.viewer_align_bar_zero(fig);
+            end
+            if nargin < 3 || refresh
+                layer = getappdata(fig, 'reconstruction_align_layer');
+                if ~isempty(layer)
+                    [t_short, t_full] = obj.viewer_align_words(fig, layer);
+                    obj.viewer_align_status(fig, t_short, [], t_full);
+                end
+            end
+        end
+
+        function viewer_align_layer(obj, fig, layer)
+            %% Show one layer in every overlay; the selector shows which (pressed)
+            if ~obj.viewer_aligned(fig), return; end
+            try
+                rabbit_viewer3d.align_show(fig, layer);
+            catch ME
+                obj.viewer_align_status(fig, sprintf('The layer could not be shown: %s', ME.message), [0.75 0.3 0]);
+                return;
+            end
+            setappdata(fig, 'reconstruction_align_layer', layer);
+            tags = {'ReconstructionAlignLayer2d', 'ReconstructionAlignLayerCross', 'ReconstructionAlignLayer3d'};
+            keys = {'2d', 'cross', '3d'};
+            for k = 1:3
+                set(findobj(fig, 'Tag', tags{k}), 'Value', double(strcmp(keys{k}, layer)));
+            end
+            [t_short, t_full] = obj.viewer_align_words(fig, layer);
+            obj.viewer_align_status(fig, t_short, [], t_full);
+            obj.viewer_align_bar_zero(fig);
+        end
+
+        function [t, full] = viewer_align_words(~, fig, layer)
+            %% The align status line: what is shown and what differs between 2-D and 3-D (t short; full for the tooltip)
+            v = findobj(fig, 'Tag', 'ReconstructionAlignView');
+            where = 'All Views';
+            if ~isempty(v), items = get(v(1), 'String'); where = items{get(v(1), 'Value')}; end
+            shown = rabbit_reconstruction_tab.viewer_set_label(layer);
+            t = sprintf('%s, %s. 3D: Views blended on the surface; 2D: each View, image plane.', shown, where);
+            % The seed sentence as recorded (same time only with a seed-anchored zero)
+            seed = '';
+            st = getappdata(fig, 'viewer3d_align');
+            if isstruct(st) && isfield(st, 'A') && isfield(st.A, 'seed_note'), seed = char(st.A.seed_note); end
+            % The CV colour range's source ('range 5-95 % of the 2-D map', 'range as typed')
+            cvn = '';
+            if isstruct(st) && isfield(st, 'cv_note') && ~isempty(st.cv_note), cvn = sprintf(' CV colours: %s.', char(st.cv_note)); end
+            full = sprintf(['%s, %s. 3D: Views blended, on the surface, rim kept; 2D: each View alone, ' ...
+                'image plane. %s Arrows hidden; grey/blank: no data or cut away.%s'], shown, where, seed, cvn);
+            full = regexprep(full, '\s+', ' ');
+        end
+
+        function viewer_align_status(obj, fig, txt, colour, tip)
+            %% The align status line (not the save-path line): one line, cut to fit; tip (default txt) in full
+            if nargin < 4 || isempty(colour), colour = [0.4 0.4 0.4]; end
+            if nargin < 5 || isempty(tip), tip = txt; end
+            h = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
+            set(h, 'String', txt, 'UserData', txt, 'TooltipString', tip, 'ForegroundColor', colour);
+            obj.viewer_align_status_fit(fig);
+        end
+
+        function viewer_align_status_fit(~, fig)
+            %% The align status line cut to its width (an ellipsis at the end); the tooltip keeps the whole text
+            % Called after each change and after each layout (a resize
+            % changes its width). Its full words are in UserData.
+            h = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
+            if isempty(h) || ~isgraphics(h(1)), return; end
+            h = h(1);
+            t = get(h, 'UserData');
+            if ~ischar(t) && ~isstring(t), return; end
+            t = char(t);
+            set(h, 'String', t);
+            pos = get(h, 'Position');
+            room = pos(3) - 4;
+            if room <= 0, return; end
+            ext = get(h, 'Extent');
+            if ext(3) <= room, return; end
+            words = strsplit(t, ' ');
+            n = numel(words);
+            while n > 1
+                n = n - 1;
+                set(h, 'String', [strjoin(words(1:n), ' ') char(8230)]);
+                ext = get(h, 'Extent');
+                if ext(3) <= room, return; end
+            end
+        end
+
+        function viewer_align_key(obj, fig, ev)
+            %% Key f while aligned: 2-D (app) <-> 3-D processed (not while typing in a box)
+            if ~obj.viewer_aligned(fig), return; end
+            key = '';
+            try
+                key = char(ev.Key);
+            catch
+            end
+            if ~strcmpi(key, 'f'), return; end
+            co = get(fig, 'CurrentObject');
+            if ~isempty(co) && isgraphics(co) && isprop(co, 'Style') && strcmp(get(co, 'Style'), 'edit')
+                return;
+            end
+            layer = getappdata(fig, 'reconstruction_align_layer');
+            next = '2d';
+            if strcmp(layer, '2d'), next = '3d'; end
+            obj.viewer_align_layer(fig, next);
+        end
+
+        function viewer_align_refresh(obj, fig)
+            %% After a range, colour, zero or frame change while aligned: the overlays follow the panels
+            if ~isgraphics(fig) || ~isequal(getappdata(fig, 'reconstruction_align_on'), true), return; end
+            try
+                rabbit_viewer3d.align_refresh(fig);
+            catch ME
+                warning('analyse_om:Visualise:AlignRefresh', 'Align refresh: %s', ME.message);
+            end
+            obj.viewer_align_bar_zero(fig);
+        end
+
+        function t = viewer_state_words(obj, fig)
+            %% "3-D processed" or "2-D projected (cross-check)", and the Align state, for saved footers
+            t = rabbit_reconstruction_tab.viewer_set_label(getappdata(fig, 'reconstruction_source_set'));
+            if obj.viewer_aligned(fig)
+                v = findobj(fig, 'Tag', 'ReconstructionAlignView');
+                where = 'All Views';
+                if ~isempty(v), items = get(v(1), 'String'); where = items{get(v(1), 'Value')}; end
+                t = sprintf('aligned with %s, showing %s', where, ...
+                    rabbit_reconstruction_tab.viewer_set_label(getappdata(fig, 'reconstruction_align_layer')));
+            end
+        end
+
+        function viewer_cut_style(~, ax)
+            %% Black rim on the cut edge and the dark-grey inside of the wall (rabbit_viewer3d.cut_style)
+            hp = findobj(ax, 'Type', 'patch');
+            if isempty(hp), return; end
+            hp = hp(end);   % the first patch drawn: the panel's surface
+            F = double(hp.Faces);
+            V = double(hp.Vertices);
+            if isempty(F) || size(F, 2) ~= 3, return; end
+            N = rabbit_reconstruction_tab.viewer_vertex_normals(V, F);
+            try
+                rabbit_viewer3d.cut_style(ax, V, F, N, struct());
+            catch ME
+                warning('analyse_om:Visualise:CutStyle', 'The cut rim was not drawn: %s', ME.message);
+            end
+        end
+
+        function s = viewer_apd_label(obj, run_dir)
+            %% "APD<p>" for the AP tab's title, from the recorded APD percent (APD80 by default)
+            pc = 80;
+            [j, ok] = obj.viewer_json(fullfile(char(run_dir), 'outputs', 'reprojection', 'apd_reprojection_manifest.json'));
+            if ok && isstruct(j) && isfield(j, 'apd_percent') && isnumeric(j.apd_percent) && isscalar(j.apd_percent)
+                pc = j.apd_percent;
+            end
+            try
+                s = rabbit_viewer3d.apd_name(pc);
+            catch
+                s = sprintf('APD%d', round(pc));
+            end
+        end
+
+        function viewer_tab_changed(obj, fig, tab)
+            %% A tab change pauses the video; the AP tab is built on its first selection
+            t = getappdata(fig, 'reconstruction_video_timer');
+            if ~isempty(t) && isvalid(t) && strcmp(t.Running, 'on')
+                obj.viewer_toggle_play(fig);
+            end
+            sig = getappdata(fig, 'reconstruction_signals_tab');
+            if isempty(sig) || ~isgraphics(sig) || tab ~= sig, return; end
+            obj.viewer_signals_build(fig);
+        end
+
+        function ok = viewer_signals_build(obj, fig)
+            %% Build the AP tab once (on its first selection, or on a pick in a Maps panel); ok when it is built
+            sig = getappdata(fig, 'reconstruction_signals_tab');
+            ok = false;
+            if isempty(sig) || ~isgraphics(sig), return; end
+            if isequal(getappdata(fig, 'reconstruction_signals_built'), true)
+                ok = isstruct(getappdata(sig, 'viewer3d_signals'));
+                return;
+            end
+            setappdata(fig, 'reconstruction_signals_built', true);
+            msg = uicontrol(sig, 'Style', 'text', 'String', 'Loading...', 'Units', 'normalized', ...
+                'Position', [0.3 0.45 0.4 0.05], 'BackgroundColor', get(sig, 'BackgroundColor'), ...
+                'Tag', 'ReconstructionSignalsLoading');
+            drawnow;
+            role_axes = getappdata(fig, 'reconstruction_axes_handles');
+            cam = [];
+            if ~isempty(role_axes) && all(isgraphics(role_axes)), cam = obj.capture_camera_state(role_axes); end
+            try
+                rabbit_viewer3d.signals_tab(sig, rabbit_reconstruction_tab.viewer_run_folder(fig), cam);
+                delete(msg);
+                ok = isstruct(getappdata(sig, 'viewer3d_signals'));
+            catch ME
+                set(msg, 'String', sprintf('The AP and APD plots could not be made: %s', ME.message), ...
+                    'Position', [0.1 0.45 0.8 0.08]);
+            end
+        end
+
+        function viewer_pick_hook(obj, fig, ax)
+            %% A click on a Maps data panel picks the face for the AP tab (the panel's surface only)
+            % The rim and the inside of the wall take no clicks (cut_style);
+            % Rotate, Pan and Zoom take the clicks while they are on.
+            for hp = findobj(ax, 'Type', 'patch')'
+                if strcmp(get(hp, 'Tag'), 'viewer_inside') || ~isempty(get(hp, 'ButtonDownFcn')), continue; end
+                set(hp, 'ButtonDownFcn', @(~, ~) obj.viewer_panel_pick(fig, ax), 'PickableParts', 'visible');
+            end
+        end
+
+        function f = viewer_panel_pick(obj, fig, ax)
+            %% The face under the pointer in a Maps panel, set as the AP tab's picked face (NaN when none)
+            % Not while aligned (the panels are hidden) and only for a plain
+            % click. The AP tab is built first when it has not been shown.
+            f = NaN;
+            if ~isgraphics(fig) || ~isgraphics(ax) || obj.viewer_aligned(fig), return; end
+            if ~strcmp(get(fig, 'SelectionType'), 'normal'), return; end
+            if exist('rabbit_viewer3d', 'file') ~= 2 || ~obj.viewer_signals_build(fig), return; end
+            sig = getappdata(fig, 'reconstruction_signals_tab');
+            st = getappdata(sig, 'viewer3d_signals');
+            if ~isstruct(st) || ~isfield(st, 'S') || (isfield(st, 'empty') && st.empty), return; end
+            % The same mesh as the panel's (the AP tab reads the set's PLY)
+            hp = findobj(ax, 'Type', 'patch', '-not', 'Tag', 'viewer_inside');
+            if isempty(hp) || size(hp(1).Vertices, 1) ~= size(st.S.pts, 1), return; end
+            f = rabbit_viewer3d.pick_face(ax, st.S, st.keep);
+            if ~isfinite(f), return; end
+            rabbit_viewer3d.signals_pick(sig, f);
+            note = getappdata(fig, 'reconstruction_source_note');
+            % Only the plain "Showing: ..." note gives way; a caution stays
+            if ~isstruct(note) || (isequal(note.colour, [0.4 0.4 0.4]) && startsWith(note.text, 'Showing:'))
+                obj.viewer_align_status(fig, sprintf('Face %d picked: its AP is on the %s tab.', f, get(sig, 'Title')));
+            end
         end
 
         function extra = viewer_extra_panels(obj, vis, panels)
@@ -12450,6 +13565,115 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'n_frames', size(v.series, 2), 'fps', v.fps, ...
                 'duration_ms', 1000 * (v.time_s(end) - v.time_s(1)), ...
                 'n_with_data', sum(any(isfinite(v.series), 2)), 'limits', v.limits);
+        end
+
+        function [panels, extra, cut_panel] = viewer_source_panels(obj, panels, extra, set_name, m3)
+            %% The map panels of the source set shown, and the panel the atria cut is made from
+            % '3d': activation, APD, CV and video from outputs/reprojection/
+            % mesh3d (each checked against the mesh panel); 'cross': as
+            % projected. cut_panel: the 3-D activation whenever the set is
+            % made (whichever set is shown), else the projected activation.
+            cut_panel = panels(3);
+            if ~m3.made, return; end
+            a3 = obj.viewer_load_3d(panels(3), fullfile(m3.dir, 'activation_3d.ply'), 'activation', panels(2));
+            if strcmp(a3.render_status, 'READY'), cut_panel = a3; end
+            if ~strcmp(set_name, '3d'), return; end
+            panels(3) = a3;
+            k = find(strcmp({extra.role_id}, 'apd_map'), 1);
+            extra(k) = obj.viewer_load_3d(extra(k), fullfile(m3.dir, 'apd_3d.ply'), 'apd', panels(2));
+            k = find(strcmp({extra.role_id}, 'cv'), 1);
+            extra(k) = obj.viewer_load_3d(extra(k), fullfile(m3.dir, 'cv_3d.ply'), 'cv', panels(2));
+            % The OM video: made with "Map and video" only
+            k = find(strcmp({extra.role_id}, 'video'), 1);
+            p = fullfile(m3.dir, 'om_video_3d.mat');
+            extra(k).source_path = p;
+            extra(k).source_display = 'outputs/reprojection/mesh3d/om_video_3d.mat';
+            extra(k).role_description = 'Optical mapping frames, 3D processed';
+            extra(k).info = struct();
+            extra(k).stats = struct();
+            if exist(p, 'file') ~= 2
+                extra(k).render_status = 'NOT_YET_PRODUCED';
+                extra(k).render_detail = ['The 3D processed video is made only with "Map and video": ' ...
+                    'Redo projection with the recording loaded and choose "Map and video".'];
+                return;
+            end
+            [v_ok, v_err, v] = obj.viewer_read_video(p);
+            mesh = panels(2);
+            if ~v_ok
+                extra(k).render_status = 'INCOMPATIBLE';
+                extra(k).render_detail = v_err;
+            elseif strcmp(mesh.render_status, 'READY') && (~isequal(size(mesh.info.faces), size(v.faces)) || ...
+                    ~isequal(mesh.info.faces, v.faces) || ~isequal(size(mesh.info.pts), size(v.pts)) || ...
+                    any(abs(mesh.info.pts(:) - v.pts(:)) > 5e-6))
+                extra(k).render_status = 'INCOMPATIBLE';
+                extra(k).render_detail = 'The 3D video is on a different mesh than the mesh panel. Redo projection.';
+            else
+                extra(k).info = v;
+                extra(k).render_status = 'READY';
+                extra(k).render_detail = '';
+                extra(k).stats = struct('n_vertices', size(v.pts, 1), 'n_faces', size(v.faces, 1), ...
+                    'n_frames', size(v.series, 2), 'fps', v.fps, ...
+                    'duration_ms', 1000 * (v.time_s(end) - v.time_s(1)), ...
+                    'n_with_data', sum(any(isfinite(v.series), 2)), 'limits', v.limits);
+            end
+        end
+
+        function panel = viewer_load_3d(obj, panel, ply, stem, mesh)
+            %% One map panel of the 3-D processed set: the PLY's mesh, the .cdf's face values
+            % Faces without a value (NaN, or UNASSIGNED in confidence_3d.mat;
+            % a CV speed of 0 or less) are no data; each vertex takes the
+            % mean of its faces with data, as the projected activation.
+            panel.source_path = ply;
+            [~, nm, ex] = fileparts(ply);
+            panel.source_display = ['outputs/reprojection/mesh3d/' nm ex];
+            % The (i) tooltip's first line: 3-D processed, not projected
+            switch stem
+                case 'cv', panel.role_description = 'CV: speed on the surface, 3D processed';
+                case 'apd', panel.role_description = sprintf('%s, 3D processed', obj.viewer_apd_name(panel));
+                otherwise, panel.role_description = 'Activation times, 3D processed';
+            end
+            panel.render_detail = '';
+            panel.info = struct();
+            panel.stats = struct();
+            if exist(ply, 'file') ~= 2
+                panel.render_status = 'NOT_YET_PRODUCED';
+                switch stem
+                    case 'cv', panel.render_detail = ['3D CV not made: it is made only when the 2D CV map ' ...
+                            'exists and is up to date. Make it, then Redo projection.'];
+                    case 'apd', panel.render_detail = ['3D APD not made. Make the APD map (Activation Map tab, ' ...
+                            'Type APD), then Redo projection.'];
+                    otherwise, panel.render_detail = '3D processed activation not made. Redo projection.';
+                end
+                return;
+            end
+            [panel, ok] = obj.viewer_load_ply(panel, ply);
+            if ~ok, return; end
+            v = panel.info;
+            if strcmp(mesh.render_status, 'READY') && (~isequal(size(mesh.info.faces), size(v.faces)) || ...
+                    ~isequal(mesh.info.faces, v.faces))
+                panel.render_status = 'INCOMPATIBLE';
+                panel.render_detail = 'The 3D map is on a different mesh than the mesh panel. Redo projection.';
+                return;
+            end
+            folder = fileparts(ply);
+            nf = size(v.faces, 1);
+            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, [stem '_cdf']));
+            if nf > 0 && numel(fv) == nf
+                cls = obj.viewer_read_class(rabbit_reconstruction_tab.viewer_set_file(folder, [stem '_confidence']), nf);
+                assigned = isfinite(fv);
+                if strcmp(stem, 'cv'), assigned = assigned & fv > 0; end
+                if ~isempty(cls), assigned = assigned & cls >= 1 & cls <= 4; end
+                v.scalar = rabbit_reconstruction_tab.viewer_face_to_vertex(double(v.faces), fv, assigned, size(v.pts, 1));
+                v.scalar_name = stem;
+                v.face_values = fv(:);
+                v.face_assigned = assigned(:);
+                panel.info = v;
+                [s_ok, ~, stats] = obj.visualisation_stats(v);
+                if s_ok, panel.stats = stats; end
+            end
+            if strcmp(stem, 'activation')
+                panel.activation_semantics = 'CANONICAL';
+            end
         end
 
         function [panel, path] = viewer_source(obj, panel, candidates, run_dir)
@@ -12729,7 +13953,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 p = p(1);
             end
             if ~isfield(p, 'source_path') || isempty(p.source_path), return; end
-            [j, ok] = obj.viewer_json(fullfile(fileparts(char(p.source_path)), 'apd_reprojection_manifest.json'));
+            [j, ok] = obj.viewer_json(fullfile(obj.viewer_record_folder(p.source_path), 'apd_reprojection_manifest.json'));
             if ok && isstruct(j) && isfield(j, 'apd_percent') && isnumeric(j.apd_percent) && isscalar(j.apd_percent)
                 name = sprintf('APD%d', round(j.apd_percent));
             end
@@ -12741,7 +13965,15 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % the folder of the file the panel shows.
             z = [];
             try
-                f = fullfile(fileparts(char(panel.source_path)), 'reprojection_manifest.json');
+                % The 3-D set records its own zero (seed-anchored to the 2-D map)
+                if rabbit_reconstruction_tab.viewer_is_3d(panel.source_path)
+                    j = jsondecode(fileread(fullfile(fileparts(char(panel.source_path)), 'mesh3d_manifest.json')));
+                    if isfield(j, 'activation_zero')
+                        z = rabbit_activation_zero.check(j.activation_zero);
+                        return;
+                    end
+                end
+                f = fullfile(rabbit_reconstruction_tab.viewer_record_folder(panel.source_path), 'reprojection_manifest.json');
                 if exist(f, 'file') ~= 2, return; end
                 j = jsondecode(fileread(f));
                 if isfield(j, 'activation_zero'), z = rabbit_activation_zero.check(j.activation_zero); end
@@ -12787,7 +14019,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             colormap(ax, cmap);
             clim(ax, lim);
             cb = colorbar(ax, 'Location', 'eastoutside');
-            ylabel(cb, 'conduction velocity (m/s)', 'Interpreter', 'none');
+            ylabel(cb, rabbit_viewer3d.LABELS.speed_image, 'Interpreter', 'none');
             cvs = struct('handle', h, 'values', s, 'cmap', cmap, 'ax', ax, 'auto', auto, 'out', out);
         end
 
@@ -12819,7 +14051,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 stem = 'activation';
                 if strcmp(role{1}, 'cv'), stem = 'cv'; end
                 if strcmp(role{1}, 'apd_map'), stem = 'apd'; end
-                cls = obj.viewer_read_class(fullfile(fileparts(pnl.source_path), [stem '_confidence.mat']), ...
+                cls = obj.viewer_read_class(rabbit_reconstruction_tab.viewer_set_file(fileparts(pnl.source_path), [stem '_confidence']), ...
                     size(pnl.info.faces, 1));
                 if isempty(cls)
                     missing = true;
@@ -12831,18 +14063,18 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     switch role{1}
                         case 'projected'
                             d = getappdata(fig, 'reconstruction_activation');
-                            fv = obj.viewer_read_cdf(fullfile(fileparts(pnl.source_path), 'activation_projected.cdf'));
+                            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(fileparts(pnl.source_path), 'activation_cdf'));
                             if isempty(d) || ~isfield(d, 'values') || numel(fv) ~= numel(cls), continue; end
                             st.all = d.values;
                             st.hidden = obj.viewer_hide_low(d.values, faces, fv, cls);
                         case 'cv'
-                            fv = obj.viewer_read_cdf(fullfile(fileparts(pnl.source_path), 'cv_projected.cdf'));
+                            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(fileparts(pnl.source_path), 'cv_cdf'));
                             if ~isfield(cv_state, 'values') || numel(fv) ~= numel(cls), continue; end
                             st.all = cv_state.values;
                             st.hidden = obj.viewer_hide_low(cv_state.values, faces, fv, cls);
                         case 'apd_map'
                             d = getappdata(fig, 'reconstruction_apd_map');
-                            fv = obj.viewer_read_cdf(fullfile(fileparts(pnl.source_path), 'apd_projected.cdf'));
+                            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(fileparts(pnl.source_path), 'apd_cdf'));
                             if isempty(d) || ~isfield(d, 'values') || numel(fv) ~= numel(cls), continue; end
                             st.all = d.values;
                             st.hidden = obj.viewer_hide_low(d.values, faces, fv, cls);
@@ -12879,7 +14111,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 value = 1;
                 tip = 'This projection has no low-confidence faces: it used the default edge weight of 0.55.';
             end
-            h = uicontrol(fig, 'Style', 'checkbox', 'String', label, 'Value', value, ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'checkbox', 'String', label, 'Value', value, ...
                 'BackgroundColor', get(fig, 'Color'), 'Tag', 'ReconstructionLowConfidence', ...
                 'Enable', enable, 'TooltipString', tip, ...
                 'Callback', @(src, ~) obj.viewer_set_low_confidence(fig, logical(get(src, 'Value'))));
@@ -12982,11 +14214,26 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function lines = viewer_cv_subtitle(obj, p)
             %VIEWER_CV_SUBTITLE What the CV panel shows, its coverage and range
+            three_d = rabbit_reconstruction_tab.viewer_is_3d(p.source_path);
             lines = {'Conduction velocity (speed, m/s) in each OM view''s image plane, not corrected for surface tilt'};
-            % Where speed and arrows come from, with
-            % the smoothing when the CV projection records it
-            mj = fullfile(fileparts(p.source_path), 'cv_reprojection_manifest.json');
-            lines{end+1} = rabbit_reconstruction_tab.CV_SOURCE_WORDS(obj.viewer_json(mj));
+            mj = rabbit_reconstruction_tab.viewer_set_file(fileparts(p.source_path), 'cv_manifest');
+            if three_d
+                % The method as recorded (Bayly, or Nearest Neighbour), and the step table
+                m3 = obj.viewer_json(mj);
+                how = 'Bayly fit in each face''s tangent plane';
+                try
+                    if contains(lower(char(m3.cv.rec.fit.method)), 'nearest')
+                        how = 'nearest-neighbour speeds in each face''s tangent plane';
+                    end
+                catch
+                end
+                lines = {sprintf('Speed on the surface (m/s), 3D processed: %s, from the 3D activation', how)};
+                lines = [lines, obj.viewer_cv_simultaneous_3d(p)];
+            else
+                % Where speed and arrows come from, with
+                % the smoothing when the CV projection records it
+                lines{end+1} = rabbit_reconstruction_tab.CV_SOURCE_WORDS(obj.viewer_json(mj));
+            end
             cov = [];
             if exist(mj, 'file') == 2
                 try
@@ -13004,14 +14251,87 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             s = s(isfinite(s) & s > 0);
             if ~isempty(s)
                 q = prctile(s, [1 50 99]);
-                lines{end+1} = sprintf('Range %.3g%s%.3g m/s, median %.3g; colours 1st%s99th percentile', ...
-                    min(s), char(8211), max(s), q(2), char(8211));   % en dashes
+                if three_d && ~isempty(rabbit_reconstruction_tab.viewer_cv_auto_keep(fileparts(p.source_path), ...
+                        size(p.info.faces, 1)))
+                    % The auto range as 2-D, 0 to the 99th percentile,
+                    % without the faces nearly at once (viewer_cv_face_range)
+                    lines{end+1} = sprintf(['Range %.3g%s%.3g m/s, vertex median %.3g; auto colours: 0 to the ' ...
+                        '99th percentile of the faces not nearly at once, as 2D'], min(s), char(8211), max(s), q(2));
+                elseif three_d
+                    % A set without the spread mask: over all the faces
+                    % shown (viewer_cv_face_range)
+                    lines{end+1} = sprintf(['Range %.3g%s%.3g m/s, vertex median %.3g; auto colours: 1st%s99th ' ...
+                        'percentile of all the faces shown'], ...
+                        min(s), char(8211), max(s), q(2), char(8211));
+                else
+                    lines{end+1} = sprintf('Range %.3g%s%.3g m/s, median %.3g; colours 1st%s99th percentile', ...
+                        min(s), char(8211), max(s), q(2), char(8211));   % en dashes
+                end
             end
-            if exist(fullfile(fileparts(p.source_path), 'cv_direction.mat'), 'file') == 2
-                lines{end+1} = obj.viewer_arrows_line();   % one Arrows line, the same as the caption's
+            if exist(rabbit_reconstruction_tab.viewer_set_file(fileparts(p.source_path), 'cv_direction'), 'file') == 2
+                lines{end+1} = obj.viewer_arrows_line(p.source_path);   % one Arrows line, the same as the caption's
             else
                 lines{end+1} = 'Direction not projected (redo the projection for arrows)';
             end
+        end
+
+        function lines = viewer_cv_simultaneous_3d(~, p)
+            %% The 3-D CV caption lines on near-simultaneous activation: the per-View rule, then the per-face share ({} when neither)
+            % Per-View rule first, naming the Views as the 2-D caption does,
+            % then the flagged share of the tested surface area with its two
+            % parts (spread test, fitted speed above 1.5 m/s) when recorded
+            lines = {};
+            folder = fileparts(char(p.source_path));
+            m = struct();
+            try
+                m = jsondecode(fileread(fullfile(folder, 'mesh3d_manifest.json')));
+            catch
+            end
+            [names, v, lim] = rabbit_reconstruction_tab.simultaneous_record_spread(m);
+            if ~isempty(names) && ~all(cellfun(@isempty, names)) && numel(names) == numel(v)
+                [hit, lim, per_view] = rabbit_reconstruction_tab.simultaneous_hits(v, lim);
+                if ~isempty(hit)
+                    [who, within, limits] = rabbit_reconstruction_tab.simultaneous_fact_words(names, v, hit, lim, per_view);
+                    if strcmp(who, 'Each view'), who = 'every View'; end
+                    verdict = 'apparent speed on the surface, not CV';
+                    if strcmp(rabbit_reconstruction_tab.cv_simultaneous_scope(p.source_path), 'some')
+                        verdict = 'speeds there are apparent';
+                    end
+                    lines{end + 1} = sprintf('Activation nearly simultaneous in %s: middle half within %s ms (%s); %s', ...
+                        who, within, limits, verdict);
+                end
+            end
+            s = rabbit_reconstruction_tab.simultaneous_3d(folder);
+            if isempty(s.flag) || ~any(s.flag) || ~isfinite(s.share_pct), return; end
+            r_txt = '';
+            if isfinite(s.r_mm), r_txt = sprintf(' across %.1f mm', s.r_mm); end
+            % The stage's limit (1.5 mm/ms = 1.5 m/s). warning_tag matches
+            % these sentences; change both together
+            c_lim = sprintf('%g', rabbit_mesh3d_cv.SIMULTANEOUS_MM_PER_MS);
+            if isfinite(s.n_tested) && s.n_tested > 0 && isfinite(s.n_spread) && isfinite(s.n_speed)
+                % The two parts named apart: the spread test (nearly at
+                % once) and the speed above the limit (the 2-D outlier words)
+                lines{end + 1} = sprintf(['%.1f %% of the surface flagged: %.1f %% of the faces activate nearly at ' ...
+                    'once (faster than %s mm/ms%s), %.1f %% have a fitted speed above %s m/s (a fit on too few or ' ...
+                    'too close activation times, not fast tissue); speeds there are apparent'], s.share_pct, ...
+                    100 * s.n_spread / s.n_tested, c_lim, r_txt, 100 * s.n_speed / s.n_tested, c_lim);
+            else
+                lines{end + 1} = sprintf(['%.1f %% of the surface activates nearly at once (faster than %s mm/ms%s): ' ...
+                    'speeds there are apparent'], s.share_pct, c_lim, r_txt);
+            end
+        end
+
+        function t = viewer_cv_range_typed_3d(obj, p)
+            %% "Colours: range typed for the 2-D image-plane map; ..." for a 3-D CV panel on the app's range
+            % The stage's words (mesh3d_manifest.json display_limits.cv.caption)
+            cap = 'range typed for the 2D image-plane map';
+            m = obj.viewer_json(fullfile(fileparts(char(p.source_path)), 'mesh3d_manifest.json'));
+            if isstruct(m) && isfield(m, 'display_limits') && isstruct(m.display_limits) && ...
+                    isfield(m.display_limits, 'cv') && isstruct(m.display_limits.cv) && ...
+                    isfield(m.display_limits.cv, 'caption') && ~isempty(m.display_limits.cv.caption)
+                cap = char(m.display_limits.cv.caption);
+            end
+            t = sprintf('Colours: %s; the speed on the surface reads higher on tilted tissue', cap);
         end
 
         function viewer_cv_arrows_load(obj, fig, ax, v, p)
@@ -13032,7 +14352,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             st = struct('status', 'NONE', 'tip', ['This projection has no CV directions: press Redo ' ...
                 'projection... in Step 4 of the Reconstruction tab to get the arrows.'], 'ax', ax, 'n_target', 450, ...
                 'handles', gobjects(0), 'faces_shown', [], 'low_shown', []);
-            path = fullfile(fileparts(p.source_path), 'cv_direction.mat');
+            path = rabbit_reconstruction_tab.viewer_set_file(fileparts(p.source_path), 'cv_direction');
             if exist(path, 'file') == 2 && v.has_faces && ~isempty(v.faces)
                 try
                     w = load(path, 'direction', 'speed');
@@ -13058,8 +14378,13 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     st.N = nrm;
                     st.D = double(w.direction);
                     st.S = double(w.speed(:));
-                    st.cand = find(all(isfinite(st.D), 2) & isfinite(st.S) & all(isfinite(st.N), 2) & st.area > 0);
-                    cls = obj.viewer_read_class(fullfile(fileparts(p.source_path), 'cv_confidence.mat'), nF);
+                    ok_face = all(isfinite(st.D), 2) & isfinite(st.S) & all(isfinite(st.N), 2) & st.area > 0;
+                    % No arrow on a face the atria cut leaves out
+                    keep = getappdata(fig, 'reconstruction_cut_keep');
+                    if numel(keep) == nF, ok_face = ok_face & keep(:); end
+                    st.cand = find(ok_face);
+                    cls = obj.viewer_read_class(rabbit_reconstruction_tab.viewer_set_file(fileparts(p.source_path), ...
+                        'cv_confidence'), nF);
                     if isempty(cls), cls = zeros(nF, 1); end
                     st.cls = cls;
                     % The panel's colour range (its 1st to 99th percentile)
@@ -13076,8 +14401,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         if ~(lim(2) > 0), lim = [0 max([st.S(st.cand); eps])]; end
                         st.lim = lim;
                         st.status = 'READY';
-                        st.tip = ['Arrows: the conduction velocity direction projected onto the surface ' ...
-                            '(approximate); ' obj.viewer_arrow_length_words() '; outside the colour range at the end length.'];
+                        what = 'the conduction velocity direction projected onto the surface (approximate)';
+                        over = '';
+                        if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
+                            what = 'the CV direction in each face''s tangent plane (3D processed)';
+                            over = 'the colour range';   % its auto range is 0 to the 99th (viewer_cv_face_range)
+                        end
+                        st.tip = ['Arrows: ' what '; ' obj.viewer_arrow_length_words(over) ...
+                            '; outside the colour range at the end length.'];
                     end
                 else
                     st.status = 'MISMATCH';
@@ -13157,12 +14488,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             enable = 'off';
             if ready, enable = 'on'; end
             bg = get(fig, 'Color');
-            h = uicontrol(fig, 'Style', 'checkbox', 'String', 'Arrows', 'Value', double(ready), ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'checkbox', 'String', 'Arrows', 'Value', double(ready), ...
                 'BackgroundColor', bg, 'Tag', 'ReconstructionCvArrowsShow', ...
                 'Enable', enable, 'TooltipString', st.tip, ...
                 'Callback', @(~, ~) obj.viewer_cv_arrows_shown(fig));
             obj.viewer_place(fig, h, 'cv', 62, 0);
-            h = uicontrol(fig, 'Style', 'popupmenu', 'String', {'300', '450', '600'}, ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'popupmenu', 'String', {'300', '450', '600'}, ...
                 'Value', 2, 'Tag', 'ReconstructionCvArrowDensity', 'Enable', enable, ...
                 'TooltipString', 'How many CV arrows are spread over the surface', ...
                 'Callback', @(src, ~) obj.viewer_set_cv_arrow_density(fig, src.Value));
@@ -13219,14 +14550,20 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             idx = order(first);
         end
 
-        function txt = viewer_arrows_line(~)
+        function txt = viewer_arrows_line(~, source_path)
             %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; outside the colour range at the end length"
             % One Arrows line, the same in the
             % caption and in the details, so a saved footer has it once
             % (viewer_unique_lines). Faces outside the CV colour range keep
             % their arrows at the end length (viewer_cv_arrows_build).
-            txt = sprintf(['Arrows: direction lifted onto the surface (approximate); length 0.4%s1 %s spacing; ' ...
-                'outside the colour range at the end length'], char(8211), char(215));
+            % source_path (optional): the CV panel's file; for the 3-D set
+            % the direction is fitted in each face's tangent plane, not lifted.
+            what = 'direction lifted onto the surface (approximate)';
+            if nargin >= 2 && rabbit_reconstruction_tab.viewer_is_3d(source_path)
+                what = 'CV direction in each face''s tangent plane (3D processed)';
+            end
+            txt = sprintf(['Arrows: %s; length 0.4%s1 %s spacing; ' ...
+                'outside the colour range at the end length'], what, char(8211), char(215));
         end
 
         function txt = viewer_arrow_length_words(~, over)
@@ -13272,30 +14609,30 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 n = video.n_frames;
                 step = [1 / max(1, n - 1), min(1, 10 / max(1, n - 1))];
                 c = struct();
-                c.play = uicontrol(fig, 'Style', 'pushbutton', 'String', 'Play', ...
+                c.play = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'pushbutton', 'String', 'Play', ...
                     'Tag', 'ReconstructionVideoPlay', 'BackgroundColor', bg, ...
                     'TooltipString', 'Play or pause the OM video on the mesh', ...
                     'Callback', @(~, ~) obj.viewer_toggle_play(fig));
                 obj.viewer_place(fig, c.play, 'video1', 50, 0);
-                c.slider = uicontrol(fig, 'Style', 'slider', 'Min', 1, 'Max', max(n, 1 + eps), ...
+                c.slider = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'slider', 'Min', 1, 'Max', max(n, 1 + eps), ...
                     'Value', 1, 'SliderStep', step, 'Tag', 'ReconstructionVideoSlider', ...
                     'TooltipString', 'Frame of the OM video', ...
                     'Callback', @(src, ~) obj.viewer_seek(fig, round(get(src, 'Value'))));
                 obj.viewer_place(fig, c.slider, 'video1', Inf, 0);
                 if n == 1, set(c.slider, 'Enable', 'off'); end
-                c.time = uicontrol(fig, 'Style', 'text', 'String', '', ...
+                c.time = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'text', 'String', '', ...
                     'BackgroundColor', bg, 'HorizontalAlignment', 'right', ...
                     'Tag', 'ReconstructionVideoTime', ...
                     'TooltipString', 'Frame shown and its time; then the playback speed');
                 obj.viewer_place(fig, c.time, 'video2', 112, -4);
-                c.fps = uicontrol(fig, 'Style', 'edit', 'String', sprintf('%d', video.fps), ...
+                c.fps = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'edit', 'String', sprintf('%d', video.fps), ...
                     'Tag', 'ReconstructionVideoFps', ...
                     'TooltipString', sprintf('Playback speed in frames per second (1 to %d)', ...
                     obj.viewer_fps_cap(video.record_fps)), ...
                     'Callback', @(src, ~) obj.viewer_set_fps(fig, str2double(get(src, 'String'))));
                 obj.viewer_place(fig, c.fps, 'video2', 32, 0);
                 obj.viewer_place(fig, obj.viewer_label(fig, 'fps', 'left'), 'video2', 24, -4);
-                c.loop = uicontrol(fig, 'Style', 'checkbox', 'String', 'Loop', 'Value', 1, ...
+                c.loop = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'checkbox', 'String', 'Loop', 'Value', 1, ...
                     'BackgroundColor', bg, 'Tag', 'ReconstructionVideoLoop', ...
                     'TooltipString', 'Start again from the first frame after the last');
                 obj.viewer_place(fig, c.loop, 'video2', 52, 0);
@@ -13310,7 +14647,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 setappdata(fig, 'reconstruction_video_timer', t);
                 obj.viewer_show_frame(fig, 1);
                 obj.viewer_place(fig, obj.viewer_label(fig, 'Colours', 'right'), 'video2', 46, -4);
-                h = uicontrol(fig, 'Style', 'edit', 'String', obj.viewer_limit_text(opt.video_limits), ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'edit', 'String', obj.viewer_limit_text(opt.video_limits), ...
                     'Tag', 'ReconstructionVideoLimits', ...
                     'TooltipString', 'Colour scale of the video: auto, or low and high values (e.g. 0 1)', ...
                     'Callback', @(src, ~) obj.viewer_set_limits(fig, 'video', get(src, 'String')));
@@ -13320,14 +14657,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 setappdata(fig, 'reconstruction_activation', activation);
                 % Colour map of the activation panel: turbo, or parula
                 obj.viewer_place(fig, obj.viewer_label(fig, 'Colours', 'right'), 'projected', 46, -4);
-                h = uicontrol(fig, 'Style', 'popupmenu', 'String', {'turbo', 'parula'}, ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'popupmenu', 'String', {'turbo', 'parula'}, ...
                     'Tag', 'ReconstructionActivationColours', ...
                     'TooltipString', 'Colour map of the activation map: turbo, or parula', ...
                     'Callback', @(src, ~) obj.viewer_set_colours(fig, src.String{src.Value}));
                 obj.viewer_place(fig, h, 'projected', 72, 0);
                 % Its colour range sits next to it, on the same row
                 obj.viewer_place(fig, obj.viewer_label(fig, 'Range', 'right'), 'projected', 40, -4);
-                h = uicontrol(fig, 'Style', 'edit', 'String', obj.viewer_limit_text(opt.activation_limits), ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'edit', 'String', obj.viewer_limit_text(opt.activation_limits), ...
                     'Tag', 'ReconstructionActivationLimits', ...
                     'TooltipString', ['Colour scale of the activation map in ms: auto, or low and high values ' ...
                     '(e.g. 0 120). Times outside it are white (later) or black (earlier).'], ...
@@ -13336,7 +14673,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 obj.viewer_place(fig, obj.viewer_label(fig, 'ms', 'left'), 'projected', 24, -4);
                 % Times from the lower end of the colour range, on by
                 % default (viewer_set_relative)
-                h = uicontrol(fig, 'Style', 'checkbox', 'String', 'Zero at lower limit', 'Value', 1, ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'checkbox', 'String', 'Zero at lower limit', 'Value', 1, ...
                     'BackgroundColor', bg, 'Tag', 'ReconstructionActivationRelative', ...
                     'TooltipString', 'Times from the lower end of the range (0 = lower limit). Display only.', ...
                     'Callback', @(src, ~) obj.viewer_set_relative(fig, logical(get(src, 'Value'))));
@@ -13346,7 +14683,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if isstruct(apd) && isfield(apd, 'handle')
                 % The APD's colour range, under its panel
                 obj.viewer_place(fig, obj.viewer_label(fig, 'Range', 'right'), 'apd_map', 40, -4);
-                h = uicontrol(fig, 'Style', 'edit', 'String', obj.viewer_limit_text(opt.apd_limits), ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'edit', 'String', obj.viewer_limit_text(opt.apd_limits), ...
                     'Tag', 'ReconstructionApdLimits', ...
                     'TooltipString', 'Colour scale of the APD in ms: auto, or low and high values.', ...
                     'Callback', @(src, ~) obj.viewer_set_limits(fig, 'apd_map', get(src, 'String')));
@@ -13357,7 +14694,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if isstruct(cv) && isfield(cv, 'handle')
                 % The conduction velocity's colour range, under its panel
                 obj.viewer_place(fig, obj.viewer_label(fig, 'Range', 'right'), 'cv', 40, -4);
-                h = uicontrol(fig, 'Style', 'edit', 'String', obj.viewer_limit_text(opt.cv_limits), ...
+                h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'edit', 'String', obj.viewer_limit_text(opt.cv_limits), ...
                     'Tag', 'ReconstructionCvLimits', ...
                     'TooltipString', ['Colour scale of the conduction velocity in m/s: auto (1st to 99th ' ...
                     'percentile), or low and high values (e.g. 0.2 0.8). Speeds outside it are white ' ...   % as drawn
@@ -13403,11 +14740,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             src = getappdata(fig, 'reconstruction_range_source');
             obj.viewer_set_limits(fig, 'activation', txt);
             if isstruct(src), setappdata(fig, 'reconstruction_range_source', src); obj.viewer_range_captions(fig); end
+            obj.viewer_align_refresh(fig);   % the overlays follow while aligned
         end
 
         function h = viewer_label(~, fig, txt, align)
             %% A short text label for a control row
-            h = uicontrol(fig, 'Style', 'text', 'String', txt, ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'text', 'String', txt, ...
                 'BackgroundColor', get(fig, 'Color'), 'HorizontalAlignment', align);
         end
 
@@ -13442,10 +14780,11 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % least 70 pixels) on the right for its labels, so in a narrow
             % window a colour bar does not run into the next panel's
             % labels; 34 pixels without one (room for the (i) button).
-            fig_px = getpixelposition(fig);
+            fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
             H = max(1, fig_px(4));
             [~, top_px] = obj.viewer_row_y();
-            band = [min(0.4, (top_px + 52) / H), 0.93];
+            % The top: under the header and the source / Align row
+            band = [min(0.4, (top_px + 52) / H), 0.93 - 30 / H];
             cell_h = (band(2) - band(1)) / n_rows;
             room = getappdata(fig, 'reconstruction_row_room');
             if ~isequal(size(room), [n_rows 2])
@@ -13507,6 +14846,30 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             n_cols = ceil(n_tiles / n_rows);
             [tile_pos, cells] = obj.viewer_tile_positions(fig, n_tiles, n_rows, n_cols);
             setappdata(fig, 'reconstruction_cells', cells);   % each panel's cell (normalized)
+            % Aligned and the panels move: Align off, place the panels, Align
+            % on with the same layer, so the overlays follow the new panels
+            if nargin >= 3 && resized && obj.viewer_aligned(fig) && ...
+                    ~isequal(getappdata(fig, 'reconstruction_layout_realign'), true)
+                moved = false;
+                for t = 1:n_tiles
+                    ax = findobj(fig, 'Type', 'axes', 'Tag', ['panel_' order{t}]);
+                    if ~isempty(ax) && ~isequal(ax(1).Position, tile_pos(t, :)), moved = true; break; end
+                end
+                if moved
+                    layer = getappdata(fig, 'reconstruction_align_layer');
+                    setappdata(fig, 'reconstruction_layout_realign', true);
+                    try
+                        obj.viewer_align_toggle(fig, false);
+                        obj.viewer_layout(fig, true);
+                        obj.viewer_align_toggle(fig, true);
+                        if ~isempty(layer), obj.viewer_align_layer(fig, layer); end
+                    catch ME
+                        warning('analyse_om:Visualise:AlignResize', 'Align after resize: %s', ME.message);
+                    end
+                    setappdata(fig, 'reconstruction_layout_realign', false);
+                    return;
+                end
+            end
             if nargin >= 3 && resized
                 for t = 1:n_tiles
                     ax = findobj(fig, 'Type', 'axes', 'Tag', ['panel_' order{t}]);
@@ -13528,7 +14891,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 end
                 setappdata(fig, 'reconstruction_tile_pos', tile_pos);
             end
-            fig_px = getpixelposition(fig);
+            fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
             W = fig_px(3);
             [y, ~] = obj.viewer_row_y();
             gap = 6;
@@ -13543,6 +14906,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 switch slot
                     case 'global'
                         x0 = 8; avail = W - 16; yy = y.global;
+                    case 'align'
+                        % Under the header (and its line 2): the source set
+                        % and Align with 2-D
+                        x0 = 8; avail = W - 16; yy = 0.93 * fig_px(4) - 27;
                     otherwise
                         % Under the panel: its first row, or its second
                         % ('<role>2', lower down)
@@ -13572,6 +14939,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     x = x + w + floor(gap * scale);
                 end
             end
+            obj.viewer_align_status_fit(fig);   % its width may have changed
             if nargin >= 3 && resized
                 obj.viewer_refresh_captions(fig);
             else
@@ -13589,7 +14957,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             order = getappdata(fig, 'reconstruction_viewer_order');
             cells = getappdata(fig, 'reconstruction_cells');
             if isempty(items) || isempty(order) || isempty(cells), return; end
-            fig_px = getpixelposition(fig);
+            fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
             over = getappdata(fig, 'reconstruction_label_over');
             for k = find(startsWith({items.slot}, 'info_') | startsWith({items.slot}, 'save_'))
                 t = str2double(items(k).slot(6:end));
@@ -13781,6 +15149,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 cols{end + 1} = c; %#ok<AGROW>
             end
             if ~isempty(cols), parts{end + 1} = ['colours ' strjoin(cols, ', ')]; end
+            % The source set shown, and the Align state
+            parts{end + 1} = obj.viewer_state_words(fig);
             parts{end + 1} = ['saved ' datestr(now, 'yyyy-mm-dd HH:MM')]; %#ok<TNOW1,DATST>
             % A run under the defect rule: the footer starts with it, as the
             % window's title does
@@ -13881,7 +15251,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             how = 'auto';
             if isstruct(src) && isfield(src, key), how = src.(key); end
             % The same words as the caption
-            how = obj.viewer_range_how(how, role);
+            how = obj.viewer_range_how(how, role, fig);
             g = obj.viewer_glyphs();
             txt = sprintf('%s%s%s%s (%s)', ends{1}, g.dash, ends{2}, units.(role), how);
         end
@@ -13915,6 +15285,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     i, video.n_frames, g.dot, video.time_ms(i), g.dot));
             end
             drawnow limitrate;
+            obj.viewer_align_refresh(fig);   % the overlays follow while aligned
         end
 
         function viewer_step(obj, fig, tmr)
@@ -14044,6 +15415,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     obj.viewer_cv_arrows_build(fig);
                 end
             end
+            obj.viewer_align_refresh(fig);   % the overlays follow while aligned
         end
 
         function viewer_range_captions(obj, fig)
@@ -14067,7 +15439,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             order = getappdata(fig, 'reconstruction_viewer_order');
             tile_pos = getappdata(fig, 'reconstruction_tile_pos');
             if isempty(order) || isempty(tile_pos), return; end
-            fig_px = getpixelposition(fig);
+            fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
             cells = getappdata(fig, 'reconstruction_cells');
             sub = struct();
             over = zeros(1, numel(order));
@@ -14258,6 +15630,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         tip = sprintf('%s\nColour range: %s.', tip, regexprep(rf.(role), '^colours ', ''));
                     end
                     set(info(1), 'TooltipString', tip);
+                    % While aligned: the aligned CV note again (the tip was rewritten)
+                    if strcmp(role, 'cv') && obj.viewer_aligned(fig), rabbit_viewer3d.align_info_refresh(fig); end
                 end
                 % How far the title reaches above the axes and the lowest
                 % axis label below them (pixels; text extents)
@@ -14376,7 +15750,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~obj.viewer_details_on(fig), return; end
             cells = getappdata(fig, 'reconstruction_cells');
             if isempty(cells) || size(cells, 1) < t, return; end
-            fig_px = getpixelposition(fig);
+            fig_px = rabbit_reconstruction_tab.viewer_host_px(fig);
             line_px = font * 96 / 72 * 1.25;
             n_max = max(2, floor((0.3 * cells(t, 4) * fig_px(4) - 46) / line_px));
             wrapped = cellstr(wrapped);
@@ -14548,6 +15922,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     % Faces shown, then the colour range
                     fda = obj.viewer_face_entry(fig, 'apd_map');
                     line1 = sprintf('%s on the mesh', obj.viewer_apd_name(fig));
+                    if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
+                        line1 = sprintf('%s on the surface (3D processed)', obj.viewer_apd_name(fig));
+                    end
                     if ~isempty(fda.assigned)
                         shown = obj.viewer_faces_shown(fig, fda);
                         line1 = sprintf('%s%s%s of mesh faces shown; grey = no data', line1, g.dot, ...
@@ -14650,7 +16027,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             c = {};
             src = obj.vis_field(p, 'source_path', '');
             if isempty(src), return; end
-            folder = fileparts(char(src));
+            folder = rabbit_reconstruction_tab.viewer_record_folder(src);
             pm = obj.viewer_json(fullfile(folder, 'reprojection_manifest.json'));
             if ~isstruct(pm), return; end
             cvm = obj.viewer_json(fullfile(folder, 'cv_reprojection_manifest.json'));
@@ -14665,7 +16042,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 v = regexp(t{1}, '^(View\d+):\s*(.*)$', 'tokens', 'once');
                 if isempty(v), c{end + 1} = ['WARN ' t{1}]; continue; end %#ok<AGROW>
                 if isKey(ratio, v{1})
-                    c{end + 1} = sprintf('WARN %s spread %.1f%s its 2-D map: %s', v{1}, ratio(v{1}), char(215), v{2}); %#ok<AGROW>
+                    c{end + 1} = sprintf('WARN %s spread %.1f%s its 2D map: %s', v{1}, ratio(v{1}), char(215), v{2}); %#ok<AGROW>
                 else
                     c{end + 1} = sprintf('WARN %s: %s', v{1}, v{2}); %#ok<AGROW>
                 end
@@ -14793,9 +16170,20 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 % here, vertices in the Results row
                 basis = 'faces shown';
                 if strcmp(over, 'over vertices'), basis = 'vertices'; end
-                line1 = sprintf('median %.2f m/s (IQR %.2f%s%.2f, %s), image plane', q(2), q(1), g.dash, q(3), basis);
+                plane = 'image plane';
+                if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', '')), plane = 'on the surface'; end
+                line1 = sprintf('median %.2f m/s (IQR %.2f%s%.2f, %s), %s', q(2), q(1), g.dash, q(3), basis, plane);
             end
             caveats = obj.viewer_edge_caveat(fig, 'cv', 'cv');
+            % 3-D set: the near-simultaneous lines first (their short tags say
+            % "apparent", as the colour bar), then a range typed for the 2-D map
+            if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
+                caveats = [obj.viewer_cv_simultaneous_3d(p), caveats];
+                src = getappdata(fig, 'reconstruction_range_source');
+                if isstruct(src) && isfield(src, 'cv') && strcmp(src.cv, 'app')
+                    caveats{end + 1} = obj.viewer_cv_range_typed_3d(p);
+                end
+            end
             % The tilt-corrected surface speed over the same faces, next to
             % the image-plane one; the colours stay
             % the image-plane speed's
@@ -14809,7 +16197,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if ~isempty(ss)
                     qs = prctile(ss, [25 50 75]);
                     % apparent when the near-simultaneous rule fires
-                    sk = 'surface speed (tilt-corrected)';
+                    sk = 'image-plane speed, tilt-corrected';
                     if rabbit_reconstruction_tab.cv_simultaneous_at(p.source_path), sk = ['apparent ' sk]; end
                     caveats = [{sprintf('%s: median %.2f m/s (IQR %.2f%s%.2f); colours: image plane', ...
                         sk, qs(2), qs(1), g.dash, qs(3))}, caveats];
@@ -14879,7 +16267,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if strcmp(st.status, 'READY')
                     cba = findobj(fig, 'Tag', 'ReconstructionCvArrowsShow');
                     if isempty(cba) || get(cba(1), 'Value') == 1
-                        caveats{end + 1} = obj.viewer_arrows_line();   % one wording everywhere
+                        caveats{end + 1} = obj.viewer_arrows_line(obj.vis_field(p, 'source_path', ''));   % one wording everywhere
                     end
                 elseif strcmp(st.status, 'NONE')
                     caveats{end + 1} = 'Direction not projected (redo the projection for arrows)';
@@ -14914,11 +16302,11 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             spread = [];
             panels = getappdata(fig, 'reconstruction_viewer_panels');
             folder = '';
-            if nargin >= 4 && ~isempty(source_path), folder = fileparts(char(source_path)); end
+            if nargin >= 4 && ~isempty(source_path), folder = rabbit_reconstruction_tab.viewer_record_folder(source_path); end
             for want = {role, 'projected'}
                 if ~isempty(folder) || ~isstruct(panels) || ~isfield(panels, 'source_path'), break; end
                 p = panels(strcmp({panels.role_id}, want{1}));
-                if ~isempty(p) && ~isempty(p(1).source_path), folder = fileparts(char(p(1).source_path)); end
+                if ~isempty(p) && ~isempty(p(1).source_path), folder = rabbit_reconstruction_tab.viewer_record_folder(p(1).source_path); end
             end
             run_dir = '';
             ud = get(fig, 'UserData');
@@ -15005,7 +16393,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if isstruct(src) && isfield(src, key), how = src.(key); end
             ends = obj.viewer_range_ends(lim);
             range = sprintf('colours %s%s%s%s', ends{1}, g.dash, ends{2}, suffix);
-            full = sprintf('%s (%s)', range, obj.viewer_range_how(how, role));
+            full = sprintf('%s (%s)', range, obj.viewer_range_how(how, role, fig));
             key = 'reconstruction_activation';
             if strcmp(role, 'cv'), key = 'reconstruction_cv'; end
             if strcmp(role, 'apd_map'), key = 'reconstruction_apd_map'; end
@@ -15048,7 +16436,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         obj.viewer_percent(100 * n_below / n_drawn), ends{1}, names{1});
                 end
                 act_side = strjoin(sides, '; ');
-                full = sprintf('%s (%s)', range, obj.viewer_range_how(how, role));
+                full = sprintf('%s (%s)', range, obj.viewer_range_how(how, role, fig));
                 if ~isempty(act_side), full = [full ': ' act_side]; end
             elseif strcmp(role, 'cv') && strcmp(unit, 'faces') && n_drawn > 0 && n_out > 0
                 % CV: the faces and their share, and what each colour means,
@@ -15064,7 +16452,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 else
                     act_side = sprintf('%s faces (%s) below: %s = slower', obj.format_count(n_out), share, names{1});
                 end
-                full = sprintf('%s (%s): %s', range, obj.viewer_range_how(how, role), act_side);
+                full = sprintf('%s (%s): %s', range, obj.viewer_range_how(how, role, fig), act_side);
             elseif ~isempty(outside)
                 full = [full ': ' outside];
             end
@@ -15135,10 +16523,12 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             end
         end
 
-        function txt = viewer_range_how(~, how, role)
+        function txt = viewer_range_how(obj, how, role, fig)
             %% Where a colour range comes from, in words
             % Every panel's automatic range is its 1st to 99th percentile;
-            % the caption and the saved footer use these words alike
+            % the 3-D CV panel's (fig given), as 2-D, 0 to the 99th
+            % (viewer_cv_face_range). The caption and the saved footer use
+            % these words alike
             switch how
                 case 'typed', txt = 'typed';
                 case 'app'
@@ -15153,8 +16543,18 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                         case 'cv', txt = 'recorded with the projection, Conduction Velocity tab limits';
                         otherwise, txt = 'from the app''s limits';
                     end
-                otherwise, txt = ['1st' char(8211) '99th percentile, auto'];
+                otherwise
+                    txt = ['1st' char(8211) '99th percentile, auto'];
+                    if strcmp(role, 'cv') && nargin >= 4 && obj.viewer_cv_auto_2d(fig)
+                        txt = 'auto: 0 to the 99th percentile of the faces not nearly at once, as 2D';
+                    end
             end
+        end
+
+        function yes = viewer_cv_auto_2d(obj, fig)
+            %% True when the CV panel's auto range is the 2-D rule on the 3-D set (viewer_cv_face_range)
+            fd = obj.viewer_face_entry(fig, 'cv');
+            yes = isfield(fd, 'auto_keep') && ~isempty(fd.auto_keep) && numel(fd.auto_keep) == numel(fd.values);
         end
 
         function txt = viewer_outside_text(obj, n_above, n_below, unit, role, n_out, short)
@@ -15306,6 +16706,33 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     p = p(1);
                     lines = {};
                     use = fd.assigned(:) & isfinite(fd.values(:)) & fd.values(:) > 0;
+                    if rabbit_reconstruction_tab.viewer_is_3d(p.source_path)
+                        % The 3-D set: the medians by their real basis, and
+                        % where the speed comes from (its own 3-D fit)
+                        shown = obj.viewer_faces_shown(fig, fd) & use;
+                        if any(shown)
+                            lines{end + 1} = sprintf('%s m/s over the %s faces shown (the caption)', ...
+                                obj.viewer_number(median(fd.values(shown))), obj.format_count(nnz(shown)));
+                        end
+                        % Results: every face with a speed, flagged ones too
+                        if any(use) && nnz(use) ~= nnz(shown)
+                            lines{end + 1} = sprintf('%s m/s over all %s faces with a speed (the Results row)', ...
+                                obj.viewer_number(median(fd.values(use))), obj.format_count(nnz(use)));
+                        elseif any(use)
+                            lines{end} = strrep(lines{end}, '(the caption)', '(the caption and the Results row)');
+                        end
+                        if isempty(lines), return; end
+                        tip = sprintf(['Speed on the surface medians: %s. The 2D map''s own median (Conduction ' ...
+                            'Velocity tab) is an image-plane speed over its pixels.'], strjoin(lines, '; '));
+                        by_view = obj.viewer_cv_view_medians(fig, p, fd, use);
+                        if ~isempty(by_view)
+                            tip = sprintf(['%s\nMedian by View (each face counted for the View that gave most ' ...
+                                'of its value): %s m/s.'], tip, by_view);
+                        end
+                        tip = sprintf(['%s\nSpeed and arrows: fitted on the 3D activation in each face''s ' ...
+                            'tangent plane.'], tip);
+                        return;
+                    end
                     if isfield(p.info, 'faces') && size(p.info.faces, 1) == numel(fd.values)
                         vv = obj.face_to_vertex_mean(p.info.faces, fd.values(:), use, size(p.info.pts, 1));
                         vv = vv(isfinite(vv));
@@ -15321,7 +16748,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             obj.viewer_number(median(fd.values(shown))), obj.format_count(nnz(shown)));
                     end
                     if isempty(lines), return; end
-                    tip = sprintf(['CV medians: %s. The 2-D map''s own median (Conduction Velocity tab, ' ...
+                    tip = sprintf(['CV medians: %s. The 2D map''s own median (Conduction Velocity tab, ' ...
                         'CV mean) is over its pixels and is not recorded with the projection.'], strjoin(lines, '; '));
                     by_view = obj.viewer_cv_view_medians(fig, p, fd, use);
                     if ~isempty(by_view)
@@ -15358,8 +16785,16 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~isstruct(c) || ~isfield(c, 'w')
                 c = struct('w', []);
                 try
-                    w = load(fullfile(fileparts(p.source_path), 'cv_direction.mat'), 'view_weights');
-                    if isfield(w, 'view_weights'), c.w = double(w.view_weights); end
+                    % The 3-D set keeps them in confidence_3d.mat; looked
+                    % for first, so load does not warn
+                    kind = 'cv_direction';
+                    if rabbit_reconstruction_tab.viewer_is_3d(p.source_path), kind = 'cv_confidence'; end
+                    f = rabbit_reconstruction_tab.viewer_set_file(fileparts(p.source_path), kind);
+                    vars = whos('-file', f);
+                    if any(strcmp({vars.name}, 'view_weights'))
+                        w = load(f, 'view_weights');
+                        c.w = double(w.view_weights);
+                    end
                 catch
                     c.w = [];
                 end
@@ -15425,7 +16860,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 if strcmp(role{1}, 'cv'), stem = 'cv'; end
                 if strcmp(role{1}, 'apd_map'), stem = 'apd'; end
                 if n_faces > 0
-                    e.cls = obj.viewer_read_class(fullfile(folder, [stem '_confidence.mat']), n_faces);
+                    e.cls = obj.viewer_read_class(rabbit_reconstruction_tab.viewer_set_file(folder, [stem '_confidence']), n_faces);
                 end
                 switch role{1}
                     case 'projected'
@@ -15433,7 +16868,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             e.values = p.info.face_values(:);
                             e.assigned = logical(p.info.face_assigned(:));
                         else
-                            fv = obj.viewer_read_cdf(fullfile(folder, 'activation_projected.cdf'));
+                            fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'activation_cdf'));
                             if n_faces > 0 && numel(fv) == n_faces
                                 e.values = fv;
                                 % 0 means unassigned in the projection's files
@@ -15442,14 +16877,17 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                             end
                         end
                     case 'cv'
-                        fv = obj.viewer_read_cdf(fullfile(folder, 'cv_projected.cdf'));
+                        fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'cv_cdf'));
                         if n_faces > 0 && numel(fv) == n_faces
                             e.values = fv;
                             e.assigned = isfinite(fv) & fv > 0;
                             if ~isempty(e.cls), e.assigned = e.assigned & e.cls <= 4; end
+                            % 3-D set: the faces its auto range may use
+                            % (viewer_cv_face_range)
+                            e.auto_keep = rabbit_reconstruction_tab.viewer_cv_auto_keep(folder, n_faces);
                         end
                     case 'apd_map'
-                        fv = obj.viewer_read_cdf(fullfile(folder, 'apd_projected.cdf'));
+                        fv = obj.viewer_read_cdf(rabbit_reconstruction_tab.viewer_set_file(folder, 'apd_cdf'));
                         if n_faces > 0 && numel(fv) == n_faces
                             e.values = fv;
                             % 0 means unassigned in the projection's files
@@ -15463,7 +16901,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function viewer_cv_face_range(obj, fig)
-            %% The CV panel's automatic colour range: the 1st to 99th percentile of the faces shown
+            %% The CV panel's automatic colour range: the 1st to 99th percentile of the faces shown (3-D set: 0 to the 99th, as 2-D)
             % The caption says the range is over the faces drawn, so the
             % range is too, not the vertices'. From the face
             % values (cv_projected.cdf, viewer_face_data) of the faces shown
@@ -15475,9 +16913,22 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~isstruct(d) || ~isfield(d, 'handle') || ~isgraphics(d.handle), return; end
             fd = obj.viewer_face_entry(fig, 'cv');
             if isempty(fd.values), return; end
-            vals = fd.values(obj.viewer_faces_shown(fig, fd) & isfinite(fd.values(:)) & fd.values(:) > 0);
+            use = obj.viewer_faces_shown(fig, fd) & isfinite(fd.values(:)) & fd.values(:) > 0;
+            vals = fd.values(use);
             if isempty(vals), return; end
-            lim = prctile(double(vals(:)), [1 99]);
+            keep = [];
+            if isfield(fd, 'auto_keep'), keep = fd.auto_keep; end
+            if numel(keep) == numel(use)
+                % The 3-D set: the 2-D rule, 0 to the 99th percentile,
+                % without the faces nearly at once (the spread test only:
+                % the fitted-speed part would cap it at 1.5 m/s) or
+                % removed as outliers; all faces shown when none is left
+                k = use & keep(:);
+                if ~any(k), k = use; end
+                lim = [0, prctile(double(fd.values(k)), 99)];
+            else
+                lim = prctile(double(vals(:)), [1 99]);
+            end
             if lim(1) >= lim(2), lim = lim(1) + [-0.5 0.5] * max(abs(lim(1)), 1e-3); end
             d.auto = lim(:)';
             setappdata(fig, 'reconstruction_cv', d);
@@ -15627,7 +17078,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             how = 'auto';
             if isstruct(src) && isfield(src, 'cv'), how = src.cv; end
             ends = obj.viewer_range_ends(clim(ax(1)));
-            txt = sprintf('colours %s%s%s m/s (%s)', ends{1}, g.dash, ends{2}, obj.viewer_range_how(how, 'cv'));
+            txt = sprintf('colours %s%s%s m/s (%s)', ends{1}, g.dash, ends{2}, obj.viewer_range_how(how, 'cv', fig));
             top = rabbit_reconstruction_tab.CV_OUTLIER_MAX_M_S;
             n_hi = nnz(vals > top);
             if n_hi > 0
@@ -15680,7 +17131,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % the patch's main view
             try
                 src = fileparts(char(p(1).source_path));
-                w = load(fullfile(src, 'cv_confidence.mat'), 'face_views');
+                w = load(rabbit_reconstruction_tab.viewer_set_file(src, 'cv_confidence'), 'face_views');
                 ud = get(fig, 'UserData');
                 rv = obj.run_row_views(char(ud.run_dir));
                 fv = logical(w.face_views(idx(bins == big), :));
@@ -15742,7 +17193,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %% A colour range the projection recorded (display_limits in its manifest), [] if none
             lim = [];
             if isempty(source_path), return; end
-            mj = fullfile(fileparts(source_path), manifest_name);
+            % The 3-D set takes the ranges recorded from the app (the same numbers)
+            mj = fullfile(obj.viewer_record_folder(source_path), manifest_name);
             if exist(mj, 'file') ~= 2, return; end
             try
                 m = jsondecode(fileread(mj));
@@ -15772,7 +17224,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if nargin < 4, manifest_name = 'reprojection_manifest.json'; flag_name = 'activation_auto'; end
             auto = false;
             if isempty(lim), return; end
-            mj = fullfile(fileparts(p.source_path), manifest_name);
+            mj = fullfile(rabbit_reconstruction_tab.viewer_record_folder(p.source_path), manifest_name);
             flag = [];
             try
                 m = jsondecode(fileread(mj));
@@ -15811,6 +17263,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 set(d.handle, 'CData', col);
             end
             setappdata(fig, 'reconstruction_activation', d);
+            obj.viewer_align_refresh(fig);   % the overlays follow while aligned
         end
 
         function lim = viewer_limits(obj, value) %#ok<INUSL>
@@ -15846,19 +17299,19 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 ['Zoom: click or scroll in any panel.' more]};
             buttons = gobjects(1, 3);
             for k = 1:3
-                buttons(k) = uicontrol(fig, 'Style', 'togglebutton', 'String', names{k}, ...
+                buttons(k) = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'togglebutton', 'String', names{k}, ...
                     'Tag', ['ReconstructionViewer' names{k}], 'TooltipString', tips{k}, ...
                     'BackgroundColor', bg, ...
                     'Callback', @(src, ~) obj.viewer_set_mode(fig, names{k}, get(src, 'Value')));
                 obj.viewer_place(fig, buttons(k), 'global', 56, 0);
             end
             setappdata(fig, 'reconstruction_mode_buttons', buttons);
-            h = uicontrol(fig, 'Style', 'pushbutton', 'String', 'Reset view', ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'pushbutton', 'String', 'Reset view', ...
                 'Tag', 'ReconstructionViewerReset', 'BackgroundColor', bg, ...
                 'TooltipString', 'Back to the default view of all panels (atria up)', ...
                 'Callback', @(~, ~) obj.viewer_reset_view(fig, role_axes));
             obj.viewer_place(fig, h, 'global', 78, 0);
-            h = uicontrol(fig, 'Style', 'pushbutton', 'String', 'Save...', ...
+            h = uicontrol(rabbit_reconstruction_tab.viewer_host(fig), 'Style', 'pushbutton', 'String', 'Save...', ...
                 'Tag', 'ReconstructionViewerSave', 'BackgroundColor', bg, ...
                 'TooltipString', ['Save a picture of this window (PNG, JPG or PDF); tick Panel details first ' ...
                 'for the full captions. Each panel has its own Save panel... button. CSV: the per-face data ' ...
@@ -15893,6 +17346,14 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % camera.
             obj.apply_camera_fallback(role_axes);
             obj.viewer_update_lights(fig);
+            if obj.viewer_aligned(fig)
+                try
+                    rabbit_viewer3d.align_reset(fig);   % aligned: back to the fitted box
+                catch ME
+                    warning('analyse_om:Visualise:AlignReset', 'Align reset: %s', ME.message);
+                end
+                obj.viewer_align_bar_zero(fig);
+            end
         end
 
         function tag = camera_orientation_tag(~)
@@ -16077,7 +17538,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if isempty(d) && strcmp(orient.source, 'default')
                 % Nothing to orient the view by: MATLAB's default 3-D view
                 % stays (view_dir empty, apply_camera_fallback)
-                orient.view_source = 'MATLAB default 3-D view (nothing to orient by)';
+                orient.view_source = 'MATLAB default 3D view (nothing to orient by)';
             elseif isempty(d)
                 % No usable camera: the world axis most nearly horizontal
                 [~, i] = min(abs(eye(3) * up'));
@@ -16519,24 +17980,39 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             run_dir = '';
             if isstruct(ud) && isfield(ud, 'run_dir'), run_dir = char(ud.run_dir); end
             rv = obj.run_row_views(run_dir);       % ROI rows named View1-View4 through the regions file
-            [a_class, a_views] = obj.viewer_face_class_views(n, rv, fa.cls, fullfile(folder_of('projected'), 'activation_confidence.mat'));
-            [c_class, c_views] = obj.viewer_face_class_views(n, rv, fc.cls, fullfile(folder_of('cv'), 'cv_confidence.mat'));
+            [a_class, a_views] = obj.viewer_face_class_views(n, rv, fa.cls, ...
+                rabbit_reconstruction_tab.viewer_set_file(folder_of('projected'), 'activation_confidence'));
+            [c_class, c_views] = obj.viewer_face_class_views(n, rv, fc.cls, ...
+                rabbit_reconstruction_tab.viewer_set_file(folder_of('cv'), 'cv_confidence'));
             apd = nan(n, 1);
             if ~isempty(fp.values)
                 apd = double(fp.values(:));
                 apd(~fp.assigned(:)) = NaN;
             end
-            [p_class, p_views] = obj.viewer_face_class_views(n, rv, fp.cls, fullfile(folder_of('apd_map'), 'apd_confidence.mat'));
+            [p_class, p_views] = obj.viewer_face_class_views(n, rv, fp.cls, ...
+                rabbit_reconstruction_tab.viewer_set_file(folder_of('apd_map'), 'apd_confidence'));
             % The activation as shown (Zero at lower limit)
             shown = act;
             d = getappdata(fig, 'reconstruction_activation');
             if isstruct(d) && isfield(d, 'relative') && d.relative && isfield(d, 'offset') && ~isempty(d.offset)
                 shown = act - d.offset;
             end
-            om_export.write_table(path, {'face', 'activation_ms', 'cv_image_plane_m_s', 'cv_surface_m_s', ...
-                'activation_class', 'activation_views', 'cv_class', 'cv_views', 'activation_shown_ms', ...
-                'apd_ms', 'apd_class', 'apd_views'}, ...
-                {(1:n)', act, cv, sur, a_class, a_views, c_class, c_views, shown, apd, p_class, p_views});
+            % The source set in its own column; the 3-D set's columns end in
+            % _3d, and its CV is the speed on the surface
+            set_name = getappdata(fig, 'reconstruction_source_set');
+            if isempty(set_name), set_name = 'cross'; end
+            set_col = repmat({rabbit_reconstruction_tab.viewer_set_label(set_name)}, n, 1);
+            if strcmp(set_name, '3d')
+                om_export.write_table(path, {'face', 'set', 'activation_ms_3d', 'cv_surface_m_s_3d', ...
+                    'activation_class_3d', 'activation_views_3d', 'cv_class_3d', 'cv_views_3d', ...
+                    'activation_shown_ms_3d', 'apd_ms_3d', 'apd_class_3d', 'apd_views_3d'}, ...
+                    {(1:n)', set_col, act, cv, a_class, a_views, c_class, c_views, shown, apd, p_class, p_views});
+            else
+                om_export.write_table(path, {'face', 'set', 'activation_ms', 'cv_image_plane_m_s', 'cv_surface_m_s', ...
+                    'activation_class', 'activation_views', 'cv_class', 'cv_views', 'activation_shown_ms', ...
+                    'apd_ms', 'apd_class', 'apd_views'}, ...
+                    {(1:n)', set_col, act, cv, sur, a_class, a_views, c_class, c_views, shown, apd, p_class, p_views});
+            end
         end
 
         function [klass, views] = viewer_face_class_views(~, n, rv, cls, f)
@@ -16708,6 +18184,13 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     t = 'Optical mapping video';
                 case 'cv'
                     t = 'Conduction velocity (m/s)';
+                    if rabbit_reconstruction_tab.viewer_is_3d(p.source_path)
+                        % Not called CV when the near-simultaneous rule fires (as the bar)
+                        t = 'CV: speed on the surface';
+                        if rabbit_reconstruction_tab.cv_simultaneous_at(p.source_path)
+                            t = 'Apparent speed on the surface';
+                        end
+                    end
                 case 'apd_map'
                     t = sprintf('%s (ms)', obj.viewer_apd_name(p));
                 otherwise
@@ -16733,6 +18216,24 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 [~, cloud] = obj.viewer_mesh_method(p.source_path);
                 tip = sprintf('%s\nMade from the %s.', tip, cloud);
             end
+            % A 3-D processed panel: how it was made, and the stage's step
+            % table (2-D step -> its 3-D counterpart, substitutions marked)
+            if isfield(p, 'source_path') && rabbit_reconstruction_tab.viewer_is_3d(p.source_path)
+                steps = obj.viewer_steps_3d(p);
+                tip = sprintf('%s\n%s', tip, rabbit_reconstruction_tab.MESH3D_HOW);
+                if ~isempty(steps), tip = sprintf('%s\nSteps:\n%s', tip, strjoin(steps, newline)); end
+            end
+        end
+
+        function lines = viewer_steps_3d(obj, p)
+            %% The 3-D set's step table (mesh3d_manifest.json steps), one line each; {} without one
+            lines = {};
+            m = obj.viewer_json(fullfile(fileparts(char(p.source_path)), 'mesh3d_manifest.json'));
+            if ~isfield(m, 'steps') || isempty(m.steps), return; end
+            s = m.steps;
+            if ischar(s), s = cellstr(s); end
+            if ~iscell(s), return; end
+            lines = cellfun(@(x) ['- ' char(x)], s(:)', 'UniformOutput', false);
         end
 
         function [method, cloud] = viewer_mesh_method(obj, mesh_path) %#ok<INUSL>
@@ -16874,6 +18375,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                     lines = obj.viewer_cv_subtitle(p);
                 case 'apd_map'
                     lines = {sprintf('%s projected onto the mesh', obj.viewer_apd_name(p))};
+                    if rabbit_reconstruction_tab.viewer_is_3d(obj.vis_field(p, 'source_path', ''))
+                        lines = {sprintf('%s, %s', obj.viewer_apd_name(p), rabbit_reconstruction_tab.MESH3D_HOW)};
+                    end
                 case 'video'
                     s = p.stats;
                     % Faces, as the caption counts them, and the colour range
@@ -16907,6 +18411,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if strcmp(p.activation_semantics, 'CANONICAL') || ...
                     strcmp(p.activation_semantics, 'LEGACY_ZERO_AMBIGUOUS')
                 role_line = 'Optical mapping activation times reprojected onto 3D geometry';
+                % The 3-D set is not projected from the 2-D map
+                if isfield(p, 'source_path') && rabbit_reconstruction_tab.viewer_is_3d(p.source_path)
+                    role_line = ['Activation times, ' rabbit_reconstruction_tab.MESH3D_HOW];
+                end
             elseif strcmp(p.activation_semantics, 'UNVERIFIED_SCALAR')
                 role_line = sprintf('Unverified scalar property "%s" projected onto 3D geometry', ...
                     p.stats.scalar_name);
@@ -17212,8 +18720,10 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function close_visualisation(obj, fig)
             %CLOSE_VISUALISATION Persist camera state before destroying the figure.
-            % The video playback timer is stopped and removed first.
+            % The video playback timer is stopped and removed first; Align
+            % with 2-D is turned off, so the camera saved is the 3-D one.
             obj.viewer_stop_timer(fig);
+            if obj.viewer_aligned(fig), obj.viewer_align_toggle(fig, false); end
             run_dir = getappdata(fig, 'reconstruction_run_dir');
             origin_sha = getappdata(fig, 'reconstruction_camera_origin_sha256');
             origin_revision = getappdata(fig, 'reconstruction_camera_origin_revision');
@@ -25249,7 +26759,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             if ~(isa(kernel, 'single') || isa(kernel, 'double')) || ...
                     ~isreal(kernel) || ndims(kernel) ~= 2 || isempty(kernel) || ...
                     any(~isfinite(kernel(:)))
-                err = 'MAP_MISMATCH: spatial filter kernel is not finite 2-D data.';
+                err = 'MAP_MISMATCH: spatial filter kernel is not finite 2D data.';
                 return;
             end
             tag = class(kernel);
