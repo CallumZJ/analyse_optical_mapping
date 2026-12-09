@@ -542,6 +542,7 @@ classdef rabbit_mesh3d_stage
             end
             % The run's resolved settings; only these change
             o = op_old.params;
+            o.WeightRule = rabbit_multiview_projection.weight_rule(op_old.params); % an operator saved before the feathered rule keeps RHYTHM's
             o.LeaveOneOut = false;
             o.TissueMasks = {};
             o.PixelWeights = {};

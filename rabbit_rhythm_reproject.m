@@ -195,8 +195,21 @@ classdef rabbit_rhythm_reproject < handle
             %                  its first name): WEIFR. 'rhythm' and
             %                  'reimplementation' are refused
             %     AngleCap, DepthTolerance, DisagreeMs, SnrWeight, MaskRule,
-            %     LeaveOneOut  WEIFR's settings ([] = its defaults, see
-            %                  rabbit_multiview_projection)
+            %     LeaveOneOut, WeightRule  WEIFR's settings ([] = its
+            %                  defaults, see rabbit_multiview_projection)
+            %     Register     true (default): with a TissueMask and
+            %                  without a MultiviewOperator, each view's
+            %                  whole-pixel shift that lines the mesh's
+            %                  outline up with the segmentation
+            %                  (rabbit_multiview_projection.register) is
+            %                  added to Shifts; result.shifts and the
+            %                  manifest then hold the shifts used, and
+            %                  result.registration what was found
+            %     TissueMask   the segmentation on the map's canvas (true
+            %                  inside; the app's keep area). [] (default)
+            %                  or another size: no registration (the map's
+            %                  own pixels lie a pixel or two inside the
+            %                  segmentation after binning and filtering)
             %     MultiviewOperator  WEIFR's operator of an earlier run
             %                  (result.weifr_operator), reused as it is: the
             %                  CV speed takes the activation's views and
@@ -292,7 +305,8 @@ classdef rabbit_rhythm_reproject < handle
             p.ApdRecord = [];
             p.AngleCap = []; p.DepthTolerance = []; p.DisagreeMs = [];
             p.SnrWeight = false; p.MultiviewOperator = [];
-            p.MaskRule = 'fraction'; p.LeaveOneOut = [];
+            p.MaskRule = 'fraction'; p.LeaveOneOut = []; p.WeightRule = []; p.Register = true;
+            p.TissueMask = [];
             p.OutlierFilter = true; p.OutlierMs = 30; p.OutlierWindowMs = 'auto'; p.OutlierSide = 'late';
             p.OutDir = ''; p.ExportCdf = true; p.ExportPly = true;
             for i = 1:2:numel(varargin)
@@ -347,6 +361,8 @@ classdef rabbit_rhythm_reproject < handle
             if ~any(cellfun(@(x) (ischar(x) || isstring(x)) && strcmpi(x, 'UnitScale'), named))
                 p.UnitScale = rabbit_rhythm_reproject.unit_scale_for_model(p.ColmapDir, p.UnitScale);
             end
+            % The mesh is in mm only when the calibration scaled the model (the pixel size on the heart is then known)
+            p.MetricUnits = p.UnitScale == 1 && rabbit_rhythm_reproject.unit_scale_for_model(p.ColmapDir, 0) == 1;
             if isempty(p.MeshFile) || ~exist(p.MeshFile, 'file')
                 error('analyse_om:Reprojection:NoMesh', ...
                     'MeshFile is required (.ply reconstruction mesh).');
@@ -649,9 +665,29 @@ classdef rabbit_rhythm_reproject < handle
                     bounds, rotation, flip_rows, view_flips);
             end
             p.ViewNames = view_names;
+            % The segmentation per view, split and flipped as the map, for the registration
+            p.RegisterViews = {};
+            if ~isempty(p.TissueMask) && isequal(size(p.TissueMask), size(map))
+                seg = double(logical(p.TissueMask));
+                seg(seg == 0) = NaN;
+                p.RegisterViews = rabbit_rhythm_reproject.cv_split_flip(seg, bounds, rotation, flip_rows, view_flips);
+                if ~isequal(cellfun(@size, p.RegisterViews, 'UniformOutput', false), ...
+                        cellfun(@size, views, 'UniformOutput', false))
+                    p.RegisterViews = {};
+                end
+            end
             [mv, mv_op] = rabbit_rhythm_reproject.project_views_multiview(views, cam, view_cam, ...
                 mesh.pts, cells, centroids, norms, p, scales, min_edge_edge, quantity, frame_fn, ...
                 size(p.Frames, 3) * ~isempty(p.Frames), empty_frames, cv_views);
+            % The registration's shifts join the given ones, so every camera made from the shifts later matches
+            % (a reused operator: when the shifts given are the ones it was registered from)
+            if isfield(mv_op, 'registration') && ~isempty(mv_op.registration)
+                given = mv_op.registration.shifts_given;
+                if isempty(p.Shifts) || isequal(double(p.Shifts), given)
+                    p.Shifts = given + mv_op.registration.shift_camera;
+                end
+                result.registration = mv_op.registration;
+            end
             dataProj = mv.dataProj;
             viewi = mv.viewi;
             mask = mv.mask;
@@ -3722,10 +3758,23 @@ classdef rabbit_rhythm_reproject < handle
                     'SnrWeight', logical(p.SnrWeight), 'MaskRule', p.MaskRule, ...
                     'LeaveOneOut', p.LeaveOneOut);
                 opts.TissueMasks = tissue;
+                opts.WeightRule = p.WeightRule;
+                opts.MetricUnits = p.MetricUnits;
                 if logical(p.SnrWeight) && ~isempty(frame_fn) && n_t > 1
                     opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
                 end
+                % Registration needs the segmentation: the map's own pixels lie a pixel or two inside the outline
+                % and need not cover it, so without one the shifts stay as given
+                reg = [];
+                if logical(p.Register) && isfield(p, 'RegisterViews') && ~isempty(p.RegisterViews)
+                    reg_opts = opts;
+                    reg_opts.TissueMasks = {};
+                    [cams, reg] = rabbit_multiview_projection.register(p.RegisterViews, cams, pts, cells, centroids, norms, reg_opts);
+                    reg.shifts_given = shifts_;
+                    reg.target = 'the segmentation (TissueMask)';
+                end
                 op = rabbit_multiview_projection.build(views, cams, pts, cells, centroids, norms, opts);
+                op.registration = reg;
                 if isempty(out_rec)
                     out_rec = struct('rule', 'none: OutlierFilter off', 'views', {cellstr(p.ViewNames(:)')}, ...
                         'n_pixels', cellfun(@(x) nnz(isfinite(x)), views(:)'), 'n_late', zeros(1, nv), ...
@@ -4031,6 +4080,9 @@ classdef rabbit_rhythm_reproject < handle
             m.original_to_undistorted = 'identity for the undistorted workspace';
             if isfield(result, 'shifts') && ~isempty(result.shifts)
                 m.shifts = result.shifts; % 4x2 [dx dy] per view (ROI order)
+            end
+            if isfield(result, 'registration') && ~isempty(result.registration)
+                m.registration = result.registration; % the part of shifts the registration added
             end
             if isfield(result, 'fov_mapping') && ~isempty(result.fov_mapping)
                 m.fov_mapping = result.fov_mapping;

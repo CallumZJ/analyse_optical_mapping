@@ -6,6 +6,13 @@ classdef rabbit_multiview_projection
     % frames) onto a reconstruction mesh with the COLMAP cameras. Each face
     % blends the views that see it, weighted by cos(theta) times a
     % cone-filtered silhouette edge weight, through one face x pixel matrix.
+    % The feathered rule (WeightRule, default) ramps the edge weight from 0
+    % at MinEdgeEdge and tapers the weight to 0 over TaperDeg before
+    % AngleCap, so a view enters and leaves at weight 0 (no seam); on an mm
+    % mesh the cone is EdgeFilterMm wide, and the tissue outline is first
+    % grown by EdgeGrowMm (segmentations are drawn just inside the dark edge).
+    % register: per-view whole-pixel camera shift that lines the mesh's
+    % outline up with the tissue mask.
     % WEIFR: WEIghted reprojection of optical mapping data from Uniklinik
     % FReiburg. Method lineage: the view assignment of RHYTHM (Gloschat C et
     % al. Sci Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J
@@ -15,10 +22,12 @@ classdef rabbit_multiview_projection
     % Inputs (build):
     %   views - 1 x 4 cell of per-view maps (NaN = no data)
     %   cams - the COLMAP cameras; pts, cells, centroids, norms - the mesh
-    %   opts - AngleCap, DepthTolerance, MinEdgeEdge, DisagreeMs, ...
+    %   opts - AngleCap, DepthTolerance, MinEdgeEdge, DisagreeMs, WeightRule, ...
     % Outputs:
     %   op - the face x pixel operator M, weights and face classes
-    %   (1 DIRECT, 2 OVERLAP, 3 EDGE, 4 low confidence, 5 unassigned)
+    %   (1 DIRECT, 2 OVERLAP, 3 EDGE, 4 low confidence, 5 unassigned; with
+    %   the feathered rule, 4 includes one-view faces whose edge weight is
+    %   below MinEdgeOneView)
 
     properties (Constant)
         METHOD_NAME = 'weifr';           % the method's name in records
@@ -30,6 +39,13 @@ classdef rabbit_multiview_projection
         LEAVE_ONE_OUT = true;        % drop a view that disagrees with the others
         DIRECT_SHARE = 0.9;          % one view with this share of the weight: DIRECT
         EDGE_FILTER_FRACTION = 0.16; % cone width over the view's larger side
+        EDGE_FILTER_MM = 8.6;        % feathered: cone width on the heart when the pixel size is known
+        MIN_EDGE_ONE_VIEW = 0.7;     % feathered: a face with one view below this edge weight is low confidence
+        EDGE_GROW_MM = 0.4;          % feathered: tissue outline grown by this before the edge weight
+        TAPER_DEG = 20;              % feathered: weight tapers to 0 over this many degrees before AngleCap
+        WEIGHT_RULE = 'feathered';   % 'feathered' or 'rhythm' (cos(theta) x edge weight)
+        REGISTER_FRACTION = 0.08;    % registration: largest shift over the view's larger side
+        REGISTER_MIN_GAIN = 0.001;   % registration: a smaller IoU gain (ties, noise) leaves the view where it is
         MIN_MASK_FRACTION = 0.5;     % share of a face's samples on data pixels
         MAX_SAMPLE_LEVEL = 64;       % at most 64 x 64 samples per face
         CHUNK = 4e6;                 % face-pixel pairs per rasterisation chunk
@@ -44,7 +60,9 @@ classdef rabbit_multiview_projection
             % pts: vertices, cells: faces (1-based), centroids, norms:
             % outward unit normals, all in the cameras' units. opts: struct
             % with AngleCap, DepthTolerance, MinEdgeEdge, MinEdgeDefault,
-            % DisagreeMs, PixelWeights (1 x nv cell or {}).
+            % DisagreeMs, PixelWeights (1 x nv cell or {}), WeightRule,
+            % MetricUnits (true when the cameras' units are mm),
+            % EdgeFilterMm, EdgeGrowMm, TaperDeg, MinEdgeOneView (see defaults).
             % op: struct with M (nF x sum of pixels), the per-view parts,
             % weights, theta, edge weights, flags and timings. Kept for the
             % 3D processing: cams; Sraw{v}, each view's pixel coverage
@@ -67,6 +85,10 @@ classdef rabbit_multiview_projection
             in_view = false(nF, nv);
             mask_frac = zeros(nF, nv);
             centre_on = false(nF, nv);
+            feathered = strcmp(o.WeightRule, 'feathered');
+            pixel_mm = nan(1, nv);
+            width_px = zeros(1, nv);
+            grow_px = zeros(1, nv);
             for v = 1:nv
                 [nr, nc] = size(views{v});
                 npix(v) = nr * nc;
@@ -93,14 +115,27 @@ classdef rabbit_multiview_projection
                 % Edge weight: cone-filtered silhouette with data
                 % valid: the pixels whose values are sampled; tissue: the
                 % view's tissue outline (the same unless pixels inside it
-                % were left out, e.g. as late outliers)
+                % were left out, e.g. as late outliers; feathered: grown by
+                % EdgeGrowMm, which also widens the mask-fraction test below)
                 valid = isfinite(views{v});
                 tissue = valid;
                 if numel(o.TissueMasks) >= v && ~isempty(o.TissueMasks{v})
                     tissue = logical(o.TissueMasks{v}) | valid;
                 end
-                sil = double(isfinite(zbuf) & tissue);
                 width = max(2, round(o.EdgeFilterFraction * max(nr, nc)));
+                if feathered
+                    % Pixel size on the heart: the camera's at the visible faces' depth (mm per map pixel)
+                    if o.MetricUnits && any(vis)
+                        pixel_mm(v) = median(zc(vis)) * sqrt(c.scale(1) * c.scale(2)) / sqrt(c.fx * c.fy);
+                        width = max(2, round(o.EdgeFilterMm / pixel_mm(v)));
+                    end
+                    grow_px(v) = round(width * o.EdgeGrowMm / o.EdgeFilterMm);
+                    if grow_px(v) > 0
+                        tissue = imdilate(tissue, strel('disk', grow_px(v), 0));
+                    end
+                end
+                width_px(v) = width;
+                sil = double(isfinite(zbuf) & tissue);
                 cone = rabbit_mesh_cleanup.conefilt(sil, width, 1);
                 le = zeros(nF, 1);
                 if any(vis)
@@ -168,12 +203,100 @@ classdef rabbit_multiview_projection
             op.Sraw = Sraw;
             op.visible = vis_depth;
             op.z = zcen;
+            op.pixel_mm = pixel_mm;
+            op.edge_filter_px = width_px;
+            op.edge_grow_px = grow_px;
+            op.registration = [];
             op.dropped_view = zeros(nF, 1);
             op.n_dropped = zeros(nF, 1);
             op.one_low_left = false(nF, 1);
             op.params = o;
             op = rabbit_multiview_projection.blend(op, use);
             op.timing = struct('build_s', toc(t0), 'geometry_s', t_geom);
+        end
+
+        function [cams, reg] = register(views, cams, pts, cells, centroids, norms, opts)
+            %% Per-view image shift that lines the mesh's outline up with the view's tissue mask
+            % The poses leave the mesh a few pixels off each OM view (the
+            % OM window sits in the camera frame by one fixed offset).
+            % The first pass matches every visible face (coarse, and not
+            % tied to the current pose); the later passes only the faces
+            % some view has data under, since the atria and the cut base,
+            % which no segmentation covers, would pull the match. Which
+            % faces those are depends on the shift, so the match is
+            % repeated with the shifted cameras until a pass after the
+            % first moves no view (at most 5 passes). Whole pixels, at most
+            % REGISTER_FRACTION of the view's larger side in all, and only
+            % for an IoU gain of at least REGISTER_MIN_GAIN; each shift is
+            % added to the camera's own shift. reg: shift_px
+            % (nv x 2 [dx dy], map pixels), shift_camera (what was added
+            % to cams.shift), iou_before, iou_after, max_shift_px, passes.
+            nv = numel(views);
+            reg = struct('shift_px', zeros(nv, 2), 'shift_camera', zeros(nv, 2), 'iou_before', zeros(1, nv), ...
+                'iou_after', zeros(1, nv), 'max_shift_px', zeros(1, nv), 'passes', 0, ...
+                'rule', ['whole-pixel shift of the mesh outline (pass 1 every visible face, then the faces ' ...
+                'with data in some view), best IoU against the segmentation, repeated until no view moves']);
+            for pass = 1:5 % at most 5 passes
+                op = rabbit_multiview_projection.build(views, cams, pts, cells, centroids, norms, opts);
+                o = op.params;
+                on_data = any(op.candidate, 2);
+                if pass == 1, on_data = true(size(on_data)); end
+                moved = false;
+                for v = 1:nv
+                    sz = op.sizes{v};
+                    mesh_mask = reshape(full(any(op.Sraw{v}(on_data, :), 1)), sz) > 0;
+                    tissue = isfinite(views{v});
+                    if numel(o.TissueMasks) >= v && ~isempty(o.TissueMasks{v})
+                        tissue = logical(o.TissueMasks{v}) | tissue;
+                    end
+                    % What is left of the largest shift after the earlier passes
+                    max_shift = max(1, round(rabbit_multiview_projection.REGISTER_FRACTION * max(sz)));
+                    room = max(0, max_shift - max(abs(reg.shift_px(v, :))));
+                    [d, iou_before, iou_after] = rabbit_multiview_projection.best_shift(mesh_mask, tissue, room);
+                    if pass == 1, reg.iou_before(v) = iou_before; end
+                    reg.iou_after(v) = iou_after;
+                    reg.max_shift_px(v) = max_shift;
+                    if any(d ~= 0)
+                        % The camera's shift is in its own pixels, before the scale
+                        d_camera = d .* [cams(v).scale(2) cams(v).scale(1)];
+                        cams(v).shift = cams(v).shift + d_camera;
+                        reg.shift_px(v, :) = reg.shift_px(v, :) + d;
+                        reg.shift_camera(v, :) = reg.shift_camera(v, :) + d_camera;
+                        moved = true;
+                    end
+                end
+                reg.passes = pass;
+                if ~moved && pass > 1, break; end
+            end
+        end
+
+        function [d, iou_before, iou_after] = best_shift(a, b, max_shift)
+            %% Whole-pixel shift d = [dx dy] of mask a with the best IoU against mask b (|dx|, |dy| <= max_shift)
+            % Overlap and a's area left in the frame for every shift at
+            % once (FFT correlation, padded so that no shift wraps round)
+            if max_shift < 1
+                d = [0 0];
+                iou_before = nnz(a & b) / max(1, nnz(a | b));
+                iou_after = iou_before;
+                return;
+            end
+            sz = size(a) + max_shift;
+            fa = conj(fft2(double(a), sz(1), sz(2)));
+            overlap = round(real(ifft2(fa .* fft2(double(b), sz(1), sz(2)))));
+            in_frame = round(real(ifft2(fa .* fft2(ones(size(a)), sz(1), sz(2)))));
+            offsets = -max_shift:max_shift;
+            rows = mod(offsets, sz(1)) + 1;
+            cols = mod(offsets, sz(2)) + 1;
+            both = overlap(rows, cols);
+            iou = both ./ max(1, in_frame(rows, cols) + nnz(b) - both);
+            iou_before = iou(max_shift + 1, max_shift + 1);
+            [iou_after, best] = max(iou(:));
+            [r, c] = ind2sub(size(iou), best);
+            d = [offsets(c) offsets(r)];
+            if iou_after - iou_before < rabbit_multiview_projection.REGISTER_MIN_GAIN
+                d = [0 0];
+                iou_after = iou_before;
+            end
         end
 
         function op = blend(op, use)
@@ -184,6 +307,20 @@ classdef rabbit_multiview_projection
             b = zeros(nF, nv);
             cosw = cosd(op.theta);
             b(use) = cosw(use) .* op.ledge(use);
+            if strcmp(rabbit_multiview_projection.weight_rule(o), 'feathered')
+                % A view enters at weight 0 at the edge threshold and fades out before the angle cap
+                ramp = min(1, max(0, (op.ledge - o.MinEdgeEdge) / (1 - o.MinEdgeEdge)));
+                taper = ones(nF, nv);
+                if o.TaperDeg > 0
+                    taper = min(1, max(0, (o.AngleCap - op.theta) / o.TaperDeg));
+                end
+                taper(op.capped_only, :) = 1;
+                bf = zeros(nF, nv);
+                bf(use) = cosw(use) .* ramp(use) .* taper(use);
+                % A face whose views are all at weight 0 keeps RHYTHM's weights
+                some = sum(bf, 2) > 0;
+                b(some, :) = bf(some, :);
+            end
             sb = sum(b, 2);
             assigned = sb > 0;
             b(assigned, :) = b(assigned, :) ./ sb(assigned);
@@ -210,8 +347,14 @@ classdef rabbit_multiview_projection
             op.used = use;
             op.assigned = assigned;
             op.low_edge = assigned & max_edge < o.MinEdgeDefault;
+            % Feathered: one view only, near its outline, where one noisy pixel colours a strip of faces
+            op.one_view_rim = false(nF, 1);
+            if strcmp(rabbit_multiview_projection.weight_rule(o), 'feathered')
+                one_edge = max(op.ledge .* (b > 0), [], 2);
+                op.one_view_rim = assigned & sum(b > 0, 2) == 1 & one_edge < rabbit_multiview_projection.min_edge_one_view(o);
+            end
             op.base_class = base;
-            op.low = assigned & (op.low_edge | op.capped_only | op.one_low_left);
+            op.low = assigned & (op.low_edge | op.capped_only | op.one_low_left | op.one_view_rim);
             op.viewi = viewi;
         end
 
@@ -657,6 +800,18 @@ classdef rabbit_multiview_projection
             B = [a, b, 1 - a - b];
         end
 
+        function rule = weight_rule(o)
+            %% The operator's weight rule; an operator saved before the feathered rule used RHYTHM's
+            rule = 'rhythm';
+            if isfield(o, 'WeightRule'), rule = o.WeightRule; end
+        end
+
+        function e = min_edge_one_view(o)
+            %% MinEdgeOneView of a settings struct (operators saved before it existed: the default)
+            e = rabbit_multiview_projection.MIN_EDGE_ONE_VIEW;
+            if isfield(o, 'MinEdgeOneView') && ~isempty(o.MinEdgeOneView), e = double(o.MinEdgeOneView); end
+        end
+
         function o = defaults(opts)
             %% The projection's settings, with the defaults filled in
             o = struct('AngleCap', rabbit_multiview_projection.ANGLE_CAP_DEG, ...
@@ -667,7 +822,12 @@ classdef rabbit_multiview_projection
                 'MinMaskFraction', rabbit_multiview_projection.MIN_MASK_FRACTION, ...
                 'MinEdgeEdge', 0.55, 'MinEdgeDefault', 0.55, 'MinEdgeDirect', 0.9, ...
                 'PixelWeights', {{}}, 'SnrWeight', false, 'MaskRule', 'fraction', ...
-                'LeaveOneOut', rabbit_multiview_projection.LEAVE_ONE_OUT, 'TissueMasks', {{}});
+                'LeaveOneOut', rabbit_multiview_projection.LEAVE_ONE_OUT, 'TissueMasks', {{}}, ...
+                'WeightRule', rabbit_multiview_projection.WEIGHT_RULE, 'MetricUnits', false, ...
+                'EdgeFilterMm', rabbit_multiview_projection.EDGE_FILTER_MM, ...
+                'EdgeGrowMm', rabbit_multiview_projection.EDGE_GROW_MM, ...
+                'TaperDeg', rabbit_multiview_projection.TAPER_DEG, ...
+                'MinEdgeOneView', rabbit_multiview_projection.MIN_EDGE_ONE_VIEW);
             if nargin < 1 || ~isstruct(opts), return; end
             for f = fieldnames(opts)'
                 if isfield(o, f{1}) && ~isempty(opts.(f{1})), o.(f{1}) = opts.(f{1}); end
@@ -676,7 +836,12 @@ classdef rabbit_multiview_projection
             if ~any(strcmp(o.MaskRule, {'fraction', 'centroid'}))
                 error('analyse_om:Reprojection:BadMaskRule', 'MaskRule must be ''fraction'' or ''centroid''.');
             end
+            o.WeightRule = lower(char(o.WeightRule));
+            if ~any(strcmp(o.WeightRule, {'feathered', 'rhythm'}))
+                error('analyse_om:Reprojection:BadWeightRule', 'WeightRule must be ''feathered'' or ''rhythm''.');
+            end
             o.LeaveOneOut = logical(o.LeaveOneOut);
+            o.MetricUnits = logical(o.MetricUnits);
         end
 
         function rec = record(op, cls, spread, quantity)
@@ -698,6 +863,25 @@ classdef rabbit_multiview_projection
                 'sampling', 'supersampled sub-triangle centroids, at most half a pixel apart, nearest pixel', ...
                 'visibility', 'front-facing, z-buffer depth test at native resolution, inside the tissue mask', ...
                 'weights', 'cos(theta) x edge weight, normalised over the contributing views');
+            rec.parameters.weight_rule = rabbit_multiview_projection.weight_rule(o);
+            if strcmp(rec.parameters.weight_rule, 'feathered')
+                rec.parameters.weights = ['cos(theta) x edge weight ramped from 0 at min_edge_edge to 1 x angle ' ...
+                    'taper to 0 at angle_cap_deg, normalised over the contributing views'];
+                rec.parameters.taper_deg = o.TaperDeg;
+                rec.parameters.min_edge_one_view = rabbit_multiview_projection.min_edge_one_view(o);
+                rec.parameters.metric_units = o.MetricUnits;
+                rec.parameters.edge_filter_mm = o.EdgeFilterMm;
+                rec.parameters.edge_grow_mm = o.EdgeGrowMm;
+            end
+            % Per view: pixel size on the heart (NaN when not known), cone width and outline growth used
+            if isfield(op, 'edge_filter_px')
+                rec.parameters.pixel_mm = op.pixel_mm;
+                rec.parameters.edge_filter_px = op.edge_filter_px;
+                rec.parameters.edge_grow_px = op.edge_grow_px;
+            end
+            if isfield(op, 'registration') && ~isempty(op.registration)
+                rec.registration = op.registration;
+            end
             % The late-pixel filter's settings, from its record (none when off)
             if isfield(op, 'outliers') && isstruct(op.outliers) && isfield(op.outliers, 'side')
                 rec.parameters.outlier_filter = true;
@@ -712,6 +896,8 @@ classdef rabbit_multiview_projection
             rec.weight_share_per_view = sum(op.weights, 1) / max(1, nnz(op.assigned));
             rec.n_capped_only = nnz(op.capped_only);
             rec.n_low_edge = nnz(op.low_edge);
+            rec.n_one_view_rim = 0;
+            if isfield(op, 'one_view_rim'), rec.n_one_view_rim = nnz(op.one_view_rim); end
             rec.n_disagree = 0;
             if strcmp(quantity, 'activation') && ~isempty(spread)
                 rec.n_disagree = nnz(op.assigned & spread > o.DisagreeMs);
