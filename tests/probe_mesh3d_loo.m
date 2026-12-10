@@ -1,5 +1,5 @@
 function probe_mesh3d_loo
-%% Probe: 3-D leave-one-out (rabbit_mesh3d_loo) and the operator fields it needs
+%% Probe: 3D leave-one-out (rabbit_mesh3d_loo) and the operator fields it needs
 % Collin Snitchler
 % 07.12.2026
 % Synthetic planes only (the plants are synthetic, not faults seen on the
@@ -13,7 +13,7 @@ function probe_mesh3d_loo
 %      whole-View +20 ms in View2 cannot be told: consensus only keeps the
 %      View of the nearer one-View side near the band edges, Fallback
 %      'none' keeps both elsewhere (undecided), the default gives those the
-%      2-D rule; either way only the lower-weight View is ever left out
+%      2D rule; either way only the lower-weight View is ever left out
 %   L2d a 12 mm two-View band, 2 ms/mm slope, patches at random centres:
 %      the grown disc decides more faces than the fixed 2 mm one, all
 %      right; nothing left out without plants
@@ -353,7 +353,7 @@ if exist(root, 'dir'), rmdir(root, 's'); end
 end
 
 function a = chain_peak_slope(Y)
-% Stand-in for the 3-D chain: time of the steepest upstroke (ms, 1 ms
+% Stand-in for the 3D chain: time of the steepest upstroke (ms, 1 ms
 % samples, parabolic peak)
 d = diff(double(Y), 1, 2);
 [~, k] = max(d, [], 2);

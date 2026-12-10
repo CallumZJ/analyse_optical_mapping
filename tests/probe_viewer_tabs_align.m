@@ -1,17 +1,17 @@
 function probe_viewer_tabs_align
-%% Probe: the viewer's tabs, its source set (3-D processed / cross-check) and Align with 2-D
+%% Probe: the viewer's tabs, its source set (3D processed / cross-check) and Align with 2D
 % Collin Snitchler
 % 07.12.2026
-% The 3-D processing in the viewer: its tabs, source set popup and Align with 2-D controls.
+% The 3D processing in the viewer: its tabs, source set popup and Align with 2D controls.
 % The viewer is opened headless on a slim copy of a completed run, with a
-% synthetic 3-D processed set written into outputs/reprojection/mesh3d
+% synthetic 3D processed set written into outputs/reprojection/mesh3d
 % (values derived from the run's own projection, so known exactly).
 % rabbit_viewer3d and rabbit_mesh3d_stage are stubbed in a temporary
 % folder ahead of the real ones (OM_PROBE_REAL_VIEWER3D=1 uses the real
 % ones where they are there); the stubs log each call, so the checks here
 % are of the hooks, not of the drawing (probe_viewer3d and
 % probe_mesh3d_stage test those).
-%   T0 pure functions: set file names, the 3-D folder test, vertex normals
+%   T0 pure functions: set file names, the 3D folder test, vertex normals
 %      (one outward sign), face to vertex values
 %   T1 two tabs, Maps and "AP and APD<p>"; every panel, control and the
 %      header under Maps; the AP tab is built once, on its first selection
@@ -22,12 +22,12 @@ function probe_viewer_tabs_align
 %      Visible and the camera; Save while aligned names the state; closing
 %      while aligned turns Align off before the camera is saved
 %   T4 the three layers: the selector shows the one shown; a range change
-%      while aligned refreshes the overlays; key f flips 2-D (app) <->
-%      3-D processed, also after clicking the selector, not in an edit box
-%   T5 the source set: 3-D by default; the panels read mesh3d/, the CV is
-%      "speed on the surface"; face values are the 3-D ones; the CSV has a
+%      while aligned refreshes the overlays; key f flips 2D (app) <->
+%      3D processed, also after clicking the selector, not in an edit box
+%   T5 the source set: 3D by default; the panels read mesh3d/, the CV is
+%      "speed on the surface"; face values are the 3D ones; the CSV has a
 %      set column; the footer names the set; switching keeps the window,
-%      the camera and the atria cut; the Results 3-D row; the 3-D CV share,
+%      the camera and the atria cut; the Results 3D row; the 3D CV share,
 %      ranges and wording (T5d); the per-View rule on all or some Views,
 %      the share in two parts (T5f, T5g)
 %   T6 stale: the app's recipe keys differ -> orange note naming the parts
@@ -132,7 +132,7 @@ mesh = struct('pts', double(pa.info.pts), 'faces', double(pa.info.faces));
 act_x = read_cdf(fullfile(run_dir, 'outputs', 'reprojection', 'activation_projected.cdf'));
 delete(fig);
 
-%% The synthetic 3-D set
+%% The synthetic 3D set
 m3 = write_mesh3d(run_dir, mesh, act_x);
 setappdata(groot, 'stub_mesh_pts', mesh.pts);
 
@@ -196,7 +196,7 @@ results = add(results, ['T5a 3D set by default: panels from mesh3d, CV "speed on
     'values %d; CSV "%s"; Results "%s"'], get(pop, 'Enable'), get(pop, 'Value'), cv_title, cv_bar, vals_ok, ...
     csv_lines{1}(1:min(end, 60)), results_row));
 
-%% T5d the 3-D wording, ranges, Results row and View medians
+%% T5d the 3D wording, ranges, Results row and View medians
 % No View's IQR is below its limit, so the bar is not "apparent" (T5a).
 % 11.5 % of the area is flagged face by face; the short caption's tag is
 % "WARN 12 % apparent speed", with the why in (i), so it fits one line
@@ -212,7 +212,7 @@ vm = tab.viewer_cv_view_medians(fig, pc, fd.cv, true(numel(fd.cv.values), 1));
 t5d = struct();
 t5d.share = contains(cap_cv, 'WARN 12 % apparent speed');
 [~, cav_cv] = tab.viewer_cv_caption(fig, pc);
-% The auto range is the 2-D rule, 0 to the 99th percentile, without the
+% The auto range is the 2D rule, 0 to the 99th percentile, without the
 % faces nearly at once by the spread test (half the flagged ones here);
 % the rest, flagged by speed alone at 9 m/s, stay in, so it passes
 % 1.5 m/s; the caption names the rule
@@ -232,8 +232,8 @@ t5d.results = contains(results_row, 'speed on the surface median') && contains(r
     contains(results_row, 'faces with a speed') && ~contains(results_row, 'apparent') && ...
     contains(results_row, sprintf('speed on the surface median %.2f m/s', median(m3.cv(isfinite(m3.cv) & m3.cv > 0)))) && ...
     ~contains(results_row, 'left out;');
-% The (i) of the 3-D panels opens with the 3-D wording; the CV (i) names
-% the medians' bases and says the speed is fitted in 3-D
+% The (i) of the 3D panels opens with the 3D wording; the CV (i) names
+% the medians' bases and says the speed is fitted in 3D
 tip_cv = get(findobj(fig, 'Tag', 'ReconstructionPanelInfo_cv'), 'TooltipString');
 tip_apd = get(findobj(fig, 'Tag', 'ReconstructionPanelInfo_apd_map'), 'TooltipString');
 first = @(t) regexprep(char(t), '\n.*', '');
@@ -528,7 +528,7 @@ delete(fig);
 results = add(results, ['T6 stale: differing keys in plain words in an orange note; equal keys: plain note; ' ...
     'another recording loaded: not compared'], t6 && t6c, sprintf('%s | %s | %s', txt, tip6, t6c_txt));
 
-%% T5f a 3-D per-View record below its limits (the sinus numbers) gives the apparent bar
+%% T5f a 3D per-View record below its limits (the sinus numbers) gives the apparent bar
 mj = fullfile(run_dir, 'outputs', 'reprojection', 'mesh3d', 'mesh3d_manifest.json');
 man_txt = fileread(mj);
 man = jsondecode(man_txt);
@@ -661,7 +661,7 @@ end
 
 
 function m3 = write_mesh3d(run_dir, mesh, act_x)
-% A 3-D processed set from the run's projection: activation = cross-check + 1 ms
+% A 3D processed set from the run's projection: activation = cross-check + 1 ms
 d = fullfile(run_dir, 'outputs', 'reprojection', 'mesh3d');
 mkdir(d);
 n_faces = size(mesh.faces, 1);

@@ -757,10 +757,19 @@ b = findobj(fig, 'Tag', ['ReconstructionPanelSave_' role]);
 info = findobj(fig, 'Tag', ['ReconstructionPanelInfo_' role]);
 mi = findobj(ax.ContextMenu, 'Tag', 'om_export_image');
 mc = findobj(ax.ContextMenu, 'Tag', 'om_export_csv');
+% The maps of values per face (projected, cv, apd_map) save CSV as well
+has_csv = ismember(role, {'projected', 'cv', 'apd_map'});
+if has_csv
+    tip = 'Save this panel as PNG, JPG or PDF, or its values per face as CSV...';
+    kind = 'any';
+else
+    tip = 'Save this panel as PNG, JPG or PDF...';
+    kind = 'image';
+end
 ok = isscalar(b) && isscalar(info) && strcmp(b.String, 'Save panel...') && strcmp(b.Visible, 'on') && ...
-    strcmp(b.TooltipString, 'Save this panel as PNG, JPG or PDF...') && ...
-    contains(func2str(b.Callback), 'om_export.save_dialog(ax,''image'')') && ~isempty(mi) && isempty(mc) && ...
-    strcmp(ax.Toolbar.Visible, 'off');
+    strcmp(b.TooltipString, tip) && ...
+    contains(func2str(b.Callback), ['om_export.save_dialog(ax,''' kind ''')']) && ~isempty(mi) && ...
+    isempty(mc) ~= has_csv && strcmp(ax.Toolbar.Visible, 'off');
 hits = {};
 if ok
     pb = getpixelposition(b, true);

@@ -508,7 +508,7 @@ classdef rabbit_cv_map
 
         function [u, v] = arrows(cv, rows, cols, spacing, lim)
             %% The CV tab's arrows: column (u) and row (v) parts, length from the speed
-            % The same formula as the 3-D arrows: the
+            % The same formula as the 3D arrows: the
             % unit direction (CV_map layers 2 and 1) times spacing x (0.4 +
             % 0.6 (s - lo) / (hi - lo)), clamped to 0.4-1 x spacing, s the
             % speed (layer 3), [lo hi] = lim, the colour range shown; NaN
@@ -646,7 +646,7 @@ classdef rabbit_cv_map
         function lim = display_range(cv)
             %% The CV tab's automatic colour range: [0, the 99th percentile of the speeds] (m/s)
             % [0, max] would let a few outliers (471 m/s on a map whose
-            % median is 0.7 m/s) take the whole colour bar; the 3-D
+            % median is 0.7 m/s) take the whole colour bar; the 3D
             % panel's automatic range is its 1st to 99th percentile. The
             % speeds are layer 3, values above 0. Without any: [0 1].
             lim = [0 1];
@@ -976,7 +976,7 @@ classdef rabbit_cv_map
             % cv_smoothing_3x3 (true/false), cv_time_max_ms, cv_distance_max_mm
             % from a CV map's settings (processed_data.CV_settings); the
             % nearest-neighbour method has no window: [] for those two.
-            % The 3-D CV panel's caption reads them.
+            % The 3D CV panel's caption reads them.
             r = [];
             if ~isstruct(s) || ~isfield(s, 'smooth_activation'), return; end
             r = struct('cv_smoothing_3x3', logical(s.smooth_activation), 'cv_time_max_ms', [], 'cv_distance_max_mm', []);

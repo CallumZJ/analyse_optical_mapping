@@ -7,8 +7,8 @@ classdef rabbit_stack_io
     % Loads calibration and reconstruction stacks, computes MIPs and the
     % combined display, and reads and writes the ROI JSON.
     % Inputs:
-    %   a folder of 2-D TIFF frames (natural filename order), a multi-page
-    %   TIFF (page order), or a FITS file (2-D or 3-D, read with
+    %   a folder of 2D TIFF frames (natural filename order), a multi-page
+    %   TIFF (page order), or a FITS file (2D or 3D, read with
     %   fitsinfo/fitsread as in the main file selector). Single-channel
     %   only. Source files are never modified.
     % Display: MIP is the max over frames. For the combined display each
@@ -55,7 +55,7 @@ classdef rabbit_stack_io
 
         function out = load_stack(input)
             %% Load a stack as single
-            % From a folder of 2-D TIFF frames, a multi-page TIFF or a
+            % From a folder of 2D TIFF frames, a multi-page TIFF or a
             % FITS file. Returns a struct with stack (HxWxN single), mip
             % (HxW single), height, width, n_frames and source.
             if ~ischar(input) && ~isstring(input)
@@ -439,7 +439,7 @@ classdef rabbit_stack_io
         end
 
         function stack = load_frames_folder(folder)
-            %% Load a folder of 2-D TIFF frames
+            %% Load a folder of 2D TIFF frames
             % Natural filename order; single-channel; all frames the same
             % size.
             img_names = rabbit_stack_io.frame_names(folder);
@@ -523,12 +523,12 @@ classdef rabbit_stack_io
 
         function stack = load_fits(file)
             %% Load a FITS stack with fitsinfo and fitsread
-            % 2-D gives one frame, 3-D a stack; more dimensions are
+            % 2D gives one frame, 3D a stack; more dimensions are
             % rejected.
             info = fitsinfo(file);
             sz = info.PrimaryData.Size;
             if numel(sz) == 2
-                stack = fitsread(file);   % single-frame stack (2-D page)
+                stack = fitsread(file);   % single-frame stack (2D page)
             elseif numel(sz) == 3
                 stack = fitsread(file);
             else

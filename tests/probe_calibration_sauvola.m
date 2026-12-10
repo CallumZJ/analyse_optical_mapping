@@ -5,7 +5,7 @@ function probe_calibration_sauvola
 %   S1 rabbit_sauvola equals a direct per-pixel evaluation of Sauvola's
 %      threshold (mirrored border, R = 127.5) for k 0 and 0.2, odd and even
 %      windows, uint16 input scaled to 0-255
-%   S2 a flat image gives all zeros; a 3-D image and a too small image are refused
+%   S2 a flat image gives all zeros; a 3D image and a too small image are refused
 %   S3 the default spec binarises Ccube tiles in make_job and flags them;
 %      PuzzleBoardCube tiles are left alone; no pre-processing leaves all
 %   S4 the summary names the pre-processing

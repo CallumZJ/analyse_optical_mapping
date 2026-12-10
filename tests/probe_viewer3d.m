@@ -1,5 +1,5 @@
 function probe_viewer3d(png_dir)
-%% Probe: the 3-D viewer's parts (rabbit_viewer3d): cut style, Align with 2-D, the AP tab, names
+%% Probe: the 3D viewer's parts (rabbit_viewer3d): cut style, Align with 2D, the AP tab, names
 % Collin Snitchler
 % 07.12.2026
 % Checks, on synthetic data in a temporary folder:
@@ -8,14 +8,14 @@ function probe_viewer3d(png_dir)
 %      one outward sign also with the winding reversed
 %   V2 align_model: back-projection lands every face value on its canvas
 %      pixel (one View lr-flipped, ROI rows not in View order); View1..View4
-%      left to right; 2-D and 3-D layers on the same canvas pixels
-%   V3 align_on/off: every child's Visible restored exactly, nothing 3-D
+%      left to right; 2D and 3D layers on the same canvas pixels
+%   V3 align_on/off: every child's Visible restored exactly, nothing 3D
 %      visible while aligned, one framing for all layers and overlays,
 %      relative zero and range copied, flip < 50 ms, f key, View choice
 %   V4 AP marks: the end dot on the curve at the repolarisation level,
 %      y(t_end) == amp_level, activation line at map value (+ zero_offset)
 %   V5 signals_tab builds headless, switches ROI/Seed/Picked face, empty
-%      states (no om2d.mat; 3-D skipped: 2-D only with the reason)
+%      states (no om2d.mat; 3D skipped: 2D only with the reason)
 %   V6 apd_name from apd_percent (an APD50 run), fixed labels, source_set
 % Usage: probe_viewer3d  or  probe_viewer3d('<folder>') to also save screenshots there
 
@@ -277,7 +277,7 @@ check('V3j no OM video: the video panel is not aligned (its panel stays as it wa
     numel(st.ov) == 3 && ~any(strcmp({st.ov.role}, 'video')) && isequal(get(hh{1}, 'Visible'), before{1}), ...
     sprintf('%d overlays', numel(st.ov)));
 rabbit_viewer3d.align_off(fig);
-% The 2-D CV record flags View1 as nearly simultaneous: apparent speed there
+% The 2D CV record flags View1 as nearly simultaneous: apparent speed there
 setappdata(fig, 'reconstruction_video', struct('frame', 3, 'limits', [0 1], 'cmap', hot(256), 'time_ms', (0:R.L - 1)));
 man = struct('activation_spread', struct('views', {{'View1'; 'View2'}}, 'iqr_ms', [1; 20], 'warn_below_ms', [8; 8]));
 mj = fullfile(R.run_dir, 'outputs', 'reprojection', 'cv_reprojection_manifest.json');
@@ -502,20 +502,20 @@ end
 rows = rmfield(rows, {'rr', 'cc', 'vv'});
 rb = ceil(cell_rc(:, 1) / b); cb = ceil(cell_rc(:, 2) / b);
 act3 = 30 + cb + 0.01 * rb;            % constant on each binned block
-none3 = rb == 1 & cb == 1;             % faces without a 3-D value (0 in the .cdf, class 0)
+none3 = rb == 1 & cb == 1;             % faces without a 3D value (0 in the .cdf, class 0)
 face_class = uint8(~none3);
 apd3 = 150 + cb;
 [CB, RB] = meshgrid(1:hw(2), 1:hw(1));
 R.expect3 = 30 + CB + 0.01 * RB;
 R.expect3(1, 1) = NaN;
 act2 = 30 + CB;
-act2(1:2, 1:3) = NaN;                  % six pixels without 2-D data
+act2(1:2, 1:3) = NaN;                  % six pixels without 2D data
 apd2 = 150 + CB; apd2(isnan(act2)) = NaN;
 cv2 = 0.5 + 0 * CB; cv2(isnan(act2)) = NaN;
 cv3c = 0.6 + 0 * CB;
 t = (0:Lb - 1) / fps;
 ap = @(ta, d) 1 ./ (1 + exp(-(1000 * t - ta) / 1.5)) .* (1 - 1 ./ (1 + exp(-(1000 * t - ta - d) / 8)));
-% 2-D stack: every canvas pixel
+% 2D stack: every canvas pixel
 stack = zeros(prod(hw), Lb, 'single');
 for p = 1:prod(hw)
     stack(p, :) = 100 + 50 * ap(50 + CB(p), 150 + CB(p));

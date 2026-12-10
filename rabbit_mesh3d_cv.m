@@ -1,21 +1,21 @@
 classdef rabbit_mesh3d_cv
-    %% Conduction velocity on the heart's surface (3-D processed), with the CV tab's outlier removal
+    %% Conduction velocity on the heart's surface (3D processed), with the CV tab's outlier removal
     % Collin Snitchler
     % 07.12.2026
     % Purpose: the CV tab's two methods, its 3 x 3 median and its Remove
     %          local outliers, done on the mesh with the CV step recorded in
-    %          2-D (there are no 3-D settings). Each 2-D pixel window becomes
+    %          2D (there are no 3D settings). Each 2D pixel window becomes
     %          a disc on the surface with the same area: the faces with data
     %          within r of the face's centroid that face the same way (on a
     %          sphere the cap within chord r has area pi r^2). Fits and
     %          tests run straight across View seams.
     %          - median3: area-weighted median over the 3 x 3 pixels' area
     %          - Bayly: quadratic in the face's tangent plane over the disc
-    %            with the area of the 2-D (2 d_max)^2 square; |dt| < time max,
+    %            with the area of the 2D (2 d_max)^2 square; |dt| < time max,
     %            normals within 45 deg, >= 6 points, rcond in pixel units
     %          - nearest: a plane over the 3 x 3 pixels' area, only where the
     %            whole disc has values and lies inside the open edge
-    %          - outliers ('none' removes nothing, as 2-D): with Bayly the
+    %          - outliers ('none' removes nothing, as 2D): with Bayly the
     %            global cut at area-weighted mean + 3 SD (as
     %            rabbit_cv_map.bayly), then 'mean ± 2 SD' (faces whose whole
     %            disc has a speed and lies inside the open edge) or 'median ±
@@ -24,11 +24,11 @@ classdef rabbit_mesh3d_cv
     %            direction go together. The disc: recorded window and pixel
     %            median s_med_mm
     %          - near_simultaneous: a flag only, never a removal. act_view:
-    %            the times for the per-View record (default act; 2-D uses the
+    %            the times for the per-View record (default act; 2D uses the
     %            CV step's map, not median-smoothed). spread: the
     %            activation_spread block of mesh3d_manifest.json (views,
     %            iqr_ms, warn_below_ms as simultaneous_record_spread reads
-    %            them, plus the share of faces); per View as 2-D with
+    %            them, plus the share of faces); per View as 2D with
     %            G.view_cover (area x cos, its pixel area), approximate with
     %            G.face_view only (largest-weight View, surface area), else
     %            one record. ratio: the IQR ratio per face (mm/ms), NaN where
@@ -50,7 +50,7 @@ classdef rabbit_mesh3d_cv
     %          cv_step  the recorded CV step (recipe cv: CV_settings,
     %                   outlier_window_px, s_med_mm, binning) or CV_settings
     %                   itself; new_zero_ms (or zero.new_zero_ms): sub-zero
-    %                   times are left out only when it is > 0, as 2-D; not
+    %                   times are left out only when it is > 0, as 2D; not
     %                   given: left out
     %          px       pixel sizes per face (rabbit_mesh3d.pixel_sizes): pm,
     %                   mm per unbinned pixel (physical class)
@@ -74,8 +74,8 @@ classdef rabbit_mesh3d_cv
     methods (Static)
 
         function [speed, dir, rec] = bayly(G, act, cv_step, px)
-            %% Bayly on the surface: a quadratic in each face's tangent plane over the 2-D window's area
-            % The 2-D window is |dr|, |dc| < d_max, a (2 d_max)^2 square;
+            %% Bayly on the surface: a quadratic in each face's tangent plane over the 2D window's area
+            % The 2D window is |dr|, |dc| < d_max, a (2 d_max)^2 square;
             % here the disc of that area, r = 2 d_max / sqrt(pi). Times are
             % median-smoothed first when the CV step had it on
             g = rabbit_mesh3d_cv.geo(G);
@@ -116,7 +116,7 @@ classdef rabbit_mesh3d_cv
                     j = j(keep);
                     [e1, e2] = rabbit_mesh3d_cv.tangent(n0);
                     dp = g.C(j, :) - g.C(i, :);
-                    u = (dp * e1') / h(i);                  % in CV-map pixels, as the 2-D fit
+                    u = (dp * e1') / h(i);                  % in CV-map pixels, as the 2D fit
                     v = (dp * e2') / h(i);
                     A = [u .^ 2, v .^ 2, u .* v, u, v, ones(size(u))];
                     if ~(rcond(A' * A) > min_rc), continue; end
@@ -131,7 +131,7 @@ classdef rabbit_mesh3d_cv
 
         function [speed, dir, rec] = nearest(G, act, cv_step, px)
             %% Nearest neighbour on the surface: a plane over the 3 x 3 pixels' area, complete discs only
-            % 2-D needs all nine pixels with values in one View; here every
+            % 2D needs all nine pixels with values in one View; here every
             % face in the disc must have a value and the disc must lie
             % inside the open edge. v = g / |g|^2 as rabbit_cv_map.nearest
             g = rabbit_mesh3d_cv.geo(G);
@@ -194,9 +194,9 @@ classdef rabbit_mesh3d_cv
 
         function [speed, dir, line, rec] = remove_outliers(speed, dir, G, cv_step, px)
             %% Remove local outliers on the surface, by the test recorded on the CV tab
-            % 'none' removes nothing, as 2-D. Else the global cut (Bayly only),
+            % 'none' removes nothing, as 2D. Else the global cut (Bayly only),
             % then passes of the recorded test until nothing changes. The disc
-            % has the one 2-D window's area; the CV fits use each face's size
+            % has the one 2D window's area; the CV fits use each face's size
             g = rabbit_mesh3d_cv.geo(G);
             s = rabbit_mesh3d_cv.settings_of(cv_step);
             speed = double(speed(:));
@@ -211,7 +211,7 @@ classdef rabbit_mesh3d_cv
             line = '';
             if strcmp(test, 'none'), return; end
             s0 = speed;
-            % Global mean + 3 SD (Bayly only, as 2-D)
+            % Global mean + 3 SD (Bayly only, as 2D)
             if rabbit_mesh3d_cv.is_bayly(s)
                 f = isfinite(speed);
                 [mu, sd] = rabbit_mesh3d_cv.wmeanstd(speed(f), g.a(f));
@@ -246,7 +246,7 @@ classdef rabbit_mesh3d_cv
                 end
             else
                 % Median +- 3 MAD, edges too: any disc with enough area
-                a_min = 9 * s_med ^ 2;                      % 9 pixels' area (2-D: n >= 9)
+                a_min = 9 * s_med ^ 2;                      % 9 pixels' area (2D: n >= 9)
                 while rec.passes < rabbit_mesh3d_cv.MAX_PASSES
                     rec.passes = rec.passes + 1;
                     out = false(g.nF, 1);
@@ -332,7 +332,7 @@ classdef rabbit_mesh3d_cv
                 'share_area_pct', 100 * sum(g.a(flag)) / max(a_t, eps), 'views', {{''}}, 'iqr_ms', NaN, ...
                 'warn_below_ms', NaN, 'area_mm2', NaN);
             if a_t == 0, spread.share_area_pct = 0; end
-            % Per View: IQR below sqrt(area) / 3 ms (2-D: sqrt(n_px) x pixel size / 3)
+            % Per View: IQR below sqrt(area) / 3 ms (2D: sqrt(n_px) x pixel size / 3)
             f = isfinite(act_view);
             if ~isempty(g.cover) || ~isempty(g.view)
                 names = {'View1', 'View2', 'View3', 'View4'};
@@ -412,8 +412,8 @@ classdef rabbit_mesh3d_cv
         end
 
         function [r, dxy, s_med] = outlier_radius(cv_step, px, G)
-            %% The outlier disc: r = dxy x s_med / sqrt(pi), the 2-D window's area
-            % s_med (mm per binned pixel): the recorded 2-D pixel median,
+            %% The outlier disc: r = dxy x s_med / sqrt(pi), the 2D window's area
+            % s_med (mm per binned pixel): the recorded 2D pixel median,
             % else the median of pixel_um_views, else the faces' own size
             % at the CV binning. dxy: the recorded window, else as
             % rabbit_cv_map.outlier_window
@@ -435,7 +435,7 @@ classdef rabbit_mesh3d_cv
         end
 
         function [act, rec] = times_used(G, act, cv_step)
-            %% The activation times the CV uses: sub-zero (only after a New zero, as 2-D) and above the cut left out
+            %% The activation times the CV uses: sub-zero (only after a New zero, as 2D) and above the cut left out
             [act, rec] = rabbit_mesh3d_cv.prepare(rabbit_mesh3d_cv.geo(G), act, rabbit_mesh3d_cv.settings_of(cv_step));
         end
 
@@ -530,11 +530,11 @@ classdef rabbit_mesh3d_cv
 
         function [act, rec] = prepare(g, act, s)
             %% As the app's CV button: sub-zero times and times above the recorded cut left out
-            % The 2-D map is >= -New zero (min-subtracted, or from the window
+            % The 2D map is >= -New zero (min-subtracted, or from the window
             % start), so its sub-zero cut only bites after a New zero > 0.
-            % 3-D faces at the breakthrough can come out a little before the
-            % earliest 2-D pixel (< 0 with no New zero); they are kept unless
-            % New zero > 0. New zero not given: cut at 0 as the 2-D button
+            % 3D faces at the breakthrough can come out a little before the
+            % earliest 2D pixel (< 0 with no New zero); they are kept unless
+            % New zero > 0. New zero not given: cut at 0 as the 2D button
             act = double(act(:));
             act(~g.has) = NaN;
             nz = s.new_zero_ms;
@@ -673,7 +673,7 @@ classdef rabbit_mesh3d_cv
         end
 
         function tf = is_bayly(s)
-            %% Bayly unless the recorded method says nearest (2-D nearest has no time window)
+            %% Bayly unless the recorded method says nearest (2D nearest has no time window)
             if ~isempty(s.method)
                 tf = contains(lower(s.method), 'bayly');
             else

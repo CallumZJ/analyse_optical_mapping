@@ -1,11 +1,11 @@
 classdef rabbit_om_recipe
-    %% The 2-D processing steps of a recording, recorded for the 3-D processing
+    %% The 2D processing steps of a recording, recorded for the 3D processing
     % Collin Snitchler
     % 07.12.2026
-    % Purpose: every 2-D processing choice is recorded in order, at full
-    %          precision, in processed_data.om_recipe. The 3-D processing
+    % Purpose: every 2D processing choice is recorded in order, at full
+    %          precision, in processed_data.om_recipe. The 3D processing
     %          (rabbit_mesh3d_stage) redoes the same steps on the heart's
-    %          surface, so there are no separate 3-D settings.
+    %          surface, so there are no separate 3D settings.
     %
     % Undo works as in the app. Every processing function that sets
     % processed_data.previous_stack calls save_previous, then add; the
@@ -27,7 +27,7 @@ classdef rabbit_om_recipe
     %   Source pixels are linear indices into one frame of
     %   app.data.image_stack (the frame as loaded: FITS rows flipped), per
     %   ROI row (row j = region_bounds_src(j, :)).
-    % Steps that change the data (PROCESSING_STEPS) are the 3-D chain;
+    % Steps that change the data (PROCESSING_STEPS) are the 3D chain;
     %   the others (normalisation, map_limits, generate_map, new_zero,
     %   map_filter, map_filter_mode, undo_filtering_map, cv_map) are records.
     % Rows and Views: arrays indexed by ROI row go through row_of_view and
@@ -203,7 +203,7 @@ classdef rabbit_om_recipe
         %% Snapshot, check, files and keys
 
         function snap = snapshot(app)
-            %% The recipe as pure data (schema om_recipe.v2), for one 3-D run
+            %% The recipe as pure data (schema om_recipe.v2), for one 3D run
             snap = rabbit_om_recipe.empty_snapshot();
             snap.app_commit = rabbit_om_recipe.commit_of();
             snap.made = datestr(now, 'yyyy-mm-ddTHH:MM:SS'); %#ok<TNOW1,DATST>
@@ -344,7 +344,7 @@ classdef rabbit_om_recipe
         end
 
         function res = results_2d(app)
-            %% The 2-D results a 3-D run is compared with (om2d.mat)
+            %% The 2D results a 3D run is compared with (om2d.mat)
             res = struct('schema', 'om2d.v1', 'canvas_hw', [], 'binning', 1, 'keep', [], 'activation', [], 'apd', [], ...
                 'cv_speed', [], 'limits', [], 'roi_masks', {{}}, 'seed_rc', [], 'seed_block', [], 'time_s', [], ...
                 'stack_idx', [], 'stack_raw', [], 'video_normalisation', [], 'detect_signal', [], 'detect_time', [], ...
@@ -420,7 +420,7 @@ classdef rabbit_om_recipe
         end
 
         function [ok, why, notes] = check(snap)
-            %% Complete enough for the 3-D chain? why: a full sentence when not; notes: not refusals
+            %% Complete enough for the 3D chain? why: a full sentence when not; notes: not refusals
             ok = false;
             notes = {};
             if ~isstruct(snap) || ~isfield(snap, 'status') || ~strcmp(snap.status, 'ok')
@@ -511,7 +511,7 @@ classdef rabbit_om_recipe
         end
 
         function key = key(snap, part)
-            %% sha256 (hex) of what one part of the 3-D results depends on in the recipe
+            %% sha256 (hex) of what one part of the 3D results depends on in the recipe
             % parts: source, operator, series_act, series_apd, activation,
             % apd, cv, video; display (the colour limits) is in no other key
             key = rabbit_om_recipe.sha_text(rabbit_om_recipe.canon(rabbit_om_recipe.key_content(snap, part)));
@@ -884,7 +884,7 @@ classdef rabbit_om_recipe
         end
 
         function p = cv_params(app, r, ctx)
-            %% The CV map's record: settings, outlier window, the 2-D median pixel size, the map it was made from
+            %% The CV map's record: settings, outlier window, the 2D median pixel size, the map it was made from
             p = struct('CV_settings', [], 'outlier_on', false, 'outlier_test', '', 'outlier_window_px', [], ...
                 's_med_mm', [], 'from_map_id', [], 'method', '');
             try
@@ -920,7 +920,7 @@ classdef rabbit_om_recipe
         end
 
         function [v, src] = pixel_sizes(app)
-            %% The 2-D pixel size per View at binning 1 (um, View1..View4) and where it came from (cross-check only)
+            %% The 2D pixel size per View at binning 1 (um, View1..View4) and where it came from (cross-check only)
             v = [];
             src = {};
             try
@@ -999,7 +999,7 @@ classdef rabbit_om_recipe
         end
 
         function s = seed_record(e, map_now, g, frame_hw, split, have_px)
-            %% The seed block of a map (the b x b unbinned block of the 2-D seed pixel) and its source pixels
+            %% The seed block of a map (the b x b unbinned block of the 2D seed pixel) and its source pixels
             p = e.params;
             s = struct('rc_binned', p.seed_rc_binned, 'b', p.b, 'block', [], 'views', [], ...
                 'act2d_at_seed', p.act2d_at_seed, 'fallback', []);

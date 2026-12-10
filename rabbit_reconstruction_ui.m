@@ -6772,7 +6772,7 @@ classdef rabbit_reconstruction_ui < handle
             sig = '';
             names = {'fused_ply', 'rebuilt_ply', 'projected_ply', 'mesh3d_manifest'};
             if isfield(vis, 'projected_ply') && ~isempty(vis.projected_ply)
-                % The 3-D processed set's record, beside the projection
+                % The 3D processed set's record, beside the projection
                 vis.mesh3d_manifest = fullfile(fileparts(char(vis.projected_ply)), 'mesh3d', 'mesh3d_manifest.json');
             end
             for k = 1:numel(names)
@@ -9427,7 +9427,7 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function go = reconstruction_progress_3d(obj, progress, run_id, frac, msg)
-            % Progress of the 3-D processing in the run's dialog; false
+            % Progress of the 3D processing in the run's dialog; false
             % when Cancel was asked for (the stage stops between chunks)
             go = true;
             try
@@ -9445,7 +9445,7 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function snap = reconstruction_om_recipe(obj)
-            % The app's recipe of 2-D steps (rabbit_om_recipe), [] when none
+            % The app's recipe of 2D steps (rabbit_om_recipe), [] when none
             % (no processed data in the host, or an empty recipe); any other
             % error is shown as a warning
             snap = [];
@@ -9462,7 +9462,7 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function res = reconstruction_om_results_2d(obj)
-            % The app's 2-D results for the 3-D set (om2d.mat), [] when none
+            % The app's 2D results for the 3D set (om2d.mat), [] when none
             res = [];
             try
                 res = rabbit_om_recipe.results_2d(obj.host);
@@ -9473,7 +9473,7 @@ classdef rabbit_reconstruction_ui < handle
 
         function raw = reconstruction_om_raw(obj)
             % The loaded raw frames; [] after Load workspace, then the
-            % 3-D step reads the file
+            % 3D step reads the file
             raw = [];
             try
                 raw = obj.host.data.image_stack;
@@ -9484,7 +9484,7 @@ classdef rabbit_reconstruction_ui < handle
 
         function keys = reconstruction_om_keys(obj)
             % The app's recipe keys now, so the viewer can say when the
-            % 3-D maps are out of date ([] when there is no recipe)
+            % 3D maps are out of date ([] when there is no recipe)
             keys = [];
             snap = obj.reconstruction_om_recipe();
             if isempty(snap), return; end
@@ -9499,7 +9499,7 @@ classdef rabbit_reconstruction_ui < handle
         end
 
         function reconstruction_mesh3d_history(obj, run_id)
-            % History lines of the 3-D processing from its record (status,
+            % History lines of the 3D processing from its record (status,
             % why and the step table)
             try
                 run_dir = obj.reconstruction_tab.run_dir_for(run_id);

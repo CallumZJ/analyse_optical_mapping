@@ -1,16 +1,16 @@
 function probe_mesh3d_parity
-%% Probe: 3-D chain vs the 2-D app on a flat field, one option at a time
+%% Probe: 3D chain vs the 2D app on a flat field, one option at a time
 % Collin Snitchler
 % 07.12.2026
 % A synthetic recording (one View, 32 x 32 pixels, 8 action potentials, a
-% curved wave front) is processed by the hidden app over a matrix of 2-D
+% curved wave front) is processed by the hidden app over a matrix of 2D
 % choices; each case records the app's recipe (rabbit_om_recipe) and its
-% activation and APD maps. The 3-D chain then redoes the recorded steps
+% activation and APD maps. The 3D chain then redoes the recorded steps
 % (the stage's own helpers: steps_of, frames_plan, beats_of, map_step,
 % make_activation, make_apd, and rabbit_mesh3d) on a flat mesh seen head
 % on: each pixel is a 1 x 1 mm square of two triangles, so p = 1 mm and the
-% projection is the identity. 3-D at the pixel (mean of its two faces)
-% against 2-D, away from the edge of the field (the 2-D filters' rim):
+% projection is the identity. 3D at the pixel (mean of its two faces)
+% against 2D, away from the edge of the field (the 2D filters' rim):
 % activation median |diff| <= 0.5 ms, APD median |diff| <= 1 ms, per case.
 % Cases (activation method/percent, then the APD map's own method/percent and
 % RMP): none; Gaussian 3 s0.5; box 3; median 3; Butterworth; FIR;
@@ -106,7 +106,7 @@ end
 
 
 function r = one_case(rec, fps, ops, mp)
-%% One case: the app's 2-D maps and recipe, then the 3-D chain on the flat mesh
+%% One case: the app's 2D maps and recipe, then the 3D chain on the flat mesh
 setappdata(groot, 'om_headless_queue', struct());
 setappdata(groot, 'om_headless_dialogs', []);
 a = analyse_optical_mapping;
@@ -174,7 +174,7 @@ apd2 = double(a.processed_data.apd_map);
 snap = rabbit_om_recipe.snapshot(a);
 r.steps = strjoin({snap.steps.step}, ',');
 
-%% 3-D on the flat mesh (p = 1 mm, face = half a pixel)
+%% 3D on the flat mesh (p = 1 mm, face = half a pixel)
 [H, W, ~] = size(raw);
 [pts, faces, pix_of_face] = flat_mesh(H, W);
 nF = size(faces, 1);
@@ -204,10 +204,10 @@ if ~isempty(apd_step)
     apd3 = pixel_mean(dd.apd, pix_of_face, H, W);
 end
 
-%% Compare on the 2-D map's grid (binned: the 3-D pixels' block mean), away from the edge
+%% Compare on the 2D map's grid (binned: the 3D pixels' block mean), away from the edge
 act3b = block_mean(act3, b, size(act2));
 apd3b = block_mean(apd3, b, size(apd2));
-rim = ceil(6 / b);                                 % 2-D filters' rim, 6 unbinned px
+rim = ceil(6 / b);                                 % 2D filters' rim, 6 unbinned px
 m = false(size(act2));
 m(1 + rim:end - rim, 1 + rim:end - rim) = true;
 d_act = abs(act3b - act2);

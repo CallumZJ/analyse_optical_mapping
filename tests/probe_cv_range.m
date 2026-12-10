@@ -23,7 +23,7 @@ function probe_cv_range
 %       as auto: flagged at projection (activation_auto); in an older
 %       record without the flag, [0, hi] with hi at or above the largest
 %       projected value; a range cut below the values stays the app's
-%   R8  the CV range by the same rule: the 2-D CV tab's
+%   R8  the CV range by the same rule: the 2D CV tab's
 %       [0, 99th percentile] and the old [0, max] are the app's own, not
 %       recorded (cv_auto); typed limits recorded; in Visualise a flagged
 %       pair or an old [0, >= largest speed] gives the auto range
@@ -239,7 +239,7 @@ results = add(results, 'R7 the app''s own [0, max] counts as auto (flag at proje
 % The CV range by the same rule: the
 % app's own automatic CV pair is not recorded (cv_auto); typed limits are; in
 % Visualise a flagged automatic pair, or in an older record [0, hi] with hi at
-% or above the largest projected speed, gives the panel's auto range; the 2-D
+% or above the largest projected speed, gives the panel's auto range; the 2D
 % CV tab shows [0, 99th percentile] (rabbit_cv_map.display_range) and that pair
 % counts as the app's own too
 cvm = app.processed_data.CV_map;
