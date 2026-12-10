@@ -1327,7 +1327,10 @@ classdef rabbit_mesh3d_stage
             fl = rabbit_mesh3d_stage.field(r, 'flip_rows', false(1, numel(rows)));
             if isscalar(fl), fl = repmat(logical(fl), 1, numel(rows)); end
             vf = rabbit_mesh3d_stage.field(r, 'view_flips', repmat({'none'}, 1, numel(rows)));
-            geo = struct('bounds', double(r.bounds), 'rotation', double(r.rotation), 'flip_rows', logical(fl(:)'), ...
+            % The canvas order the recipe recorded, else the run's, else the legacy one
+            co = rabbit_mesh3d_stage.field(g, 'canvas_order', rabbit_mesh3d_stage.field(r, 'canvas_order', []));
+            geo = struct('bounds', double(r.bounds), 'rotation', double(r.rotation), 'canvas_order', double(co(:)'), ...
+                'flip_rows', logical(fl(:)'), ...
                 'view_flips', {cellstr(vf(:)')}, 'src_hw', src_hw, 'canvas_hw', double(g.canvas_hw_unbinned(:)'), ...
                 'binning', double(rabbit_mesh3d_stage.field(snap, 'binning_final', 1)), 'roi_rows', {rows}, ...
                 'view_of_row', vrow, 'loo_dilate_mm', 0);
@@ -1336,7 +1339,7 @@ classdef rabbit_mesh3d_stage
         function Ci = canvas_index_views(geo, canvas_hw)
             %% The unbinned canvas index of each operator-frame pixel per ROI row (split + row flip + View flips)
             C = reshape(1:prod(canvas_hw), canvas_hw);
-            Ci = rabbit_rhythm_reproject.cv_split_flip(C, geo.bounds, geo.rotation, geo.flip_rows, geo.view_flips);
+            Ci = rabbit_rhythm_reproject.cv_split_flip(C, geo.bounds, geo.rotation, geo.flip_rows, geo.view_flips, geo.canvas_order);
             for v = 1:numel(Ci)
                 x = Ci{v};
                 x(~isfinite(x) | x ~= round(x)) = 0;
