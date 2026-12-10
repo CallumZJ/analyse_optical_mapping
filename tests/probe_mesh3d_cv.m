@@ -1,5 +1,5 @@
 function probe_mesh3d_cv
-%% Probe: 3-D CV on the surface and its outlier removal (rabbit_mesh3d_cv), on synthetic meshes
+%% Probe: 3D CV on the surface and its outlier removal (rabbit_mesh3d_cv), on synthetic meshes
 % Collin Snitchler
 % 07.12.2026
 %   C1  a plane wave on a curved surface (cylinder, r = 8 mm; around and
@@ -14,7 +14,7 @@ function probe_mesh3d_cv
 %   C6  nearest: a value only where the whole disc has values and lies
 %       inside the open edge; speed within 3 % on a plane
 %   C7  near_simultaneous fires on a breakthrough, not on a plane wave
-%   C8  sub-zero times left out only after a New zero > 0 (as 2-D), counted
+%   C8  sub-zero times left out only after a New zero > 0 (as 2D), counted
 %       (truncated discs at the open edge included); the activation_spread
 %       block has the fields simultaneous_record_spread reads
 %   C9  simultaneous (the fit's median-smoothed times and disc): a plane
@@ -22,7 +22,7 @@ function probe_mesh3d_cv
 %       the faces, one at 0.6 m/s on <= 1 % (with and without the speed
 %       rule); a collision line flagged by the fitted speed
 %   C10 per-View record with view_cover / view_cos: overlap faces count in
-%       both Views, weighted by area x cos (the 2-D rule's pixel area)
+%       both Views, weighted by area x cos (the 2D rule's pixel area)
 % The face geometry is made here with the fields of rabbit_mesh3d.geometry
 % (centroids, normals, area, has_data, open_edge, dist_open_edge), so the
 % probe does not need rabbit_mesh3d. No dataset needed.
@@ -197,7 +197,7 @@ results = add(results, 'C7 near-simultaneous: fires on a breakthrough, not on a 
     nnz(fl_p), spr_p.n_faces_tested, nnz(edge), mat2str(round(spr_p.iqr_ms, 1)), mat2str(round(spr_p.warn_below_ms, 1))));
 
 %% C8 sub-zero rule (times_used is the prepare every fit uses)
-a8 = S7 / c - 2;                                    % a breakthrough a little before the 2-D zero
+a8 = S7 / c - 2;                                    % a breakthrough a little before the 2D zero
 nneg = nnz(a8 < 0);
 s0 = set_b; s0.new_zero_ms = 0;
 s2 = set_b; s2.new_zero_ms = 2;
@@ -257,7 +257,7 @@ txt9{end + 1} = sprintf(['collision line: %d/%d faces flagged with the speed rul
 results = add(results, ['C9 near-simultaneous on the fit''s times and disc (and its speed): 2 m/s flagged, 0.6 m/s ' ...
     'not (1 ms noise), collision line flagged'], ok9, strjoin(txt9, '; '));
 
-%% C10 per View as 2-D: every face a View sees, weighted by area x cos
+%% C10 per View as 2D: every face a View sees, weighted by area x cos
 [G10, S10] = make_mesh('plane', 0.25, 16, 0);
 a10 = 40 + S10 / c;
 cvr = [S10 < 2, S10 > -2, false(numel(S10), 2)];   % View1 and View2 overlap on |S| < 2 mm

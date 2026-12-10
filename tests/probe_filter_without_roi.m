@@ -14,7 +14,7 @@ function probe_filter_without_roi
 %      opens no figure
 %   F4 the Maps tab's spatial filter without an ROI alerts and leaves the
 %      stack and the history as they were
-%   F5 the spatial filter filters a 3-D reference stack frame by frame
+%   F5 the spatial filter filters a 3D reference stack frame by frame
 %      (Box 5x5 and Gaussian 3x3 equal convn of the same kernel)
 %   F6 Delete all ROIs with no ROI opens no figure; Delete ROI is off
 
@@ -127,7 +127,7 @@ check('F6 Delete all ROIs with no ROI opens no figure; Delete ROI is off', isemp
     strcmp(a.deleteROI.Enable, 'off'), sprintf('error "%s", %d new figure(s), Delete ROI %s', err, numel(new_figs), ...
     char(a.deleteROI.Enable)));
 
-%% F5: a 3-D reference stack, Box 5x5 and Gaussian 3x3
+%% F5: a 3D reference stack, Box 5x5 and Gaussian 3x3
 % A stack without NaN: each filter widens the NaN outside the small keep area
 a.processed_data.image_stack{1} = rand(size(a.processed_data.image_stack{1}));
 ref = rand(20, 30, 8);

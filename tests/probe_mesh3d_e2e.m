@@ -1,15 +1,15 @@
 function probe_mesh3d_e2e
-%% Probe (long): 3-D processing end to end on a real recording (PLAN sec. 9, WP-H)
+%% Probe (long): 3D processing end to end on a real recording (PLAN sec. 9, WP-H)
 % Collin Snitchler
 % 07.12.2026
-% The app replays the recording's 2-D steps headless (load, regions, keep
+% The app replays the recording's 2D steps headless (load, regions, keep
 % area, ROI, invert, binning, Gaussian, Butterworth, Average beats,
 % cross-correlation activation map, CV map, APD map), so the recipe is the
 % app's own. Then the Reconstruction tab's Redo projection runs on a copy
 % of the run, through the app's own button:
-%   P1 Redo with the recipe: 3-D made; the numbers of PLAN sec. 9 measured
-%   P2 Redo without a recipe: 3-D skipped; the cross-check outputs equal P1's
-%   P3 Redo unchanged: every 3-D part from the cache
+%   P1 Redo with the recipe: 3D made; the numbers of PLAN sec. 9 measured
+%   P2 Redo without a recipe: 3D skipped; the cross-check outputs equal P1's
+%   P3 Redo unchanged: every 3D part from the cache
 %   P4 Redo with only the activation colour range changed
 % Screenshots (1500 x 900) of the Maps tab, Align (All Views and View2,
 % three layers) and the AP tab (ROI 1, Seed, a picked two-View face).
@@ -18,12 +18,12 @@ function probe_mesh3d_e2e
 % shutter, time and RAM, near-simultaneous Views); H0-H8 check the app
 % side (replay, viewer, Align, AP tab, CV bar wording, Results text).
 % Limits: E3 paced corr >= 0.99, sinus median |diff| <= 1 ms (faces with
-% 2-D data); E10 edge median <= 1.5 px; E10b footprint shift <= 1 binned
+% 2D data); E10 edge median <= 1.5 px; E10b footprint shift <= 1 binned
 % px; E12 RAM <= 4 GB (L6).
 % One recording per MATLAB process. Settings (environment):
 %   OM_E2E_DATA     folder holding <stem>.fits and <stem>.matom (a COPY)
 %   OM_E2E_STEM     recording stem; OM_E2E_RUN run id
-%   OM_E2E_PROFILE  'paced' or 'sinus' (the recorded 2-D steps)
+%   OM_E2E_PROFILE  'paced' or 'sinus' (the recorded 2D steps)
 %   OM_E2E_AREA     keep area .mat saved with the day's workspace
 %   OM_E2E_PIXEL_UM four pixel sizes (um per binned pixel, View1..View4)
 %   OM_E2E_OUT      folder for the log, measures and screenshots
@@ -61,7 +61,7 @@ results = struct('id', {}, 'ok', {}, 'detail', {});
 M = struct('profile', cfg.profile, 'run', cfg.run);
 t_all = tic;
 
-%% The 2-D steps, headless, through the app's callbacks
+%% The 2D steps, headless, through the app's callbacks
 setappdata(groot, 'om_headless_queue', struct());
 setappdata(groot, 'om_headless_dialogs', []);
 t2 = tic;
@@ -178,7 +178,7 @@ summary(results, cfg.profile);
 end
 
 
-%% The 2-D replay (as the work folder's om_process.m, plus CV and APD maps)
+%% The 2D replay (as the work folder's om_process.m, plus CV and APD maps)
 
 function app = replay_2d(cfg)
 headless_push('uigetfile', cfg.fits);
@@ -473,7 +473,7 @@ catch ME
     results = add(results, 'E1 beats', false, ME.message);
 end
 
-% ROI 1 signal before averaging, 3-D vs 2-D
+% ROI 1 signal before averaging, 3D vs 2D
 try
     s2 = double(o2.detect_signal(:));
     s3 = double(sg.roi(1).pre_average(:));
@@ -493,7 +493,7 @@ both_apd = apd3 ~= 0 & apdx ~= 0;
 S.act_vs_cross = compare(act3, actx, far & both_act);
 S.act_vs_cross_all = compare(act3, actx, both_act);
 S.apd_vs_cross = compare(apd3, apdx, far & both_apd);
-% E3 on the L8 set (faces with 2-D data, rim left out, as the manifest's
+% E3 on the L8 set (faces with 2D data, rim left out, as the manifest's
 % checks.activation). Sinus uses median |diff| as its narrow activation
 % spread keeps corr low. The robust set (L11) is reported only
 d3 = act3 - actx;
@@ -549,7 +549,7 @@ if ~isempty(cfg.proto) && isfile(cfg.proto)
             pa = pick(P.activation);
             pd = pick(P.apd80);
             pc = pick(P.cv); pc(pc <= 0) = NaN;
-            % Faces with a value in the 3-D map, the prototype and the cross-check
+            % Faces with a value in the 3D map, the prototype and the cross-check
             m5a = far & act3 ~= 0 & pa ~= 0 & actx ~= 0;
             m5d = far & apd3 ~= 0 & pd ~= 0 & apdx ~= 0;
             S.proto.act = compare(act3, pa, m5a);
@@ -561,7 +561,7 @@ if ~isempty(cfg.proto) && isfile(cfg.proto)
             S.proto.cv_median_proto = wmedian(pc, G.area);
             S.proto.cv_median_ratio = S.proto.cv_median_3d / S.proto.cv_median_proto;
             % Shift against the prototype less the cross-check's own (the
-            % prototype's zero is its own, not the 2-D record's)
+            % prototype's zero is its own, not the 2D record's)
             S.proto.act_shift_vs_cross = S.proto.act.median_diff - S.proto.act_cross.median_diff;
             ok5 = S.proto.act.corr >= 0.95 && abs(S.proto.act_shift_vs_cross) <= 2 && ...
                 abs(S.proto.cv_median_ratio - 1) <= 0.10;
@@ -654,7 +654,7 @@ try
     results = add(results, 'E9 Align: a face lands on its own Sraw pixels (S6, every View)', ok6, S.align.s6_text);
     results = add(results, sprintf(['E10 Align: edge registration median <= %.1f px; IoU >= 0.85 where ' ...
         'mesh_outside < 0.10'], edge_tol), all(okv), txt);
-    % Each View's footprint centroid, 3-D minus 2-D mask (binned px)
+    % Each View's footprint centroid, 3D minus 2D mask (binned px)
     shift_tol = 1;
     oks = arrayfun(@(a) all(isfinite(a.shift_px)) && norm(a.shift_px) <= shift_tol, S.align.views);
     txt_s = strjoin(arrayfun(@(a) sprintf('%s shift row %+.2f col %+.2f (|%.2f|) px', a.view, a.shift_px(1), ...
@@ -665,7 +665,7 @@ catch ME
     results = add(results, 'E9/E10 Align', false, getReport(ME, 'basic', 'hyperlinks', 'off'));
 end
 
-% Rolling shutter: View-pair offsets (2-D map per View on the faces) against sensor-row distance
+% Rolling shutter: View-pair offsets (2D map per View on the faces) against sensor-row distance
 try
     S.shutter = shutter_check(al, op0, o2, snap);
     results = add(results, 'E11 rolling shutter: ESHTMODE recorded; View-pair offsets against sensor-row distance', true, ...
@@ -675,14 +675,14 @@ catch ME
 end
 
 tm = S.timing;
-% L6: the RAM figure is the whole Redo projection's (2-D cross-check too)
+% L6: the RAM figure is the whole Redo projection's (2D cross-check too)
 ram_lim = 4;
 results = add(results, sprintf('E12 time: 3D chain <= 300 s; peak extra RAM of the Redo projection <= %d GB (L6)', ram_lim), ...
     field(tm, 'total_s', Inf) <= 300 && M.P1.ram_extra_gb <= ram_lim, sprintf(['3D total %.0f s (%s); RAM extra ' ...
     '%.2f GB (before %.2f GB, peak %.2f GB, %d samples at 0.5 s; private bytes extra %.2f GB, reported only)'], ...
     field(tm, 'total_s', NaN), timing_text(tm), M.P1.ram_extra_gb, M.P1.ram_before_gb, M.P1.ram_peak_gb, ...
     M.P1.n_ram_samples, M.P1.private_extra_gb));
-% Per-View near-simultaneous verdict: 3-D record against the 2-D CV record
+% Per-View near-simultaneous verdict: 3D record against the 2D CV record
 try
     v3 = fired_views(S.activation_spread);
     v2 = fired_views(field(read_json(fullfile(proj, 'cv_reprojection_manifest.json')), 'activation_spread', struct()));
@@ -712,7 +712,7 @@ end
 
 
 function lp = loo_plant(op0, G, px, act3)
-% decide() on the real mesh with every View's own activation set to the 3-D
+% decide() on the real mesh with every View's own activation set to the 3D
 % map (no offsets), then +20 ms patches of 1.5 mm radius in one View
 nv = size(op0.weights, 2);
 use0 = op0.used & op0.assigned;
@@ -839,7 +839,7 @@ for v = 1:numel(rows)
     e2 = m2 & ~imerode(m2, ones(3));
     e3 = m3b & ~imerode(m3b, ones(3));
     dt = bwdist(e3);
-    % Footprint centroid shift, 3-D minus 2-D mask ([row col], binned px),
+    % Footprint centroid shift, 3D minus 2D mask ([row col], binned px),
     % as the edge median hides a whole-footprint shift
     [r2, c2] = find(m2);
     [r3, c3] = find(m3b);
@@ -856,7 +856,7 @@ end
 
 
 function sh = shutter_check(al, op0, o2, snap)
-% Per two-View face: the 2-D activation of each View at that face (its Sraw pixels)
+% Per two-View face: the 2D activation of each View at that face (its Sraw pixels)
 % and the mean sensor row of those pixels; offset against row difference
 rows = al.rows;
 b = double(al.binning);
@@ -932,7 +932,7 @@ st = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
 src = getappdata(fig, 'reconstruction_source_set');
 results = add(results, 'H1 viewer opens on the 3D set with rim and inside', strcmp(src, '3d') && n_rim > 0 && n_in > 0, ...
     sprintf('set %s, rims %d, insides %d, status "%s"', char(src), n_rim, n_in, char(get(st, 'String'))));
-% The 3-D CV bar and caption say "apparent", scoped as the 3-D per-View
+% The 3D CV bar and caption say "apparent", scoped as the 3D per-View
 % record fires (expected: paced 'some', View3/View4; sinus 'all')
 cv3_path = fullfile(run_dir, 'outputs', 'reprojection', 'mesh3d', 'cv_3d.ply');
 fires3 = rabbit_reconstruction_tab.cv_simultaneous_at(cv3_path);
@@ -947,7 +947,7 @@ ok4 = ~isempty(scope3) && any(strcmp(labs, want_bar)) && contains(cap_cv, 'appar
 results = add(results, 'H4 3D CV bar scoped to the Views that fire (all: "not CV"; some: named) and "apparent" in the live caption', ...
     ok4, sprintf('scope %s (%s), record fires %d; bars: %s | caption: %s', scope3, who3, fires3, ...
     strjoin(labs(:)', ' / '), cap_cv));
-% The 3-D CV auto range: at most about 10 % of the shown faces outside it
+% The 3D CV auto range: at most about 10 % of the shown faces outside it
 try
     cvax = findobj(fig, 'Type', 'axes', 'Tag', 'panel_cv');
     lim7 = double(cvax(1).CLim);
@@ -959,7 +959,7 @@ try
 catch ME
     results = add(results, 'H7 3D CV auto colour range', false, ME.message);
 end
-% The Results 3-D speed median is the all-face median (E5's, not capped)
+% The Results 3D speed median is the all-face median (E5's, not capped)
 try
     rt = tab.results_mesh3d_text(run_dir);
     tk = regexp(rt, 'speed on the surface.*?median ([0-9.]+) m/s', 'tokens', 'once');
@@ -1011,7 +1011,7 @@ for vsel = [1 3]                                     % All Views, View2
         end
     end
 end
-% A View the 2-D CV record flags: the aligned CV bar says apparent (as V3m)
+% A View the 2D CV record flags: the aligned CV bar says apparent (as V3m)
 v2f = fired_views(field(read_json(fullfile(run_dir, 'outputs', 'reprojection', 'cv_reprojection_manifest.json')), ...
     'activation_spread', struct()));
 if ~isempty(v2f)

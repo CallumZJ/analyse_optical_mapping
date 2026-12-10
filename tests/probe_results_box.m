@@ -88,9 +88,9 @@ function probe_results_box
 %       match < 0.75), with its Next words
 %   R32 the log window's pose words are the Results
 %       pose row's; S12: the Results rows in the fixed order
-%   R33 the Results 3-D row: activation vs the cross-check "on <n> faces
-%       with 2-D data, rim left out" (OM_TEST_MESH3D_MANIFEST: a real
-%       mesh3d_manifest.json when the copy has no 3-D set)
+%   R33 the Results 3D row: activation vs the cross-check "on <n> faces
+%       with 2D data, rim left out" (OM_TEST_MESH3D_MANIFEST: a real
+%       mesh3d_manifest.json when the copy has no 3D set)
 %   R24 marked Paced, CV values more than 5 %
 %       above 1.5 m/s or any above 5 m/s give a WARN CV outlier row; not
 %       for Sinus rhythm or Not stated (a synthetic CV projection on the
@@ -200,7 +200,7 @@ for k = 1:size(cases, 1)
             contains(joined, rabbit_reconstruction_tab.DO_NOT_USE_NEXT) && ...
             ~isempty(k_next) && ~isempty(k_status) && k_next < k_status && ~contains(joined, 'DO NOT USE');   % one term
         % with the near-simultaneous rule firing
-        % (sinus), the Next line sends activation to the 2-D tab and CV to
+        % (sinus), the Next line sends activation to the 2D tab and CV to
         % a paced recording
         cv_path2 = fullfile(run_dir, 'outputs', 'reprojection', 'cv_reprojection_manifest.json');
         had_cv2 = exist(cv_path2, 'file') == 2;
@@ -1201,7 +1201,7 @@ unit30 = unit30 && strcmp(rabbit_reconstruction_tab.h3_steep_words(struct('surfa
     'text', sprintf('WARN Projection  mesh outside the OM outline V1 7 %% %s V2 26 %% (pose)', char(183))))), ...
     ['V1' nb30 '7' nb30 '% ' char(183) ' V2' nb30 '26' nb30 '%']) && ...
     contains(tab.by_view('', [77 81], '%.0f %%', char(183)), ['77' nb30 '%']);
-% both 2-D IQRs named, the CV step's from its record;
+% both 2D IQRs named, the CV step's from its record;
 % an older ready text gets the words put in (and keeps its own wording)
 ac31 = struct('views', {{'View1', 'View2', 'View3', 'View4'}}, 'iqr_3d_direct_ms', [13 17 33 74], ...
     'iqr_2d_ms', [19 20 33 22], 'warn', [false false false true]);
@@ -1283,8 +1283,8 @@ results = add(results, 'R32 log window pose in the Results words; the fixed row 
     sprintf('%s || %s', a32, strjoin(lab32, ' ')));
 
 %% R33
-% The Results 3-D row names the faces its activation comparison is on:
-% "faces with 2-D data, rim left out". On the copy's own 3-D set when it
+% The Results 3D row names the faces its activation comparison is on:
+% "faces with 2D data, rim left out". On the copy's own 3D set when it
 % is made; else on a real mesh3d_manifest.json (OM_TEST_MESH3D_MANIFEST,
 % e.g. an E2E run's) put in the copy, linked to its projection
 st33 = rabbit_reconstruction_tab.mesh3d_state(run_dir);

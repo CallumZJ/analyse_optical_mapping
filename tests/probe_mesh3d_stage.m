@@ -1,11 +1,11 @@
 function probe_mesh3d_stage
-%% Probe: the 3-D processing stage (rabbit_mesh3d_stage) on a synthetic run
+%% Probe: the 3D processing stage (rabbit_mesh3d_stage) on a synthetic run
 % Collin Snitchler
 % 07.12.2026
 % A sphere seen by four Views (View2 flipped left-right, View4 up-down,
 % View1 with a vertical shift), a FITS recording with a planted
 % activation field and three beats (the second deleted), the WEIFR
-% cross-check projection made by run(), and the 2-D recipe in the form
+% cross-check projection made by run(), and the 2D recipe in the form
 % rabbit_om_recipe.snapshot records it (om_recipe.v2: a clip moved to
 % the source, keep area, binning, Gaussian, Butterworth, Average beats,
 % activation and APD maps, CV map). Every engine package is the repo's.
@@ -21,8 +21,8 @@ function probe_mesh3d_stage
 %   S5 op0 = rabbit_multiview_projection.build with the cross-check's
 %      cameras and settings, leave-one-out off, the keep area's Views
 %   S6 align_3d: a face back-projected lands on its own pixels on the
-%      canvas, for a flipped View and a shifted View; the 3-D canvas map
-%      has the 2-D canvas's size and covers its tissue
+%      canvas, for a flipped View and a shifted View; the 3D canvas map
+%      has the 2D canvas's size and covers its tissue
 %   S7 records by View number: a late patch planted in ROI row 1 (View2)
 %   Round 1 review checks: S1e per-View near-simultaneous record; S1f
 %   undecided faces are low confidence (class 4); S1g not_in_3d and the
@@ -35,8 +35,8 @@ function probe_mesh3d_stage
 %   View just below 0 when there is no New zero; S11 the CV outlier mask
 %   goes to cv_direction_3d.mat, not into the manifest
 %   Round 3 review checks: S12 cross-correlation: zero_offset_ms is the
-%   2-D map's, and the APD origin follows it (activation unchanged)
-%   Close-out: S13 the CV auto range is the 2-D rule (0 to p99) without
+%   2D map's, and the APD origin follows it (activation unchanged)
+%   Close-out: S13 the CV auto range is the 2D rule (0 to p99) without
 %   the faces nearly at once or removed as outliers; S14 the *_auto flags
 % Outputs go to OM_PROBE_OUT when set (kept), else a temporary folder.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_mesh3d_stage"
@@ -121,8 +121,8 @@ record('S1g not_in_3d leaves out the maps made in 3D; the seed''s area in mm^2',
 
 %% S10-11 round 2 review checks
 % S10: a two-View face with one View 0.3 ms below 0, window [0 130], no
-% New zero: no drop (2-D never drops a pixel of its min-subtracted map
-% as early); the same face with the 2-D window as it is: dropped (5)
+% New zero: no drop (2D never drops a pixel of its min-subtracted map
+% as early); the same face with the 2D window as it is: dropped (5)
 [hit10, d10] = rabbit_mesh3d_stage.cache_get(rabbit_mesh3d_stage.cache_dir(ctx.run_dir), 'operator', ...
     rec.keys.operator);
 [w3, rule3] = rabbit_mesh3d_stage.loo_window([0 130], 0);
@@ -167,7 +167,7 @@ record('S11 manifest: CV outlier mask in cv_direction_3d.mat, not in the record'
     nnz(cvd.outlier_removed), man.cv.rec.outliers.n_removed, mf.bytes, mat2str(man.loo.rec.window_ms(:)'), lo_rule));
 
 %% S13-14 close-out checks
-% S13: the CV auto range is the 2-D rule [0, p99] over the faces not
+% S13: the CV auto range is the 2D rule [0, p99] over the faces not
 % nearly at once (spread test) and not removed as outliers: a fast flagged
 % tail does not set it, and fast unflagged faces can take it above 1.5 m/s
 L1 = man.display_limits.cv;
@@ -403,9 +403,9 @@ else
     record('S9 mid-point', false, sprintf('status %s%s', r9.status, why_of(r9)));
 end
 
-%% S12 cross-correlation: the time origin is the 2-D map's (activation and APD)
-% Two runs whose 2-D offsets differ by 2.5 ms: the activation is the
-% same, every APD moves by -2.5 ms, and the files carry the 2-D offset.
+%% S12 cross-correlation: the time origin is the 2D map's (activation and APD)
+% Two runs whose 2D offsets differ by 2.5 ms: the activation is the
+% same, every APD moves by -2.5 ms, and the files carry the 2D offset.
 z12 = [50, 52.5];
 a12 = cell(1, 2); p12 = cell(1, 2); zs = nan(2, 3); src12 = {'', ''}; st12 = {'', ''};
 for q = 1:2
@@ -703,7 +703,7 @@ end
 
 function [ok, det] = class4_check(A, run_dir)
 % Class 4 on every undecided face and wherever the Views kept differ by
-% more than DisagreeMs in their own 3-D activation (the projection cache's
+% more than DisagreeMs in their own 3D activation (the projection cache's
 % view_spread); the spread must be recorded on the faces with two Views
 P = load(fullfile(run_dir, 'stages', 'reprojection3d', 'cache', 'projection.mat'));
 sp = P.data.view_spread(:);

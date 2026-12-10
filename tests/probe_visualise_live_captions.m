@@ -257,7 +257,7 @@ fc.String = '0.3 0.9'; fc.Callback(fc, []);
 fa.String = '30 40'; fa.Callback(fa, []);
 [l4b, det_b] = out_of_range(tab, fig, 'projected', [30 40], ' ms');
 % what white is and how to colour it, and the range's
-% source; W2: the 2-D maps' near-simultaneous words for the activation caption
+% source; W2: the 2D maps' near-simultaneous words for the activation caption
 cap4 = caption(fig, 'projected');
 lim4 = findobj(fig, 'Type', 'axes', 'Tag', 'panel_projected').CLim;
 % the example is the 5th-95th percentile of the faces
@@ -601,7 +601,7 @@ function [ok, detail] = out_of_range(tab, fig, role, lim, suffix)
 key = 'reconstruction_activation';
 if strcmp(role, 'cv'), key = 'reconstruction_cv'; end
 d = getappdata(fig, key);
-% outside values take the end colours of the panel's scale (as the 2-D
+% outside values take the end colours of the panel's scale (as the 2D
 % maps); white read as no data on the shaded mesh (owner, 3 Dec 2026)
 col = d.handle.FaceVertexCData;
 hi = isfinite(d.values) & d.values > lim(2);
@@ -696,7 +696,7 @@ function [bad, n] = overlaps(fig)
 % caption and visible axis labels (their text extents); the colour bars
 % with their tick labels (a margin to the right); the header lines. An
 % object is not checked against its own panel, a panel box not against
-% another panel box (3-D boxes are larger than what they draw).
+% another panel box (3D boxes are larger than what they draw).
 fp = getpixelposition(fig);
 rects = zeros(0, 4);
 names = {};

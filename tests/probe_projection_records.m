@@ -10,10 +10,10 @@ function probe_projection_records
 %   C1  the surface speed record names the steep faces left out
 %       (correction above 1.5x) and the unbinned pixel; the CV manifest has
 %       surface_speed.steep_faces_left_out, correction_cap, basis
-%   D1  a view whose directly seen faces spread 3x its 2-D IQR warns,
+%   D1  a view whose directly seen faces spread 3x its 2D IQR warns,
 %       with the WARN text; activation_consistency has views, iqr_3d_direct_ms,
 %       iqr_2d_ms, ratio, warn, basis, View1 to View4; and
-%       iqr_2d_smoothed_ms, the 2-D IQR after the CV step's 3x3 median
+%       iqr_2d_smoothed_ms, the 2D IQR after the CV step's 3x3 median
 %   F1  mesh_outside_om (views, fraction, warn, basis) and its text
 %       'mesh outside the OM outline V1 7 % · ...'; an outline match within
 %       0.01 of a limit is printed to 3 decimals
@@ -77,7 +77,7 @@ results(end + 1) = struct('id', 'C1 steep faces and the unbinned pixel in the re
 
 %% D1
 rng(5, 'twister');
-views = {10 + 10 * rand(50), 10 + 10 * rand(50), 10 + 10 * rand(50), 10 + 10 * rand(50)};   % each 2-D IQR about 5 ms
+views = {10 + 10 * rand(50), 10 + 10 * rand(50), 10 + 10 * rand(50), 10 + 10 * rand(50)};   % each 2D IQR about 5 ms
 n = 400;
 viewi = zeros(n, 5);
 viewi(:, end) = repmat((1:4)', n / 4, 1);                  % DIRECT faces, ROI rows 1-4 in turn
@@ -90,7 +90,7 @@ ok_d = isequal(ac.views, {'View1', 'View2', 'View3', 'View4'}) && numel(ac.iqr_3
     numel(ac.iqr_2d_ms) == 4 && numel(ac.ratio) == 4 && islogical(ac.warn) && isequal(ac.warn, [false false false true]) && ...
     w4 && isscalar(ac.warnings) && startsWith(ac.warnings{1}, 'WARN Activation  View4: directly seen faces spread ') && ...
     isfield(m, 'activation_consistency') && isequal(m.activation_consistency.warn(:)', [false false false true]);
-% both 2-D IQRs, as projected
+% both 2D IQRs, as projected
 % and after the CV step's 3x3 median (which narrows a noisy map's IQR), named
 % in the WARN text and recorded per view
 i2s = ac.iqr_2d_smoothed_ms;

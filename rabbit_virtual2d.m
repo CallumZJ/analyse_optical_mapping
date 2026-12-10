@@ -1,8 +1,8 @@
 classdef rabbit_virtual2d
-    %% 3-D to 2-D: the real 2-D maps against the virtual recording's, and the zero gap between them
+    %% 3D to 2D: the real 2D maps against the virtual recording's, and the zero gap between them
     % Collin Snitchler
     % 08.12.2026
-    % Purpose: the virtual recording is the 3-D mesh data imaged back
+    % Purpose: the virtual recording is the 3D mesh data imaged back
     %          through View1..View4. The app processes it like the real
     %          recording, so its run has an om2d.mat with the same fields.
     %          Each activation map counts from its own zero (earliest
@@ -225,7 +225,7 @@ classdef rabbit_virtual2d
                 lim = rabbit_viewer3d.weighted_prctile(gap, ones(size(gap)), [0.5 99.5]);
                 edges = (floor(lim(1) * 4) / 4):0.25:(ceil(lim(2) * 4) / 4 + 0.25);
                 n = histcounts(gap, edges);
-                stairs(ax, edges, [n n(end)], 'Color', [0.85 0.45 0.05], 'LineWidth', 1.2, ...
+                stairs(ax, edges, [n n(end)], 'Color', rabbit_viewer3d.COL_VIRTUAL, 'LineWidth', 1.2, ...
                     'Tag', 'viewer_virtual_zero_hist');
                 line(ax, C.C_ms * [1 1], [0 max(n)], 'Color', [0 0 0], 'LineStyle', ':', 'LineWidth', 1.2, ...
                     'Tag', 'viewer_virtual_zero_median', 'UserData', C.C_ms);
@@ -235,6 +235,16 @@ classdef rabbit_virtual2d
             ylabel(ax, 'Pixels');
             title(ax, sprintf('Zero gap per pixel; dotted: median %+.2f ms', C.C_ms), 'FontWeight', 'normal', ...
                 'Interpreter', 'none');
+            % Saved as PNG, JPG or PDF, and the per-pixel numbers as CSV (om_export)
+            om_export.attach(ax, struct('name', 'zero_gap', 'csv', @(path) rabbit_virtual2d.zero_csv(C, path)));
+        end
+
+        function zero_csv(C, path)
+            %% Per shared pixel: both maps, both upstroke times and the zero gap (ms)
+            p = find(C.ok(:));
+            gap = (C.map_virtual(p) - C.map_real(p)) - (C.u_virtual(p) - C.u_real(p));
+            om_export.write_table(path, {'pixel', 'map_raw_to_2d_ms', 'map_3d_to_2d_ms', 'upstroke_raw_to_2d_ms', ...
+                'upstroke_3d_to_2d_ms', 'zero_gap_ms'}, {p, C.map_real(p), C.map_virtual(p), C.u_real(p), C.u_virtual(p), gap});
         end
 
         function u_ms = upstroke_times(time_s, stack_raw)
@@ -311,7 +321,7 @@ classdef rabbit_virtual2d
         end
 
         function [cu, apd_name] = roi1_curve(run_dir)
-            %% ROI 1 averaged AP of the 2-D map, by rabbit_viewer3d.roi_curves (t in s, v rescaled 0-1)
+            %% ROI 1 averaged AP of the 2D map, by rabbit_viewer3d.roi_curves (t in s, v rescaled 0-1)
             S = rabbit_viewer3d.signals_model(run_dir);
             apd_name = S.apd_name;
             cu = struct('t', [], 'v', [], 'apd', NaN, 'zero', NaN, 'beat_ms', NaN, 'name', '');

@@ -16,7 +16,7 @@ classdef rabbit_cut_tiffs
     %   _02 ... when that name is taken), <folder> chosen by the user when
     %   cutting (default: the optical-mapping folder),
     %   named <stem>_view<k>_frame_%04d.tiff (multi-frame source) or
-    %   <frame_stem>_view<k>.tiff (folder of 2-D TIFFs), plus manifest.json
+    %   <frame_stem>_view<k>.tiff (folder of 2D TIFFs), plus manifest.json
     %   listing each output with its source, frame, view, bounds and
     %   bit-depth policy. Methods return logical success flags; errors are
     %   shown with uialert.
@@ -394,7 +394,7 @@ classdef rabbit_cut_tiffs
 
         function ok = cut_reconstruction(app, bounds, src_dims)
             %% Re-load the reconstruction images and cut them
-            % app.data.reconstruction_path is a folder of 2-D TIFFs, a
+            % app.data.reconstruction_path is a folder of 2D TIFFs, a
             % multi-page TIFF or a FITS file. Same size checks as the
             % calibration cut. A larger frame is allowed only when a
             % stationary-camera FOV mapping was recorded at import
@@ -890,7 +890,7 @@ classdef rabbit_cut_tiffs
         end
 
         function [H, W, n] = stack_planes(stk)
-            %% Height, width and frame count of a 2-D, 3-D or 4-D stack
+            %% Height, width and frame count of a 2D, 3D or 4-D stack
             % For a 4-D stack the frame count is the 4th dimension.
             if ndims(stk) == 2
                 H = size(stk, 1); W = size(stk, 2); n = 1;
@@ -907,7 +907,7 @@ classdef rabbit_cut_tiffs
         function out_name = frame_output_name(dataset, stem, source_path, k, f)
             %% Output filename that keeps the source basename
             %   multi-frame source: <stem>_view<k>_frame_%04d.tiff
-            %   folder of 2-D TIFFs: <frame_stem>_view<k>.tiff, with the
+            %   folder of 2D TIFFs: <frame_stem>_view<k>.tiff, with the
             %       frames in natural sort order as the loader reads them
             % Only calibration and reconstruction can be folders; om is
             % always cut from memory.

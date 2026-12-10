@@ -24,7 +24,7 @@ function probe_cv_surface_speed
 %       panel's colours are the image-plane speed's
 %   G6  with the near-simultaneous rule firing in the CV projection's
 %       record: "apparent surface speed (tilt-corrected)" in the Results CV
-%       row and the caption, and the 3-D CV colour bar reads "apparent
+%       row and the caption, and the 3D CV colour bar reads "apparent
 %       speed (m/s), not CV"
 %   G7  "surface speed rests on the OM pose (uncertain up to N°)" in the
 %       Results CV row and the CV caption exactly when the run's frame check

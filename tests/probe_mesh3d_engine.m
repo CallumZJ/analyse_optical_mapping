@@ -1,5 +1,5 @@
 function probe_mesh3d_engine
-%% Probe: rabbit_mesh3d, the 3-D processing engine, on synthetic meshes, cameras and traces
+%% Probe: rabbit_mesh3d, the 3D processing engine, on synthetic meshes, cameras and traces
 % Collin Snitchler
 % 07.12.2026
 % Checks E1 to E15:

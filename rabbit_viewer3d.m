@@ -1,17 +1,17 @@
 classdef rabbit_viewer3d
-    %% The 3-D viewer's parts: cut style, Align with 2-D, the AP tab, the source sets and their labels
+    %% The 3D viewer's parts: cut style, Align with 2D, the AP tab, the source sets and their labels
     % Collin Snitchler
     % 07.12.2026
-    % Purpose: drawing and maths the Visualise window needs for the 3-D
+    % Purpose: drawing and maths the Visualise window needs for the 3D
     %          processed set. The window
     %          (rabbit_reconstruction_tab) places the controls and calls:
     %   src_set = rabbit_viewer3d.source_set(run_dir, name)   files and labels of one set
     %   h   = rabbit_viewer3d.cut_style(ax, verts, faces_kept, G_or_normals, opts)
-    %   A   = rabbit_viewer3d.align_model(run_dir)        Align with 2-D (cached per run)
+    %   A   = rabbit_viewer3d.align_model(run_dir)        Align with 2D (cached per run)
     %   rabbit_viewer3d.align_on(fig, A) / align_show(fig, layer) / align_refresh(fig) / align_off(fig)
     %   rabbit_viewer3d.align_info_refresh(fig)   the aligned CV note in the CV panel's (i) tooltip
     %   rabbit_viewer3d.signals_tab(tab, run_dir, main_camera)   the AP and APD<p> tab
-    %   rabbit_viewer3d.signals_virtual(tab, tf)   Compare with 3-D to 2-D on the AP tab, shown when
+    %   rabbit_viewer3d.signals_virtual(tab, tf)   Compare with 3D to 2D on the AP tab, shown when
     %                   a virtual run is linked (rabbit_virtual2d); tf omitted: the checkbox's value
     %   name = rabbit_viewer3d.apd_name(p)
     % Files read from outputs/reprojection/mesh3d/:
@@ -59,15 +59,17 @@ classdef rabbit_viewer3d
             'no_om2d', ['No 2D results were saved with this run; Redo projection with the recording loaded ' ...
                 'to compare.'], ...
             'real', 'Raw to 2D', ...
+            'raw3d', 'Raw to 3D', ...
             'virtual', '3D to 2D', ...
             'virtual_what', '3D to 2D: the 3D data imaged back into the Views and processed as a recording.', ...
             'virtual_box', 'Compare with 3D to 2D', ...
-            'virtual_title', 'Averaged AP, ROI 1: Raw to 2D and 3D to 2D', ...
+            'virtual_title', 'Averaged AP, ROI 1: Raw to 2D, Raw to 3D and 3D to 2D', ...
+            'versions_title', 'Raw to 2D, Raw to 3D and 3D to 2D', ...
             'virtual_x', 'Time in the averaged window (ms, 0 = window start)', ...
             'views', {{'View1', 'View2', 'View3', 'View4'}})
-        COL_2D = [0 0 0];               % 2-D (app) curves
+        COL_2D = [0 0 0];               % 2D (app) curves
         COL_VIRTUAL = [0.9 0.62 0];     % 3D to 2D curves (as the paper figure)
-        COL_3D = [0 0.45 0.74];         % 3-D processed curves
+        COL_3D = [0 0.45 0.74];         % 3D processed curves
         COL_CROSS = [0.5 0.5 0.5];      % cross-check curves (dashed)
         INSIDE_GREY = [0.45 0.45 0.45]; % inside of the wall, darker than the no-value grey
         NO_VALUE_GREY = [0.75 0.75 0.75];
@@ -105,9 +107,9 @@ classdef rabbit_viewer3d
 
         function src_set = source_set(run_dir, name)
             %% Folder, files and labels of one face-data set: '3d' or 'cross'; '' = the one shown by default
-            % The 3-D set is the default when mesh3d_manifest.json says
+            % The 3D set is the default when mesh3d_manifest.json says
             % 'made' and its projection_id is the current projection's;
-            % else the cross-check, with note "3-D maps: not made (<why>)"
+            % else the cross-check, with note "3D maps: not made (<why>)"
             if nargin < 2 || isempty(name), name = ''; end
             L = rabbit_viewer3d.LABELS;
             proj = fullfile(char(run_dir), 'outputs', 'reprojection');
@@ -177,7 +179,7 @@ classdef rabbit_viewer3d
         end
 
         function t = seed_sentence(src)
-            %% The Align line on the seed: same time only when the 3-D zero is seed-anchored ('' when not recorded)
+            %% The Align line on the seed: same time only when the 3D zero is seed-anchored ('' when not recorded)
             % src: a run folder or the mesh3d manifest (struct)
             L = rabbit_viewer3d.LABELS;
             t = '';
@@ -195,7 +197,7 @@ classdef rabbit_viewer3d
         end
 
         function [ok, why, man] = mesh3d_state(run_dir)
-            %% Is the 3-D set made, and made for the current projection? why: short reason when not
+            %% Is the 3D set made, and made for the current projection? why: short reason when not
             % The rule is rabbit_reconstruction_tab.mesh3d_state (the Results row uses it too)
             st = rabbit_reconstruction_tab.mesh3d_state(run_dir);
             ok = st.made;
@@ -204,7 +206,7 @@ classdef rabbit_viewer3d
         end
 
         function p = apd_percent_of(run_dir, man)
-            %% The run's recorded APD percent: the 3-D record, om2d.mat, then the APD projection's record
+            %% The run's recorded APD percent: the 3D record, om2d.mat, then the APD projection's record
             p = [];
             if nargin >= 2 && isstruct(man) && isfield(man, 'apd_percent'), p = man.apd_percent; end
             if isempty(p)
@@ -300,7 +302,7 @@ classdef rabbit_viewer3d
             end
         end
 
-        %% Align with 2-D
+        %% Align with 2D
 
         function A = align_model(run_dir)
             %% Per-View images of every map panel and layer on the app's binned canvas (cached per run)
@@ -362,19 +364,19 @@ classdef rabbit_viewer3d
                 'l3d', stored('apd_canvas_3d', apd3));
             A.q.cv = struct('l2d', rabbit_viewer3d.canvas_of(O, 'cv_speed', hw), 'lcross', img(cvx), ...
                 'l3d', stored('cv_image_plane_3d', []));
-            % The video: 2-D frames from the averaged stack, 3-D and
+            % The video: 2D frames from the averaged stack, 3D and
             % cross-check frames back-projected one at a time
             A.video = rabbit_viewer3d.align_video(O, s3, sx, hw);
             A.mask2d = struct('activation', isfinite(A.q.activation.l2d), 'apd', isfinite(A.q.apd.l2d), ...
                 'cv', isfinite(A.q.cv.l2d), 'video', A.video.l2d_mask);
             p = rabbit_viewer3d.apd_name(rabbit_viewer3d.field_or(O, 'apd_percent', []));
             % CV while aligned: every layer is image-plane speed, so the
-            % range is the 2-D app's (recorded), else 5-95 % of the 2-D map;
+            % range is the 2D app's (recorded), else 5-95 % of the 2D map;
             % the bar names the quantity only (the range is in the panel label)
             [A.cv_clim, A.cv_note] = rabbit_viewer3d.cv_range_2d(O, A.q.cv.l2d);
             A.bar = struct('activation', 'activation (ms)', 'apd', [p ' (ms)'], ...
                 'cv', L.speed_image, 'video', 'OM signal (normalised)');
-            % Views the 2-D CV record flags as nearly simultaneous (0: the whole map)
+            % Views the 2D CV record flags as nearly simultaneous (0: the whole map)
             A.cv_apparent = rabbit_viewer3d.cv_apparent_views(cv_man);
             A.has_cross = any(isfinite(actx));
             A.seed_note = rabbit_viewer3d.seed_sentence(run_dir);
@@ -406,10 +408,10 @@ classdef rabbit_viewer3d
         end
 
         function align_on(fig, A)
-            %% Show each data panel as the app's 2-D canvas: hide the 3-D panels, one overlay axes per panel
+            %% Show each data panel as the app's 2D canvas: hide the 3D panels, one overlay axes per panel
             % Saves the Visible of every child of the four data axes and of
             % their colour bars (restored exactly by align_off), turns off
-            % Rotate/Pan/Zoom first, and sets the f key (2-D <-> 3-D)
+            % Rotate/Pan/Zoom first, and sets the f key (2D <-> 3D)
             if ~isstruct(A) || ~A.ok, return; end
             if isappdata(fig, 'viewer3d_align'), rabbit_viewer3d.align_off(fig); end
             try
@@ -488,7 +490,7 @@ classdef rabbit_viewer3d
                 set(o.label, 'String', rabbit_viewer3d.align_label_parts(st, o.q, layer));   % wrapped below
                 rabbit_viewer3d.fit_label(o.label);
                 % The CV bar names the quantity only (the layer is in the
-                % panel label); apparent speed when the 2-D CV record says so
+                % panel label); apparent speed when the 2D CV record says so
                 if strcmp(o.q, 'cv')
                     bar = st.A.bar.cv;
                     if rabbit_viewer3d.cv_apparent_at(st.A.cv_apparent, st.view)
@@ -525,7 +527,7 @@ classdef rabbit_viewer3d
             parts = {sprintf('%s, %s', rabbit_viewer3d.layer_label(layer), where)};
             if strcmp(layer, 'cross') && ~st.A.has_cross, parts{1} = [parts{1} ' (not available)']; end
             if strcmp(q, 'cv')
-                % One short line, e.g. 'from 3-D activation; range 5-95 % of 2-D'
+                % One short line, e.g. 'from 3D activation; range 5-95 % of 2D'
                 % (the bar names the quantity: image-plane speed)
                 note = strrep(st.cv_note, 'of the 2D map', 'of 2D');
                 line2 = {};
@@ -574,7 +576,7 @@ classdef rabbit_viewer3d
             %% Recolour the overlays as their panels: colour map, range, relative zero, video frame, View, mask
             % Called by the window after any change of range, colours,
             % zero or frame while aligned. Reads the View popup and the
-            % "Only where 2-D has data" checkbox when they exist
+            % "Only where 2D has data" checkbox when they exist
             if ~isappdata(fig, 'viewer3d_align'), return; end
             st = getappdata(fig, 'viewer3d_align');
             A = st.A;
@@ -586,7 +588,7 @@ classdef rabbit_viewer3d
             offset = 0;
             if isstruct(act) && isfield(act, 'offset') && ~isempty(act.offset), offset = act.offset; end
             video = getappdata(fig, 'reconstruction_video');
-            % The CV range: the 2-D app's (A.cv_clim) unless the user typed one
+            % The CV range: the 2D app's (A.cv_clim) unless the user typed one
             src_range = getappdata(fig, 'reconstruction_range_source');
             st.cv_typed = isstruct(src_range) && isfield(src_range, 'cv') && strcmp(src_range.cv, 'typed');
             st.cv_note = A.cv_note;
@@ -620,7 +622,7 @@ classdef rabbit_viewer3d
                     v(~in_view) = NaN;
                     if st.only2d && ~strcmp(l{1}, '2d'), v(~m2) = NaN; end
                     d = rabbit_viewer3d.to_mosaic(M, v);
-                    % UserData: the layer on the app's canvas (as the 2-D maps)
+                    % UserData: the layer on the app's canvas (as the 2D maps)
                     set(o.img.(['l' l{1}]), 'CData', d, 'AlphaData', double(isfinite(d)), ...
                         'XData', [1 size(d, 2)], 'YData', [1 size(d, 1)], 'UserData', v);
                 end
@@ -682,7 +684,7 @@ classdef rabbit_viewer3d
         end
 
         function align_off(fig)
-            %% Back to the 3-D panels: delete the overlays, restore every saved Visible and the key handler
+            %% Back to the 3D panels: delete the overlays, restore every saved Visible and the key handler
             if ~isappdata(fig, 'viewer3d_align'), return; end
             st = getappdata(fig, 'viewer3d_align');
             rmappdata(fig, 'viewer3d_align');
@@ -700,7 +702,7 @@ classdef rabbit_viewer3d
         end
 
         function align_key(fig, evt)
-            %% The f key while aligned: 2-D (app) <-> 3-D processed (not in an edit field)
+            %% The f key while aligned: 2D (app) <-> 3D processed (not in an edit field)
             if ~isappdata(fig, 'viewer3d_align') || ~strcmpi(evt.Key, 'f'), return; end
             co = get(fig, 'CurrentObject');
             if ~isempty(co) && isprop(co, 'Style') && strcmp(get(co, 'Style'), 'edit'), return; end
@@ -732,14 +734,16 @@ classdef rabbit_viewer3d
                 setappdata(tab, 'viewer3d_signals', struct('S', S, 'empty', true));
                 return;
             end
-            st = struct('S', S, 'empty', false, 'picked', NaN, 'camera', main_camera, 'keep', true(size(S.faces, 1), 1));
+            st = struct('S', S, 'empty', false, 'picked', NaN, 'camera', main_camera, 'keep', true(size(S.faces, 1), 1), ...
+                'mesh_values', []);
             % Left 30 %: the mesh in activation colours, own Rotate and Reset
-            st.mesh_ax = axes(tab, 'Position', [0.02 0.14 0.26 0.78], 'Tag', 'viewer_signals_mesh');
+            st.mesh_ax = axes(tab, 'Position', [0.02 0.14 0.24 0.78], 'Tag', 'viewer_signals_mesh');
             st.patch = gobjects(0);
             if ~isempty(S.faces)
                 [col, lim, cm, vv] = rabbit_viewer3d.mesh_colours(S);
                 keep = rabbit_reconstruction_tab.viewer_data_cut(S.faces, isfinite(vv));
                 st.keep = keep;
+                st.mesh_values = vv;
                 st.patch = patch(st.mesh_ax, 'Faces', S.faces(keep, :), 'Vertices', S.pts, ...
                     'FaceVertexCData', col, 'FaceColor', 'interp', 'EdgeColor', 'none', ...
                     'FaceLighting', 'gouraud', 'SpecularStrength', 0, 'Tag', 'viewer_signals_patch', ...
@@ -772,7 +776,7 @@ classdef rabbit_viewer3d
             st.popup = uicontrol(tab, 'Style', 'popupmenu', 'String', items, 'Units', 'normalized', ...
                 'Position', [0.21 0.06 0.08 0.04], 'Tag', 'viewer_signals_popup', ...
                 'Callback', @(h, e) rabbit_viewer3d.signals_draw(tab));
-            % Compare with 3-D to 2-D: only when a virtual run is linked; its numbers are made on the first tick
+            % Compare with 3D to 2D: only when a virtual run is linked; its numbers are made on the first tick
             st.virtual_dir = rabbit_virtual2d.linked(run_dir);
             st.virtual = [];
             st.virtual_why = '';
@@ -786,16 +790,35 @@ classdef rabbit_viewer3d
                     'Position', [0.21 0.015 0.08 0.035], 'Tag', 'viewer_signals_zero', ...
                     'Callback', @(h, e) rabbit_viewer3d.signals_zero(tab));
             end
-            % Right: three axes
-            st.ap_ax = axes(tab, 'Position', [0.36 0.57 0.60 0.36], 'Tag', 'viewer_signals_ap');
-            st.beat_ax = axes(tab, 'Position', [0.36 0.08 0.27 0.36], 'Tag', 'viewer_signals_beats');
-            st.hist_ax = axes(tab, 'Position', [0.70 0.08 0.27 0.36], 'Tag', 'viewer_signals_hist');
+            % Middle: averaged AP and APD per beat; right: the maps of the three versions by View and the APD shares
+            st.ap_ax = axes(tab, 'Position', [0.31 0.58 0.33 0.34], 'Tag', 'viewer_signals_ap');
+            st.beat_ax = axes(tab, 'Position', [0.31 0.08 0.30 0.30], 'Tag', 'viewer_signals_beats');
+            st.hist_ax = axes(tab, 'Position', [0.70 0.08 0.27 0.30], 'Tag', 'viewer_signals_hist');
             st.note = uicontrol(tab, 'Style', 'text', 'String', '', 'Units', 'normalized', ...
-                'Position', [0.36 0.48 0.60 0.035], 'BackgroundColor', bg, 'HorizontalAlignment', 'left', ...
+                'Position', [0.31 0.455 0.34 0.075], 'BackgroundColor', bg, 'HorizontalAlignment', 'left', ...
                 'Tag', 'viewer_signals_note');
+            uicontrol(tab, 'Style', 'text', 'String', L.versions_title, 'Units', 'normalized', ...
+                'Position', [0.68 0.955 0.15 0.03], 'BackgroundColor', bg, 'HorizontalAlignment', 'left', ...
+                'Tag', 'viewer_versions_title');
+            st.ver_popup = uicontrol(tab, 'Style', 'popupmenu', 'String', {S.apd_name, 'Activation'}, ...
+                'Units', 'normalized', 'Position', [0.83 0.955 0.08 0.035], 'Tag', 'viewer_versions_popup', ...
+                'Callback', @(h, e) rabbit_viewer3d.versions_draw(tab));
+            st.ver_ax = gobjects(1, 3);
+            for k = 1:3
+                st.ver_ax(k) = axes(tab, 'Position', [0.73 0.80 - 0.135 * (k - 1) 0.20 0.125], ...
+                    'Tag', sprintf('viewer_versions_ax%d', k));
+            end
+            st.versions = rabbit_viewer3d.versions_model(S, st.virtual_dir);
+            % The maps have no axes toolbar (it sat over the View names): a button of their own, as the Maps panels
+            uicontrol(tab, 'Style', 'pushbutton', 'String', 'Save maps...', 'Units', 'normalized', ...
+                'Position', [0.915 0.955 0.065 0.035], 'Tag', 'viewer_versions_save', ...
+                'TooltipString', 'Save the three rows as PNG, JPG or PDF, or the maps as CSV...', ...
+                'Callback', @(h, e) om_export.save_dialog(st.ver_ax(1), 'any'));
             setappdata(tab, 'viewer3d_signals', st);
             rabbit_viewer3d.signals_draw(tab);
             rabbit_viewer3d.signals_hist(tab);
+            rabbit_viewer3d.versions_draw(tab);
+            rabbit_viewer3d.signals_exports(tab);
         end
 
         function signals_select(tab, item)
@@ -809,7 +832,7 @@ classdef rabbit_viewer3d
         end
 
         function signals_virtual(tab, tf)
-            %% Compare with 3-D to 2-D on or off (tf omitted: the checkbox's value); off draws the tab as before
+            %% Compare with 3D to 2D on or off (tf omitted: the checkbox's value); off draws the tab as before
             st = getappdata(tab, 'viewer3d_signals');
             if ~isstruct(st) || st.empty || ~isfield(st, 'virtual_box') || isempty(st.virtual_box) || ...
                     ~isgraphics(st.virtual_box)
@@ -950,7 +973,7 @@ classdef rabbit_viewer3d
         end
 
         function signals_beats(tab, sel)
-            %% APD<p> per beat of ROI 1, 2-D and 3-D, from the pre-average signals at the file fps
+            %% APD<p> per beat of ROI 1, 2D and 3D, from the pre-average signals at the file fps
             st = getappdata(tab, 'viewer3d_signals');
             S = st.S;
             ax = st.beat_ax;
@@ -989,18 +1012,19 @@ classdef rabbit_viewer3d
         end
 
         function signals_hist(tab)
-            %% APD<p> over the tissue: share of map pixels (2-D) and of surface area (3-D, cross-check), 2 ms bins
+            %% APD<p> over the tissue: share of map pixels (2D) and of surface area (3D, cross-check), 2 ms bins
             st = getappdata(tab, 'viewer3d_signals');
             S = st.S;
             L = rabbit_viewer3d.LABELS;
             [on, C] = rabbit_viewer3d.virtual_state(st);
             if on && ~isempty(C)
-                % Compare with 3D to 2D: the map pixels of both runs, real filled
+                % Compare with 3D to 2D: the map pixels of both runs (Raw to 2D filled) and the surface between
                 sets = {C.apd_real(:), ones(numel(C.apd_real), 1), [L.real ': share of map pixels'], ...
                     rabbit_viewer3d.COL_2D, '-', '2d', true; ...
+                    S.apd3(:), S.area(:), [L.raw3d ': share of surface area'], rabbit_viewer3d.COL_3D, '-', '3d', false; ...
                     C.apd_virtual(:), ones(numel(C.apd_virtual), 1), [L.virtual ': share of map pixels'], ...
                     rabbit_viewer3d.COL_VIRTUAL, '-', 'virtual', false};
-                who = {'Raw to 2D', '% of pixels'; '3D to 2D', '% of pixels'};
+                who = {'Raw to 2D', '% of pixels'; 'Raw to 3D', '% of area'; '3D to 2D', '% of pixels'};
             else
                 sets = {S.apd2d(:), ones(numel(S.apd2d), 1), [L.app2d ': share of map pixels (all Views)'], ...
                     rabbit_viewer3d.COL_2D, '-', '2d', false; ...
@@ -1029,7 +1053,7 @@ classdef rabbit_viewer3d
                 rabbit_viewer3d.field_or(G, 'map_method', 'dfdt')));
             S.rmp_method = char(rabbit_viewer3d.field_or(O, 'rmp_method', rabbit_viewer3d.field_or(G, 'rmp_method', 'pre')));
             [S.percent, S.interp] = rabbit_viewer3d.activation_params(s3);
-            % Mesh: the 3-D set's, else the cross-check's
+            % Mesh: the 3D set's, else the cross-check's
             S.pts = []; S.faces = zeros(0, 3); S.mesh_label = '';
             if S.has3d && exist(s3.activation_ply, 'file') == 2
                 m = rabbit_rhythm_reproject.read_ply_mesh(s3.activation_ply);
@@ -1057,11 +1081,11 @@ classdef rabbit_viewer3d
             end
             S.actx = rabbit_viewer3d.face_values(sx, 1, n_faces);
             S.apdx = rabbit_viewer3d.face_values(sx, 2, n_faces);
-            % 2-D maps and stack
+            % 2D maps and stack
             S.apd2d = rabbit_viewer3d.field_or(O, 'apd', []);
             S.act2d = rabbit_viewer3d.field_or(O, 'activation', []);
             S.zero2 = double(rabbit_viewer3d.field_or(O, 'zero_offset_ms', 0));
-            % 3-D series: the activation map's (its times and zero go with it)
+            % 3D series: the activation map's (its times and zero go with it)
             S.V3 = []; S.t3 = []; S.zero3 = S.zero2; S.apd_own_series = false;
             if S.has3d && exist(s3.series, 'file') == 2
                 Z = load(s3.series);
@@ -1084,7 +1108,7 @@ classdef rabbit_viewer3d
                 catch
                 end
             end
-            % Face -> 2-D pixels per View (align_3d.mat), for a picked face
+            % Face -> 2D pixels per View (align_3d.mat), for a picked face
             S.rows = [];
             S.hw = double(rabbit_viewer3d.field_or(O, 'canvas_hw', [0 0]));
             S.b = double(rabbit_viewer3d.field_or(O, 'binning', 1));
@@ -1093,7 +1117,7 @@ classdef rabbit_viewer3d
                 [~, ~, hwu] = rabbit_viewer3d.canvas_sizes(O, W);
                 S.rows = rabbit_viewer3d.binned_pixels(rabbit_viewer3d.align_rows(W), hwu, S.hw, S.b);
             end
-            % View weights of the 3-D blend (ROI-row columns) and the View left out per face
+            % View weights of the 3D blend (ROI-row columns) and the View left out per face
             S.vw = []; S.vw_view = []; S.dropped_view = [];
             if S.has3d && exist(s3.confidence{1}, 'file') == 2
                 try
@@ -1135,15 +1159,15 @@ classdef rabbit_viewer3d
         end
 
         function [curves, note] = roi_curves(S, k)
-            %% Averaged AP of ROI k (k = 0: the seed) in 2-D, 3-D and the cross-check, with APD of the mean trace
+            %% Averaged AP of ROI k (k = 0: the seed) in 2D, 3D and the cross-check, with APD of the mean trace
             % Each curve: mean of the per-element locally normalised
-            % averaged traces over the footprint (2-D pixels equal; 3-D
+            % averaged traces over the footprint (2D pixels equal; 3D
             % and cross-check faces by the footprint weights), rescaled 0-1
             L = rabbit_viewer3d.LABELS;
             curves = rabbit_viewer3d.no_curves();
             note = '';
             O = S.O;
-            % 2-D
+            % 2D
             pix = [];
             if S.has2d
                 if k == 0
@@ -1157,14 +1181,14 @@ classdef rabbit_viewer3d
             seed2 = rabbit_viewer3d.trace_2d(S, seed_pix);
             [v2, n2] = rabbit_viewer3d.trace_2d(S, pix);
             if ~isempty(v2)
-                % Seed time on the 2-D map, in the averaged beat (ms)
+                % Seed time on the 2D map, in the averaged beat (ms)
                 seed_beat = NaN;
                 if ~isempty(S.act2d) && ~isempty(seed_pix), seed_beat = median(S.act2d(seed_pix), 'omitnan'); end
                 seed_beat = seed_beat + S.zero2;
                 curves(end+1) = rabbit_viewer3d.make_curve(S, '2d', double(O.time_s(:)'), v2, seed2, ...
                     seed_beat, S.zero2, sprintf('%s (%d px)', L.app2d, n2), rabbit_viewer3d.COL_2D, '-');
             end
-            % 3-D and cross-check, same footprint
+            % 3D and cross-check, same footprint
             [fw, fs] = rabbit_viewer3d.footprint_3d(S, k);
             [fws, fss] = rabbit_viewer3d.footprint_3d(S, 0);
             if ~isempty(fw) && ~isempty(S.V3)
@@ -1194,7 +1218,7 @@ classdef rabbit_viewer3d
         end
 
         function [curves, note] = picked_curves(S, f)
-            %% The picked face: 3-D with the map's own activation; 2-D per View that sees it
+            %% The picked face: 3D with the map's own activation; 2D per View that sees it
             L = rabbit_viewer3d.LABELS;
             curves = rabbit_viewer3d.no_curves();
             note = '';
@@ -1202,7 +1226,7 @@ classdef rabbit_viewer3d
                 note = 'Click a face on the mesh to pick it.';
                 return;
             end
-            % Views the 3-D blend used at this face (weight > 0); without
+            % Views the 3D blend used at this face (weight > 0); without
             % the weights, the Views that see it (coverage) are named
             known = ~isempty(S.vw) && f <= size(S.vw, 1);
             used = [];
@@ -1537,7 +1561,7 @@ classdef rabbit_viewer3d
         end
 
         function [cl, note] = cv_range_2d(O, cv2)
-            %% CV range for the aligned CV panel: om2d limits.cv when recorded, else 5-95 % of the 2-D map
+            %% CV range for the aligned CV panel: om2d limits.cv when recorded, else 5-95 % of the 2D map
             cl = [];
             note = '';
             lim = rabbit_viewer3d.field_or(O, 'limits', struct());
@@ -1564,20 +1588,20 @@ classdef rabbit_viewer3d
         end
 
         function V = align_video(O, s3, sx, hw)
-            %% Video sources for Align: 2-D averaged stack (video normalisation), 3-D and cross-check face series
+            %% Video sources for Align: 2D averaged stack (video normalisation), 3D and cross-check face series
             V = struct('l2d', [], 'l2d_idx', [], 't2d', [], 'l3d', [], 't3d', [], 'l3d_series', false, ...
                 'cross', [], 'tcross', []);
             V.l2d_mask = false(hw);
             if isfield(O, 'stack_raw') && isfield(O, 'stack_idx') && ~isempty(O.stack_raw)
                 code = double(rabbit_viewer3d.field_or(O, 'video_normalisation', 3));
-                if code == 7, code = 3; end   % reference (7) -> local, as the 3-D video; 6 = time average
+                if code == 7, code = 3; end   % reference (7) -> local, as the 3D video; 6 = time average
                 V.l2d = single(rabbit_mesh3d.normalise(double(O.stack_raw), code));
                 V.l2d_idx = double(O.stack_idx(:));
                 V.t2d = 1000 * double(rabbit_viewer3d.field_or(O, 'time_s', (0:size(O.stack_raw, 2) - 1)));
                 V.l2d_mask(V.l2d_idx) = true;
             end
             [V.l3d, V.t3d] = rabbit_viewer3d.face_series_of(s3.video, s3.series);
-            V.l3d_series = ~isempty(V.l3d) && exist(s3.video, 'file') ~= 2;   % no 3-D video: averaged-beat series
+            V.l3d_series = ~isempty(V.l3d) && exist(s3.video, 'file') ~= 2;   % no 3D video: averaged-beat series
             [V.cross, V.tcross] = rabbit_viewer3d.face_series_of(sx.video, '');
         end
 
@@ -1788,7 +1812,7 @@ classdef rabbit_viewer3d
         end
 
         function hit = cv_apparent_views(manifest_file)
-            %% Views the 2-D CV record (cv_reprojection_manifest.json activation_spread) flags as nearly simultaneous
+            %% Views the 2D CV record (cv_reprojection_manifest.json activation_spread) flags as nearly simultaneous
             % The rule of the window's CV alert (simultaneous_hits). View
             % numbers; 0 for a single-map record (the whole map); [] when
             % none fires or there is no record
@@ -1892,7 +1916,7 @@ classdef rabbit_viewer3d
         end
 
         function [on, C, why] = virtual_state(st)
-            %% Whether Compare with 3-D to 2-D is ticked, and its numbers ([] with why when not made)
+            %% Whether Compare with 3D to 2D is ticked, and its numbers ([] with why when not made)
             on = isfield(st, 'virtual_box') && ~isempty(st.virtual_box) && isgraphics(st.virtual_box) && ...
                 get(st.virtual_box, 'Value') == 1;
             C = [];
@@ -1901,7 +1925,7 @@ classdef rabbit_viewer3d
         end
 
         function [C, why] = virtual_get(tab)
-            %% The 3-D to 2-D numbers of the tab's run, made (or read from the cache) once per tab
+            %% The 3D to 2D numbers of the tab's run, made (or read from the cache) once per tab
             st = getappdata(tab, 'viewer3d_signals');
             if ~st.virtual_tried
                 try
@@ -1921,7 +1945,7 @@ classdef rabbit_viewer3d
         end
 
         function virtual_ap(tab, C)
-            %% ROI 1 averaged AP of the real and the virtual 2-D runs, from the window start; zero gap in the note
+            %% ROI 1 averaged AP of the real and the virtual 2D runs, from the window start; zero gap in the note
             st = getappdata(tab, 'viewer3d_signals');
             L = rabbit_viewer3d.LABELS;
             ax = st.ap_ax;
@@ -1929,10 +1953,18 @@ classdef rabbit_viewer3d
             legend(ax, 'off');
             hold(ax, 'on');
             ylim(ax, [-0.05 1.15]);
+            % Raw to 3D: ROI 1 on the surface, on the same window start
+            ap_3d = struct('t', [], 'v', [], 'apd', NaN);
+            curves = rabbit_viewer3d.roi_curves(st.S, 1);
+            curves = curves(strcmp({curves.tag}, '3d'));
+            if ~isempty(curves)
+                ap_3d = struct('t', double(curves(1).t(:)'), 'v', double(curves(1).v(:)'), 'apd', double(curves(1).apd));
+            end
             sets = {C.ap_real, L.real, rabbit_viewer3d.COL_2D, '-', '2d'; ...
+                ap_3d, L.raw3d, rabbit_viewer3d.COL_3D, '-', '3d'; ...
                 C.ap_virtual, L.virtual, rabbit_viewer3d.COL_VIRTUAL, '--', 'virtual'};
             h = gobjects(0);
-            for r = 1:2
+            for r = 1:size(sets, 1)
                 cu = sets{r, 1};
                 if isempty(cu.v) || numel(cu.t) ~= numel(cu.v), continue; end
                 name = sets{r, 2};
@@ -1945,7 +1977,7 @@ classdef rabbit_viewer3d
             ylabel(ax, L.ap_y);
             title(ax, L.virtual_title, 'FontWeight', 'normal', 'Interpreter', 'none');
             note = [L.virtual_what ' ' rabbit_virtual2d.zero_line(C)];
-            if numel(h) < 2, note = [note '; ROI 1 curve missing in one run']; end
+            if numel(h) < size(sets, 1), note = [note '; a ROI 1 curve is missing']; end
             set(st.note, 'String', note);
         end
 
@@ -2025,11 +2057,408 @@ classdef rabbit_viewer3d
                 xlim(ax, xr);
                 if ~isempty(out_txt)
                     xlab = {xlab, sprintf('outside the axis (not shown): %s', strjoin(out_txt, ', '))};
+                    if numel(out_txt) > 2
+                        % Three sets: the list on a line of its own, to fit under the axes
+                        xlab = {xlab{1}, 'outside the axis (not shown):', strjoin(out_txt, ', ')};
+                    end
                 end
             end
             xlabel(ax, xlab);
             ylabel(ax, 'share (%)');
             title(ax, sprintf('%s over the tissue', apd_name), 'FontWeight', 'normal', 'Interpreter', 'none');
+        end
+
+        %% Raw to 2D, Raw to 3D and 3D to 2D by View, and the AP tab's saves
+
+        function V = versions_model(S, virtual_dir)
+            %% The three versions' activation and APD maps on the app's binned canvas, and where each View is
+            % Raw to 2D: the run's 2D maps (om2d.mat) on its kept pixels.
+            % Raw to 3D: the 3D maps imaged into each View's image plane
+            % (align_3d.mat, as Align with 2D). 3D to 2D: the linked
+            % virtual run's 2D maps on its kept pixels. A version without
+            % maps is empty, with the reason in why
+            L = rabbit_viewer3d.LABELS;
+            hw = S.hw;
+            V = struct('names', {{L.real, L.raw3d, L.virtual}}, 'tags', {{'raw2d', 'raw3d', 'virtual'}}, ...
+                'hw', hw, 'apd', {cell(1, 3)}, 'act', {cell(1, 3)}, 'why', {{'', '', ''}}, ...
+                'view_of', zeros(hw), 'view_cols', zeros(0, 3), 'render', [], 'perm', 1:hw(2), ...
+                'shift', zeros(0, 2), 'view_cols_shown', zeros(0, 3));
+            if ~S.has2d || prod(hw) == 0
+                V.why = repmat({L.no_om2d}, 1, 3);
+                return;
+            end
+            V.apd{1} = rabbit_viewer3d.kept_map(S.O, 'apd', hw);
+            V.act{1} = rabbit_viewer3d.kept_map(S.O, 'activation', hw);
+            % Raw to 3D: the stage's stored canvases, else the face values imaged here
+            if S.has3d && ~isempty(S.rows)
+                s3 = rabbit_viewer3d.source_set(S.run_dir, '3d');
+                W = load(s3.align);
+                A = struct('hw', hw, 'n_faces', size(S.faces, 1), 'rows', S.rows);
+                V.apd{2} = rabbit_viewer3d.stored_or(W, 'apd_canvas_3d', hw, S.apd3, A);
+                V.act{2} = rabbit_viewer3d.stored_or(W, 'act_canvas_3d', hw, S.act3, A);
+                % The mesh through each View's camera, drawn in place of the Raw to 3D canvas
+                try
+                    V.render = rabbit_viewer3d.versions_render_model(S, W, s3);
+                catch
+                    V.render = [];
+                end
+            else
+                V.why{2} = 'no 3D maps';
+                if ~isempty(S.why3), V.why{2} = sprintf('no 3D maps (%s)', S.why3); end
+            end
+            % 3D to 2D: the linked virtual run's maps
+            if isempty(virtual_dir)
+                V.why{3} = 'no 3D to 2D run is linked to this run';
+            else
+                f = fullfile(char(virtual_dir), 'outputs', 'reprojection', 'mesh3d', 'om2d.mat');
+                O_virtual = struct();
+                if exist(f, 'file') == 2
+                    % The maps only, not the stack
+                    O_virtual = load(f, '-regexp', '^(apd|activation|keep|canvas_hw|om2d)$');
+                    if isfield(O_virtual, 'om2d') && isstruct(O_virtual.om2d), O_virtual = O_virtual.om2d; end
+                end
+                if ~isfield(O_virtual, 'apd') && ~isfield(O_virtual, 'activation')
+                    V.why{3} = sprintf('the 3D to 2D run has no 2D results (%s)', f);
+                elseif ~isequal(double(rabbit_viewer3d.field_or(O_virtual, 'canvas_hw', [0 0])), hw)
+                    V.why{3} = 'the 3D to 2D maps are on another canvas';
+                else
+                    V.apd{3} = rabbit_viewer3d.kept_map(O_virtual, 'apd', hw);
+                    V.act{3} = rabbit_viewer3d.kept_map(O_virtual, 'activation', hw);
+                end
+            end
+            % Each canvas pixel's View, and each View's columns
+            for k = 1:numel(S.rows)
+                p = S.rows(k).pix;
+                V.view_of(p(p > 0)) = S.rows(k).view;
+            end
+            for k = unique(V.view_of(V.view_of > 0))'
+                [~, c] = find(V.view_of == k);
+                V.view_cols(end+1, :) = [k, min(c), max(c)];
+            end
+            V = rabbit_viewer3d.versions_order(V);
+        end
+
+        function V = versions_order(V)
+            %% Show the Views as View1..View4 from left to right: each View's block of canvas columns moved, its pixels kept
+            % The canvas may hold them in another order (2026-07-31: View1,
+            % View2, View4, View3). A block runs from the View's first
+            % column to the column before the next View's; the first block
+            % starts at column 1, the last ends at the canvas edge.
+            % V.perm: canvas column of each shown column; V.shift: the
+            % column shift of each View; V.view_cols_shown: [view, first,
+            % last] as shown
+            n = V.hw(2);
+            V.perm = 1:n;
+            V.shift = zeros(0, 2);
+            V.view_cols_shown = V.view_cols;
+            if isempty(V.view_cols), return; end
+            [~, o] = sort(V.view_cols(:, 2));
+            vc = V.view_cols(o, :);
+            first = [1; vc(2:end, 2)];
+            last = [vc(2:end, 2) - 1; n];
+            [~, by_view] = sort(vc(:, 1));
+            V.perm = cell2mat(cellfun(@(k) first(k):last(k), num2cell(by_view(:)'), 'UniformOutput', false));
+            starts = cumsum([1; last(by_view) - first(by_view) + 1]);
+            V.shift = [vc(by_view, 1), starts(1:end-1) - first(by_view)];
+            V.view_cols_shown = [vc(by_view, 1), vc(by_view, 2:3) + V.shift(:, 2)];
+        end
+
+        function R = versions_render_model(S, W, s3)
+            %% The 3D mesh (atria cut) through each View's camera, on the binned canvas
+            % R.views(k): xy (binned canvas col, row per vertex), z (camera
+            % depth, mm), centre (camera centre), cols (the View's canvas
+            % columns). The camera pixel goes to the canvas by the affine
+            % fit of the row's canvas index (the split, rotation and flips)
+            R = [];
+            f = fullfile(fileparts(s3.align), 'cameras_3d.mat');
+            if exist(f, 'file') ~= 2 || isempty(S.faces) || numel(S.act3) ~= size(S.faces, 1), return; end
+            C = load(f, 'cams');
+            cams = C.cams;
+            if iscell(cams), cams = [cams{:}]; end
+            [~, b, hwu] = rabbit_viewer3d.canvas_sizes(S.O, W);
+            keep = rabbit_reconstruction_tab.viewer_data_cut(S.faces, isfinite(S.act3));
+            F = S.faces(keep, :);
+            P = S.pts;
+            % Outward normals: the winding's sign that points away from the mesh centre
+            fn = cross(P(F(:, 2), :) - P(F(:, 1), :), P(F(:, 3), :) - P(F(:, 1), :), 2);
+            cen = (P(F(:, 1), :) + P(F(:, 2), :) + P(F(:, 3), :)) / 3;
+            mid = mean(P(unique(F(:)), :), 1);
+            sgn = sign(sum(sum(fn .* (cen - mid), 2)));
+            if sgn == 0, sgn = 1; end
+            vn = rabbit_viewer3d.vertex_normals(P, F);
+            vn = vn ./ max(vecnorm(vn, 2, 2), eps);
+            R = struct('keep', keep, 'F', F, 'fn', sgn * fn, 'cen', cen, 'vn', vn, ...
+                'E', rabbit_viewer3d.boundary_edges(F), 'views', struct('view', {}, 'xy', {}, 'z', {}, 'centre', {}));
+            for k = 1:numel(W.rows)
+                r = double(W.rows(k).row);
+                if r < 1 || r > numel(cams), continue; end
+                m = reshape(double(W.rows(k).canvas_idx), double(W.rows(k).size));
+                ok = m >= 1 & m <= prod(hwu);
+                if nnz(ok) < 3, continue; end
+                [rr, cc] = ndgrid(1:size(m, 1), 1:size(m, 2));
+                [cr, ccn] = ind2sub(hwu, m(ok));
+                T = [cc(ok) rr(ok) ones(nnz(ok), 1)] \ [cr ccn];
+                c = cams(r);
+                [u, v, z] = rabbit_multiview_projection.project(c, P);
+                q = [u v ones(numel(u), 1)] * T;
+                R.views(end+1) = struct('view', double(W.rows(k).view), ...
+                    'xy', [(q(:, 2) - 0.5) / b + 0.5, (q(:, 1) - 0.5) / b + 0.5], 'z', z, ...
+                    'centre', reshape(-c.R' * c.t(:), 1, 3));
+            end
+            if isempty(R.views), R = []; end
+        end
+
+        function versions_render(ax, V, S, vals, lim)
+            %% The Raw to 3D row as the figure: each View's render on white, grey inside, black atria cut
+            R = V.render;
+            nv = size(S.pts, 1);
+            % Face values to the vertices of the kept faces
+            fv = vals(R.keep);
+            ok = isfinite(fv);
+            nf = size(R.F, 1);
+            inc = sparse(R.F(:), repmat((1:nf)', 3, 1), 1, nv, nf);
+            f0 = fv;
+            f0(~ok) = 0;
+            cnt = full(inc * double(ok));
+            vv = full(inc * f0) ./ cnt;
+            vv(cnt == 0) = NaN;
+            cm = jet(256);
+            idx = round(min(max((vv - lim(1)) / (lim(2) - lim(1)), 0), 1) * 255) + 1;
+            base = repmat(rabbit_viewer3d.NO_VALUE_GREY, nv, 1);
+            base(isfinite(vv), :) = cm(idx(isfinite(vv)), :);
+            for k = 1:numel(R.views)
+                w = R.views(k);
+                % Headlight shading from this View's camera; faces of this View's columns only
+                d = w.centre - S.pts;
+                d = d ./ max(vecnorm(d, 2, 2), eps);
+                shade = min(max(0.45 + 0.6 * abs(sum(R.vn .* d, 2)), 0), 1);
+                cols = V.view_cols(V.view_cols(:, 1) == w.view, 2:3);
+                in = true(nv, 1);
+                if ~isempty(cols), in = w.xy(:, 1) >= cols(1) - 0.5 & w.xy(:, 1) <= cols(2) + 0.5; end
+                use = any(in(R.F), 2);
+                % Inner surface: the outward normal turned away from the camera
+                inner = sum(R.fn .* (w.centre - R.cen), 2) < 0;
+                % Moved with its View's columns (View1..View4 from left to right)
+                dx = V.shift(V.shift(:, 1) == w.view, 2);
+                if isempty(dx), dx = 0; end
+                xyz = [w.xy(:, 1) + dx, w.xy(:, 2), -w.z];
+                patch(ax, 'Faces', R.F(use & ~inner, :), 'Vertices', xyz, 'FaceVertexCData', base .* shade, ...
+                    'FaceColor', 'interp', 'EdgeColor', 'none', 'FaceLighting', 'none', 'Tag', 'viewer_versions_raw3d');
+                patch(ax, 'Faces', R.F(use & inner, :), 'Vertices', xyz, ...
+                    'FaceVertexCData', rabbit_viewer3d.INSIDE_GREY .* shade, 'FaceColor', 'interp', ...
+                    'EdgeColor', 'none', 'FaceLighting', 'none', 'Tag', 'viewer_versions_raw3d_inside');
+                % The atria cut, a little towards the camera so the surface it borders does not hide it
+                E = R.E(all(in(R.E), 2), :);
+                n = size(E, 1);
+                p = nan(3 * n, 3);
+                p(1:3:end, :) = xyz(E(:, 1), :);
+                p(2:3:end, :) = xyz(E(:, 2), :);
+                p(:, 3) = p(:, 3) + 0.8;
+                line(ax, p(:, 1), p(:, 2), p(:, 3), 'Color', 'k', 'LineWidth', 1.2, 'Tag', 'viewer_versions_raw3d_rim');
+            end
+        end
+
+        function img = kept_map(O, name, hw)
+            %% A 2D map on its kept pixels (keep of om2d.mat when it is there), NaN elsewhere
+            img = rabbit_viewer3d.canvas_of(O, name, hw);
+            if isfield(O, 'keep') && isequal(size(O.keep), hw), img(~logical(O.keep)) = NaN; end
+        end
+
+        function versions_draw(tab)
+            %% The three versions' maps (popup: APD or activation) on one colour scale, View1..View4 over the columns
+            st = getappdata(tab, 'viewer3d_signals');
+            V = st.versions;
+            if get(st.ver_popup, 'Value') == 2
+                maps = V.act;
+                label = 'Activation time (ms)';
+            else
+                maps = V.apd;
+                label = sprintf('%s (ms)', st.S.apd_name);
+            end
+            % One scale: the 1st-99th percentile of all three, in whole ms
+            pooled = cellfun(@(m) m(isfinite(m)), maps, 'UniformOutput', false);
+            pooled = vertcat(pooled{:});
+            lim = [0 1];
+            if ~isempty(pooled), lim = [floor(prctile(pooled, 1)), ceil(prctile(pooled, 99))]; end
+            if lim(2) <= lim(1), lim(2) = lim(1) + 1; end
+            for k = 1:3
+                ax = st.ver_ax(k);
+                delete(allchild(ax));
+                hold(ax, 'on');
+                img = maps{k};
+                if k == 2 && ~isempty(V.render) && ~isempty(img)
+                    % Raw to 3D: the mesh through each View's camera, on white
+                    fv = st.S.apd3;
+                    if get(st.ver_popup, 'Value') == 2, fv = st.S.act3; end
+                    rabbit_viewer3d.versions_render(ax, V, st.S, fv, lim);
+                    set(ax, 'Color', 'w', 'YDir', 'reverse', 'XLim', [0.5 V.hw(2) + 0.5], 'YLim', [0.5 V.hw(1) + 0.5], ...
+                        'DataAspectRatio', [1 1 1], 'XTick', [], 'YTick', [], 'Box', 'off', 'XColor', 'none', ...
+                        'YColor', 'none');
+                    colormap(ax, jet(256));
+                    clim(ax, lim);
+                    ylabel(ax, V.names{k}, 'Rotation', 0, 'HorizontalAlignment', 'right', ...
+                        'VerticalAlignment', 'middle', 'FontSize', 9, 'Color', 'k');
+                    continue;
+                end
+                if isempty(img)
+                    text(ax, 0.5, 0.5, sprintf('not available: %s', V.why{k}), 'Units', 'normalized', ...
+                        'HorizontalAlignment', 'center', 'Color', 'w', 'FontSize', 7, 'Interpreter', 'none', ...
+                        'Tag', ['viewer_versions_why_' V.tags{k}]);
+                    img = nan(V.hw);
+                end
+                img = img(:, V.perm);
+                image(ax, 'CData', img, 'CDataMapping', 'scaled', 'AlphaData', double(isfinite(img)), ...
+                    'Tag', ['viewer_versions_' V.tags{k}]);
+                % Black where there is no value, as the 2D maps
+                set(ax, 'Color', 'k', 'YDir', 'reverse', 'XLim', [0.5 V.hw(2) + 0.5], 'YLim', [0.5 V.hw(1) + 0.5], ...
+                    'DataAspectRatio', [1 1 1], 'XTick', [], 'YTick', [], 'Box', 'on', 'Layer', 'top');
+                colormap(ax, jet(256));
+                clim(ax, lim);
+                ylabel(ax, V.names{k}, 'Rotation', 0, 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', ...
+                    'FontSize', 9);
+            end
+            % View1..View4 over their columns, above the first row
+            for k = 1:size(V.view_cols_shown, 1)
+                text(st.ver_ax(1), mean(V.view_cols_shown(k, 2:3)), 0.5, sprintf('View%d', V.view_cols_shown(k, 1)), ...
+                    'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', 'FontSize', 8, ...
+                    'Clipping', 'off', 'Tag', 'viewer_versions_view');
+            end
+            delete(findall(tab, 'Tag', 'viewer_versions_colourbar'));
+            cb = colorbar(st.ver_ax(2), 'Tag', 'viewer_versions_colourbar');
+            cb.Units = 'normalized';
+            cb.Position = [0.945 0.53 0.01 0.395];
+            cb.Label.String = label;
+        end
+
+        function signals_exports(tab)
+            %% Save button and right-click menu (om_export) on every visual of the AP tab: PNG, JPG, PDF and the data as CSV
+            % The window's names, folder and status line come from the
+            % appdata viewer3d_export of the tab (fields name @(word),
+            % folder @() and after @(path)) when the window sets it
+            st = getappdata(tab, 'viewer3d_signals');
+            parts = {st.ap_ax, 'averaged_ap', 'vector', @(path) rabbit_viewer3d.csv_ap(st.ap_ax, path); ...
+                st.beat_ax, 'apd_per_beat', 'vector', @(path) rabbit_viewer3d.csv_beats(st.beat_ax, st.S.apd_name, path); ...
+                st.hist_ax, 'apd_over_tissue', 'vector', @(path) rabbit_viewer3d.csv_hist(st.hist_ax, st.S.apd_name, path); ...
+                st.mesh_ax, 'activation_mesh', 'image', @(path) rabbit_viewer3d.csv_mesh(tab, path)};
+            for k = 1:size(parts, 1)
+                word = parts{k, 2};
+                om_export.attach(parts{k, 1}, struct('name', @() rabbit_viewer3d.export_name(tab, word), ...
+                    'folder', @() rabbit_viewer3d.export_folder(tab), 'content', parts{k, 3}, 'csv', parts{k, 4}, ...
+                    'after', @(path) rabbit_viewer3d.export_after(tab, path)));
+            end
+            % The three versions' maps: one picture of the three rows, one CSV
+            for k = 1:3
+                om_export.attach(st.ver_ax(k), struct('name', @() rabbit_viewer3d.export_name(tab, 'versions'), ...
+                    'folder', @() rabbit_viewer3d.export_folder(tab), 'content', 'image', 'toolbar', 'none', ...
+                    'targets', @() st.ver_ax, 'csv', @(path) rabbit_viewer3d.csv_versions(tab, path), ...
+                    'after', @(path) rabbit_viewer3d.export_after(tab, path)));
+            end
+        end
+
+        function name = export_name(tab, word)
+            ex = getappdata(tab, 'viewer3d_export');
+            name = word;
+            if isstruct(ex) && isfield(ex, 'name'), name = ex.name(word); end
+        end
+
+        function folder = export_folder(tab)
+            ex = getappdata(tab, 'viewer3d_export');
+            folder = '';
+            if isstruct(ex) && isfield(ex, 'folder'), folder = ex.folder(); end
+        end
+
+        function export_after(tab, path)
+            ex = getappdata(tab, 'viewer3d_export');
+            if isstruct(ex) && isfield(ex, 'after'), ex.after(path); end
+        end
+
+        function csv_ap(ax, path)
+            %% The averaged AP curves as drawn: per curve its times (ms) and its normalised values
+            h = flipud(findobj(ax, '-regexp', 'Tag', '^viewer_ap_curve_'));
+            if isempty(h), error('om_export:Empty', 'Nothing to save yet: no AP curve is shown.'); end
+            header = {};
+            cols = {};
+            for k = 1:numel(h)
+                tag = erase(h(k).Tag, 'viewer_ap_curve_');
+                header = [header, {['time_ms_' tag], ['ap_normalised_' tag]}]; %#ok<AGROW>
+                cols = [cols, {double(h(k).XData(:)), double(h(k).YData(:))}]; %#ok<AGROW>
+            end
+            om_export.write_table(path, header, cols);
+        end
+
+        function csv_beats(ax, apd_name, path)
+            %% APD per beat as drawn: set, beat, APD (ms)
+            h = flipud(findobj(ax, '-regexp', 'Tag', '^viewer_beats_(2d|3d)$'));
+            if isempty(h), error('om_export:Empty', 'Nothing to save yet: no APD per beat is shown.'); end
+            set_col = {};
+            beat = [];
+            apd = [];
+            for k = 1:numel(h)
+                n = numel(h(k).XData);
+                set_col = [set_col; repmat({h(k).DisplayName}, n, 1)]; %#ok<AGROW>
+                beat = [beat; double(h(k).XData(:))]; %#ok<AGROW>
+                apd = [apd; double(h(k).YData(:))]; %#ok<AGROW>
+            end
+            om_export.write_table(path, {'set', 'beat', sprintf('%s_ms', lower(apd_name))}, {set_col, beat, apd});
+        end
+
+        function csv_hist(ax, apd_name, path)
+            %% The APD shares as drawn: bin edges (ms) and each set's share (%)
+            h = flipud(findobj(ax, '-regexp', 'Tag', '^viewer_hist_[a-z0-9]+$'));
+            if isempty(h), error('om_export:Empty', 'Nothing to save yet: no APD shares are shown.'); end
+            edges = double(h(1).XData(:));
+            q = lower(apd_name);
+            header = {sprintf('bin_lower_%s_ms', q), sprintf('bin_upper_%s_ms', q)};
+            cols = {edges(1:end - 1), edges(2:end)};
+            for k = 1:numel(h)
+                y = double(h(k).YData(:));
+                header{end+1} = ['share_percent_' erase(h(k).Tag, 'viewer_hist_')]; %#ok<AGROW>
+                cols{end+1} = y(1:end - 1); %#ok<AGROW>
+            end
+            om_export.write_table(path, header, cols);
+        end
+
+        function csv_mesh(tab, path)
+            %% The small mesh's activation per face (ms), NaN where it has none
+            st = getappdata(tab, 'viewer3d_signals');
+            if ~isfield(st, 'mesh_values') || isempty(st.mesh_values)
+                error('om_export:Empty', 'Nothing to save yet: the mesh has no activation.');
+            end
+            v = double(st.mesh_values(:));
+            om_export.write_table(path, {'face', 'activation_ms'}, {(1:numel(v))', v});
+        end
+
+        function csv_versions(tab, path)
+            %% The three versions' maps as shown (APD or activation): version, View, canvas row and column, value (ms)
+            st = getappdata(tab, 'viewer3d_signals');
+            V = st.versions;
+            if get(st.ver_popup, 'Value') == 2
+                maps = V.act;
+                q = 'activation_ms';
+            else
+                maps = V.apd;
+                q = sprintf('%s_ms', lower(st.S.apd_name));
+            end
+            name = {};
+            view_col = [];
+            row = [];
+            col = [];
+            val = [];
+            for k = 1:3
+                if isempty(maps{k}), continue; end
+                idx = find(isfinite(maps{k}));
+                [r, c] = ind2sub(V.hw, idx);
+                name = [name; repmat(V.names(k), numel(idx), 1)]; %#ok<AGROW>
+                view_col = [view_col; V.view_of(idx)]; %#ok<AGROW>
+                row = [row; r]; %#ok<AGROW>
+                col = [col; c]; %#ok<AGROW>
+                val = [val; maps{k}(idx)]; %#ok<AGROW>
+            end
+            if isempty(val), error('om_export:Empty', 'Nothing to save yet: no map is shown.'); end
+            view_name = cellfun(@(v) sprintf('View%d', v), num2cell(view_col), 'UniformOutput', false);
+            view_name(view_col == 0) = {''};
+            om_export.write_table(path, {'version', 'view', 'canvas_row', 'canvas_col', q}, ...
+                {name, view_name, row, col, val});
         end
 
         function signals_rotate(tab, h)
@@ -2064,7 +2493,7 @@ classdef rabbit_viewer3d
         end
 
         function [v, n] = trace_2d(S, pix)
-            %% Mean of the locally normalised averaged 2-D traces over canvas pixels pix, rescaled 0-1
+            %% Mean of the locally normalised averaged 2D traces over canvas pixels pix, rescaled 0-1
             v = []; n = 0;
             if isempty(pix) || ~isfield(S.O, 'stack_raw'), return; end
             [in, r] = ismember(pix(:), double(S.O.stack_idx(:)));
@@ -2157,7 +2586,7 @@ classdef rabbit_viewer3d
         end
 
         function apd = per_beat_apd(S, sig, t, ref)
-            %% APD<p> of every kept beat of a pre-average signal (windows from the 2-D beats, file axis)
+            %% APD<p> of every kept beat of a pre-average signal (windows from the 2D beats, file axis)
             apd = [];
             b = S.beats;
             if isstruct(b) && ~isfield(b, 'L') && isfield(b, 'window_length'), b.L = b.window_length; end

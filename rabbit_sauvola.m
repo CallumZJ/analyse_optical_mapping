@@ -18,7 +18,7 @@ function out = rabbit_sauvola(img, window, k)
 % and both) with which all three passed the calibration gates; without it
 % one recording's tile 4 never placed the cube.
 % Inputs:
-%   img: a 2-D image of any numeric class; it is first scaled to whole
+%   img: a 2D image of any numeric class; it is first scaled to whole
 %       numbers 0-255 between its own minimum and maximum
 %   window: odd window size in pixels (an even one is made odd, + 1)
 %   k: Sauvola's k

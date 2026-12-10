@@ -32,7 +32,7 @@ classdef probe_contextual_help < matlab.unittest.TestCase
         end
 
         function t03_catalog_has_13_topics(tc)
-            % [T03] exactly 13 topics present ("3-D processing" after
+            % [T03] exactly 13 topics present ("3D processing" after
             % "Rhythm and conduction velocity").
             cat = reconstruction_help_content();
             tc.verifyEqual(numel(cat.topics), 13, ...

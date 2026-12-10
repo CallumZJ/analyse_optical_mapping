@@ -1,13 +1,13 @@
 classdef rabbit_mesh3d_stage
-    %% The 3-D processing stage: the recorded 2-D steps redone on the heart's surface
+    %% The 3D processing stage: the recorded 2D steps redone on the heart's surface
     % Collin Snitchler
     % 07.12.2026
     % Runs in the Reconstruction step's reprojection stage, after the
-    % cross-check projection (the 2-D maps projected as before; never
+    % cross-check projection (the 2D maps projected as before; never
     % changed here). The raw frames go onto the mesh with F/F0-equalised
     % WEIFR weights (rabbit_mesh3d), leave-one-out is decided on each
-    % View's own 3-D activation (rabbit_mesh3d_loo), and the steps chosen
-    % in 2-D (the recipe, rabbit_om_recipe) are redone on the surface, with
+    % View's own 3D activation (rabbit_mesh3d_loo), and the steps chosen
+    % in 2D (the recipe, rabbit_om_recipe) are redone on the surface, with
     % every pixel size in mm from the operator's own cameras. CV on the
     % surface: rabbit_mesh3d_cv
     %
@@ -35,11 +35,11 @@ classdef rabbit_mesh3d_stage
     % ROI row order), rotation, flip_rows, view_flips, src_hw (source frame
     % size), canvas_hw (unbinned canvas), binning (final), roi_rows (View
     % name of each ROI row), view_of_row (View number of each ROI row),
-    % loo_dilate_mm (how far the 3-D leave-one-out widens its face set)
+    % loo_dilate_mm (how far the 3D leave-one-out widens its face set)
 
     properties (Constant)
-        ENGINE_VERSION = '3d.3';          % bumped with any change of the maths (3d.3: xcorr origin from 2-D)
-        LOO_MODE = '3d';                  % the leave-one-out that decides the 3-D maps
+        ENGINE_VERSION = '3d.3';          % bumped with any change of the maths (3d.3: xcorr origin from 2D)
+        LOO_MODE = '3d';                  % the leave-one-out that decides the 3D maps
         SCHEMA = 'rabbit_mesh3d.manifest.v2';
         FOLDER = 'mesh3d';
         PARTS = {'operator', 'projection', 'series_act', 'series_apd', 'activation', 'apd', 'cv', 'video'};
@@ -47,7 +47,7 @@ classdef rabbit_mesh3d_stage
             'cv', 'video', 'display'};
         ENGINE_FILES = {'rabbit_mesh3d', 'rabbit_mesh3d_cv', 'rabbit_mesh3d_loo', ...
             'rabbit_multiview_projection', 'rabbit_mesh3d_stage'};
-        PIXEL_SKIP = 0.30;                % and skip the 3-D chain above
+        PIXEL_SKIP = 0.30;                % and skip the 3D chain above
         RIM_MM = 1;                       % comparisons leave out faces this close to the open edge
         LABEL_SET = '3D processed';
         LABEL_HEADER = '3D processed (on the heart''s surface)';
@@ -63,7 +63,7 @@ classdef rabbit_mesh3d_stage
     methods (Static)
 
         function [rec, res, warn] = run(ctx)
-            %% The whole 3-D chain for one projection; never throws
+            %% The whole 3D chain for one projection; never throws
             t_all = tic;
             rec = rabbit_mesh3d_stage.empty_record();
             res = struct('folder', '', 'files', {{}}, 'manifest_path', '');
@@ -85,7 +85,7 @@ classdef rabbit_mesh3d_stage
             % the leave-one-out record, the raw face series X); act_ser and
             % apd_ser = the averaged face series of the activation and APD
             % maps; act_out, apd_out and cv_out = the maps made from them;
-            % align = the products on the 2-D canvas. op0 = the operator
+            % align = the products on the 2D canvas. op0 = the operator
             % without leave-one-out, op = the one the leave-one-out
             % decided, G = the mesh geometry, px = the pixel sizes in mm
             frac_now = 0;
@@ -114,7 +114,7 @@ classdef rabbit_mesh3d_stage
             rec.timing.total_s = toc(t_all);
             if ~strcmp(rec.status, 'made')
                 % The skipped/failed set: the reason, the recipe and the
-                % 2-D results (the AP tab shows 2-D with the reason)
+                % 2D results (the AP tab shows 2D with the reason)
                 try
                     man.status = rec.status;
                     man.why = rec.why;
@@ -194,7 +194,7 @@ classdef rabbit_mesh3d_stage
                 op0 = oper.op0; G = oper.G; px = oper.px;
                 rec.timing.operator_s = toc(t_oper);
 
-                %% Mesh pixel size against the 2-D calibration
+                %% Mesh pixel size against the 2D calibration
                 [rec.pixel_check, pw, pskip] = rabbit_mesh3d_stage.pixel_check(op0, px, snap, geo);
                 man.pixel_check = rec.pixel_check;
                 man.px = rabbit_mesh3d_stage.px_record(px, op0);
@@ -207,9 +207,9 @@ classdef rabbit_mesh3d_stage
                     end
                 end
 
-                %% Projection and the 3-D leave-one-out (cached)
+                %% Projection and the 3D leave-one-out (cached)
                 t_proj = tic;
-                % The late filter as in 2-D: its switch, and its beat window
+                % The late filter as in 2D: its switch, and its beat window
                 % from rabbit_rhythm_reproject.outlier_window (none when no
                 % pacing cycle was given)
                 pacing = rabbit_mesh3d_stage.field(p_rec, 'PacingCycleMs', ...
@@ -295,7 +295,7 @@ classdef rabbit_mesh3d_stage
                     part_put('activation', k_act, act_out);
                 end
                 man.seed = rabbit_mesh3d_stage.seed_record(snap, oper, act_out);
-                % Where 2-D would have stopped here (e.g. an index shift
+                % Where 2D would have stopped here (e.g. an index shift
                 % outside the window)
                 an = rabbit_mesh3d_stage.field(act_out.info, 'note', '');
                 if ~isempty(an)
@@ -350,7 +350,7 @@ classdef rabbit_mesh3d_stage
                 end
                 rec.timing.cv_s = toc(t_cv);
 
-                %% 3-D video (Map and video only; cached)
+                %% 3D video (Map and video only; cached)
                 vid = [];
                 if logical(rabbit_mesh3d_stage.field(ctx, 'make_video', false))
                     vnorm = rabbit_mesh3d_stage.field(snap, 'video_normalisation', 3);
@@ -434,7 +434,7 @@ classdef rabbit_mesh3d_stage
             end
 
             function out = chain(Xin, seed_sig, offset)
-                %% Raw face series -> activation with the activation map's own steps (the 3-D leave-one-out's chain)
+                %% Raw face series -> activation with the activation map's own steps (the 3D leave-one-out's chain)
                 % seed_sig [] = the seed's footprint on this series. offset
                 % [] = the map's zero on this series, else the blend's zero
                 % (map value - raw time), so a View whose faces miss the
@@ -579,7 +579,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function [dp, pre] = make_projection(op0, op_old, d, G, px, geo, src, idx, outlier, chain, tick)
-            %% The raw frames blended with op0, the 3-D leave-one-out, and the final blend
+            %% The raw frames blended with op0, the 3D leave-one-out, and the final blend
             pre = [];
             tick(0.08, 'projecting raw frames');
             X0 = rabbit_mesh3d.project_raw(d.Mb0, src, idx, geo, @(f, m) tick(0.08 + 0.32 * f, m));
@@ -613,7 +613,7 @@ classdef rabbit_mesh3d_stage
                     [use, lrec] = rabbit_mesh3d_loo.decide(op0, A3, c0.act, G, px, lo);
                     loo.rec = rabbit_mesh3d_stage.plain(rmfield(lrec, intersect(fieldnames(lrec), ...
                         {'dropped', 'reason', 'dropped_view', 'undecided', 'why_undecided', 'consensus_r_mm'})));
-                    loo.rec.window_ms = outlier.window_2d;          % as recorded (the 3-D lower bound: window_rule)
+                    loo.rec.window_ms = outlier.window_2d;          % as recorded (the 3D lower bound: window_rule)
                     loo.rec.window_source = outlier.window_source;
                     loo.rec.window_rule = outlier.window_rule;
                     undecided = logical(lrec.undecided(:));
@@ -656,7 +656,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function da = make_activation(sa, act_step, mode_n, fp_seed, G, px, b)
-            %% 3-D activation with the map's own method, its zero and its mode filter (as a disc median)
+            %% 3D activation with the map's own method, its zero and its mode filter (as a disc median)
             V = rabbit_mesh3d.normalise(sa.Xs, 3);
             seed_sig = rabbit_mesh3d.footprint_signal(fp_seed, V);
             pa = act_step.params;
@@ -674,7 +674,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function dd = make_apd(sp, apd_step, mode_n, fp_seed, G, px, b)
-            %% 3-D APD<p> with the APD map's own activation, percent and RMP method
+            %% 3D APD<p> with the APD map's own activation, percent and RMP method
             V = rabbit_mesh3d.normalise(sp.Xs, 3);
             seed_sig = rabbit_mesh3d.footprint_signal(fp_seed, V);
             pa = apd_step.params;
@@ -683,9 +683,9 @@ classdef rabbit_mesh3d_stage
             zrec = rabbit_mesh3d_stage.zero_from_2d(zrec, info, apd_step);
             info_apd = info;
             if zrec.from_2d
-                % APD origin = map value + the 2-D offset. act_app + shift
+                % APD origin = map value + the 2D offset. act_app + shift
                 % = map value + own offset on every face, so the origin
-                % moves by (2-D - own). The 3-D start index still sets the
+                % moves by (2D - own). The 3D start index still sets the
                 % rest and repolarisation search
                 info_apd.act_app = info.act_app + (zrec.zero_offset_ms - zrec.zero_offset_own_ms);
             end
@@ -732,7 +732,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function dc = make_cv(act, cv, G, px, b, new_zero_ms)
-            %% CV on the surface with the 2-D CV map's settings, its activation cut, outliers and the apparent-speed flag
+            %% CV on the surface with the 2D CV map's settings, its activation cut, outliers and the apparent-speed flag
             % The cuts (sub-zero after a New zero, above activation_cut_ms)
             % and the median3 are rabbit_mesh3d_cv's own (prepare, smooth
             % inside bayly). new_zero_ms: the activation map's zero record
@@ -765,7 +765,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function al = align_products(d, geo, res2d, da, dd, snap)
-            %% Per ROI row: the canvas index of each operator-frame pixel and B; the 3-D maps on the app's canvas
+            %% Per ROI row: the canvas index of each operator-frame pixel and B; the 3D maps on the app's canvas
             nrow = numel(d.B);
             Ci = rabbit_mesh3d_stage.canvas_index_views(geo, geo.canvas_hw);
             rows = struct('row', {}, 'view', {}, 'view_name', {}, 'canvas_idx', {}, 'size', {}, 'B', {});
@@ -785,7 +785,7 @@ classdef rabbit_mesh3d_stage
             if ~isempty(dd)
                 al.apd_canvas_3d = rabbit_mesh3d_stage.to_canvas(dd.apd, rows, geo.canvas_hw, b, hwb);
             end
-            % Image-plane speed of the 3-D activation: the app's own 2-D CV
+            % Image-plane speed of the 3D activation: the app's own 2D CV
             % with the recorded settings, on the back-projected canvas
             al.cv_image_plane_3d = [];
             al.cv_image_plane_note = '';
@@ -839,7 +839,7 @@ classdef rabbit_mesh3d_stage
         function cvi = cv_image_plane(act_canvas, rows, geo, hwb, cv, new_zero_ms)
             %% The app's CV button on a canvas map: cuts, median3, Bayly or nearest, outlier removal (speed layer)
             % Sub-zero times are cut only after a New zero (new_zero_ms > 0),
-            % as in rabbit_mesh3d_cv. The 2-D map has none before one
+            % as in rabbit_mesh3d_cv. The 2D map has none before one
             s = cv.CV_settings;
             b = geo.binning;
             Vm = zeros(geo.canvas_hw);
@@ -1005,7 +1005,7 @@ classdef rabbit_mesh3d_stage
             op = D.op;
             vrow = D.geo.view_of_row;
             % Class 4 (low confidence) also where the Views kept differ by
-            % more than DisagreeMs in their own 3-D activation, and on
+            % more than DisagreeMs in their own 3D activation, and on
             % every undecided face (both Views blended)
             sp = rabbit_mesh3d_stage.field(D, 'view_spread', []);
             lim = rabbit_mesh3d_stage.field(D.op0.params, 'DisagreeMs', rabbit_multiview_projection.DISAGREE_MS);
@@ -1040,7 +1040,7 @@ classdef rabbit_mesh3d_stage
             save(fullfile(folder, 'series_3d.mat'), 'V_act', 'V_apd', 'apd_uses_act_series', 'time_s', 'fps', ...
                 'zero_offset_ms', 'zero_offset_apd_ms', 'has_data', '-v7.3');
             files{end + 1} = 'series_3d.mat';
-            % The 3-D video
+            % The 3D video
             if ~isempty(D.vid)
                 s = D.vid.V;
                 rabbit_rhythm_reproject.write_video_mat(fullfile(folder, 'om_video_3d.mat'), mesh, s, has, D.vid.fps, ...
@@ -1173,7 +1173,7 @@ classdef rabbit_mesh3d_stage
         function [s, why] = map_step(snap, which)
             %% A map as the chain needs it: params (its Generate map), steps, last on-average step, zero
             % [] when there is none. why: the APD map was made from other
-            % steps before Average beats (3-D APD not made)
+            % steps before Average beats (3D APD not made)
             s = [];
             why = '';
             if ~isstruct(snap) || ~isfield(snap, 'maps') || ~isfield(snap.maps, which), return; end
@@ -1248,7 +1248,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function b = beats_of(snap)
-            %% The 2-D beats in the engine's form: window L, starts of the kept beats, kept = 1..n
+            %% The 2D beats in the engine's form: window L, starts of the kept beats, kept = 1..n
             % beat_averaging records starts_final = beat_locations(kept)
             % and window_length; the engine indexes starts_final by kept
             b = snap.beats;
@@ -1356,7 +1356,7 @@ classdef rabbit_mesh3d_stage
         %% Pixel size, leave-one-out record, checks, limits
 
         function [pc, warns, skip] = pixel_check(op0, px, snap, geo)
-            %% Per View: the median mesh pixel size over its faces vs the 2-D calibration's
+            %% Per View: the median mesh pixel size over its faces vs the 2D calibration's
             warns = {};
             skip = '';
             nrow = size(op0.weights, 2);
@@ -1374,7 +1374,7 @@ classdef rabbit_mesh3d_stage
                     'ratio', ratio); %#ok<AGROW>
                 if isfinite(ratio)
                     dev = abs(ratio - 1);
-                    if dev > 0.05                     % mesh vs 2-D pixel size: warn above 5 %
+                    if dev > 0.05                     % mesh vs 2D pixel size: warn above 5 %
                         warns{end + 1} = sprintf(['View%d: the mesh says %.3f mm per pixel, the 2D calibration ' ...
                             '%.3f mm (%+.0f %%).'], k, pm, pcal, 100 * (ratio - 1)); %#ok<AGROW>
                     end
@@ -1418,10 +1418,10 @@ classdef rabbit_mesh3d_stage
         end
 
         function [w3, rule] = loo_window(win, nz)
-            %% The 2-D beat window on the 3-D times: its lower bound only where 2-D can have times below it
-            % The 2-D map is min-subtracted (>= 0) unless a New zero > 0, so
-            % a lower bound <= 0 never drops a 2-D pixel. The seed-anchored
-            % 3-D times can come out a little below 0 at the breakthrough
+            %% The 2D beat window on the 3D times: its lower bound only where 2D can have times below it
+            % The 2D map is min-subtracted (>= 0) unless a New zero > 0, so
+            % a lower bound <= 0 never drops a 2D pixel. The seed-anchored
+            % 3D times can come out a little below 0 at the breakthrough
             % and are kept, as rabbit_mesh3d_cv.prepare keeps them
             % nz: New zero (ms)
             w3 = win;
@@ -1437,10 +1437,10 @@ classdef rabbit_mesh3d_stage
         end
 
         function zrec = zero_from_2d(zrec, info, step)
-            %% Cross-correlation: the time origin (zero_offset_ms) is the 2-D map's, as the values are
-            % The 3-D seed's own start index and min can round one sample
-            % away from 2-D's, which moves every APD by 1/fps. With the
-            % values seed-anchored to 2-D, the offset is the 2-D Generate
+            %% Cross-correlation: the time origin (zero_offset_ms) is the 2D map's, as the values are
+            % The 3D seed's own start index and min can round one sample
+            % away from 2D's, which moves every APD by 1/fps. With the
+            % values seed-anchored to 2D, the offset is the 2D Generate
             % map's 1000*time(index_shift) plus New zero (om2d.mat's)
             zrec.zero_offset_own_ms = zrec.zero_offset_ms;
             zrec.from_2d = false;
@@ -1497,7 +1497,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function ch = cross_checks(r, proj_dir, G, da, dd, dc)
-            %% 3-D vs the cross-check on common faces, the rim left out
+            %% 3D vs the cross-check on common faces, the rim left out
             ch = struct();
             far = true(size(da.act(:)));
             if isfield(G, 'dist_open_edge'), far = G.dist_open_edge(:) > rabbit_mesh3d_stage.RIM_MM; end
@@ -1538,7 +1538,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function lim = display_limits(ctx, snap, G, da, dd, dc)
-            %% User limits kept as the same numbers; auto limits from area-weighted percentiles of the 3-D maps (CV: cv_auto_limits)
+            %% User limits kept as the same numbers; auto limits from area-weighted percentiles of the 3D maps (CV: cv_auto_limits)
             % Per quantity: the recipe's limits (activation, apd, cv and
             % their *_auto flags), then the run's display_limits for the
             % fields it has (it carries no APD). A range is the user's only
@@ -1590,12 +1590,12 @@ classdef rabbit_mesh3d_stage
         end
 
         function L = cv_auto_limits(dc, area)
-            %% The 2-D CV tab's auto range (rabbit_cv_map.display_range): [0, the 99th percentile], area-weighted
+            %% The 2D CV tab's auto range (rabbit_cv_map.display_range): [0, the 99th percentile], area-weighted
             % Over the faces with a speed above 0 left after the outlier
             % removal and not flagged nearly at once (the spread test; the
             % fitted-speed part would cap the range at 1.5 m/s). Without
             % the spread mask (older cache) or such a face: every face with
-            % a speed. No speed: [0 1], as 2-D
+            % a speed. No speed: [0 1], as 2D
             v = double(dc.speed(:));
             area = double(area(:));
             ok = isfinite(v) & v > 0 & isfinite(area) & area > 0;
@@ -1633,7 +1633,7 @@ classdef rabbit_mesh3d_stage
         end
 
         function [ok, why] = cv_wanted(snap, res2d)
-            %% 3-D CV only when the 2-D CV map exists and is not stale
+            %% 3D CV only when the 2D CV map exists and is not stale
             ok = false;
             why = 'no 2D CV map';
             if ~isfield(snap, 'cv') || isempty(snap.cv) || ~isfield(snap.cv, 'CV_settings'), return; end
@@ -1650,7 +1650,7 @@ classdef rabbit_mesh3d_stage
         %% Readable records
 
         function lines = steps_table(steps, moved, px, b, sa, da)
-            %% "2-D: ... -> 3-D: ..." per recorded step, converted sizes and substitutions marked
+            %% "2D: ... -> 3D: ..." per recorded step, converted sizes and substitutions marked
             % Steps the engine's chain logs (as done on the surface) are
             % listed from its log, the rest from the recipe here
             pp = median(px.pp(isfinite(px.pp)));

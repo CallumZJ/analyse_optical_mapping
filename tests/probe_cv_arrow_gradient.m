@@ -1,5 +1,5 @@
 function probe_cv_arrow_gradient
-%% Probe gate: the 3-D CV arrows agree with the gradient of the projected activation
+%% Probe gate: the 3D CV arrows agree with the gradient of the projected activation
 % Collin Snitchler
 % 25.11.2026
 % A check only, no app change. A plane wave across the OM canvas is the

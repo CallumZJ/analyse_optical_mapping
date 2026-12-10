@@ -1,8 +1,8 @@
 function probe_om_recipe
-%% Probe: the 2-D steps recorded for the 3-D processing (rabbit_om_recipe)
+%% Probe: the 2D steps recorded for the 3D processing (rabbit_om_recipe)
 % Collin Snitchler
 % 07.12.2026
-% The app records every 2-D step in processed_data.om_recipe, with Undo
+% The app records every 2D step in processed_data.om_recipe, with Undo
 % kept exactly as the app's. This probe presses the buttons a user presses
 % on a small synthetic recording (20 x 20 pixels, 1200 frames at 500 fps,
 % 8 beats) and checks the recipe:
@@ -15,7 +15,7 @@ function probe_om_recipe
 %       the loaded frame (a real paced recording, when OM_PROBE_CANVAS
 %       names its real_canvas.mat); a partial load and a clip moved to the
 %       source; a recording inverted at load records the maximum used, and
-%       the 3-D side reads the file again as loaded (max - x)
+%       the 3D side reads the file again as loaded (max - x)
 %   R4  check: each refusal sentence; notes for the video normalisation
 %   R5  the steps in order at full precision, the beats, an activation map
 %       (cross-correlation) and an APD map (df/dt, then a Gaussian map
@@ -353,7 +353,7 @@ try
     pmax = max(stack_inv(:));
     ok_load = src.polarity_flipped && src.polarity_max == pmax && isequal(a3.data.image_stack, pmax - stack_inv) && ...
         isempty(a3.processed_data.om_recipe.capture_errors);
-    % the same frames in a FITS file, read again through the 3-D side (rows flipped there as at load)
+    % the same frames in a FITS file, read again through the 3D side (rows flipped there as at load)
     nf = 50;
     fits_file = fullfile(root, 'synthetic_recording_inverted.fits');
     if exist(fits_file, 'file') == 2, delete(fits_file); end

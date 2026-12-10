@@ -1,16 +1,16 @@
 classdef rabbit_mesh3d_loo
-    %% 3-D leave-one-out: which View to leave out of a face, decided on each View's own 3-D activation
+    %% 3D leave-one-out: which View to leave out of a face, decided on each View's own 3D activation
     % Collin Snitchler
     % 07.12.2026
-    % The 2-D leave-one-out (rabbit_multiview_projection.leave_one_out)
-    % decides on the 2-D activation map and still builds the cross-check
-    % projection. This one decides the 3-D maps: each View's own raw
+    % The 2D leave-one-out (rabbit_multiview_projection.leave_one_out)
+    % decides on the 2D activation map and still builds the cross-check
+    % projection. This one decides the 3D maps: each View's own raw
     % series on the faces it shares with another View goes through the
-    % 3-D chain up to activation (view_activations), then decide runs:
+    % 3D chain up to activation (view_activations), then decide runs:
     %   1 Late filter: a face-View pair is left out when its value is more
     %     than OutlierMs later than the area-weighted median of that View
-    %     within the area of the 2-D 5 x 5 unbinned window (r = 5 p /
-    %     sqrt(pi)), or outside the beat window. Unlike the 2-D filter
+    %     within the area of the 2D 5 x 5 unbinned window (r = 5 p /
+    %     sqrt(pi)), or outside the beat window. Unlike the 2D filter
     %     (single pixels) it drops the whole face-View pair. Never a
     %     face's last View
     %   2 Two-View faces apart by more than DisagreeMs: spatial consensus.
@@ -22,7 +22,7 @@ classdef rabbit_mesh3d_loo
     %     larger |A3(f,v) - P| is left out when the two differ by at least
     %     DisagreeMs/2
     %   3 Faces still undecided: Fallback 'loop' (default) gives them the
-    %     2-D rule on the 3-D values (the lower-weight View is left out);
+    %     2D rule on the 3D values (the lower-weight View is left out);
     %     'none' keeps both as undecided (low confidence). A whole-View
     %     delay cannot be told from the other View's, so away from the
     %     band edges it lands here
@@ -35,17 +35,17 @@ classdef rabbit_mesh3d_loo
         CONSENSUS_MAX_MM = 8;   % the disc grows up to this
         MIN_CONSENSUS = 10;     % faces needed on each side to decide
         DILATE_MM = 1;          % default margin round the multi-View faces
-        LATE_WINDOW_PX = 5;     % the 2-D late filter's window (unbinned px)
+        LATE_WINDOW_PX = 5;     % the 2D late filter's window (unbinned px)
         MIN_DROP_WEIGHT = 0.1;  % mode comparison: dropped View's op0 weight
     end
 
     methods (Static)
 
         function A3 = view_activations(op0, F0, rd_or_raw, idx, geo, G, chain_fn, progress, opts)
-            %% Each View's own 3-D activation on the faces shared by two or more Views (n_faces x nv, NaN elsewhere)
+            %% Each View's own 3D activation on the faces shared by two or more Views (n_faces x nv, NaN elsewhere)
             % op0: operator without leave-one-out. F0, rd_or_raw, idx, geo:
             % as rabbit_mesh3d.project_raw_view. chain_fn(Y, faces, v):
-            % the 3-D chain up to activation on View v's own series Y
+            % the 3D chain up to activation on View v's own series Y
             % (numel(faces) x T, NaN rows where the View has no data), with
             % the seed signal of the op0 blend and the final map's zero
             % rule; returns numel(faces) x 1 ms. progress(frac, msg) ->
@@ -82,7 +82,7 @@ classdef rabbit_mesh3d_loo
         end
 
         function [use, rec] = decide(op0, A3, A_blend0, G, px, opts)
-            %% The Views each face keeps (n_faces x nv), decided on the 3-D activation
+            %% The Views each face keeps (n_faces x nv), decided on the 3D activation
             % A3: each View's own activation (view_activations). A_blend0:
             % the activation of the op0 blend (n_faces x 1, same zero). px:
             % rabbit_mesh3d.pixel_sizes (pp: smoothing class, unbinned).
@@ -285,7 +285,7 @@ classdef rabbit_mesh3d_loo
         end
 
         function [cmp, warn] = compare_modes(op2d, use3d, op0, view_names)
-            %% Face-View pairs the 3-D decision left out and the 2-D one kept, and the other way, per View
+            %% Face-View pairs the 3D decision left out and the 2D one kept, and the other way, per View
             % Counted on faces where the dropped View's op0 weight is at
             % least MIN_DROP_WEIGHT; share over the faces with two or
             % more Views that View carries that weight on. warn: '' or the

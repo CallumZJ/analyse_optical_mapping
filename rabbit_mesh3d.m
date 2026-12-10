@@ -1,22 +1,22 @@
 classdef rabbit_mesh3d
-    %% 3-D processing engine: the app's 2-D steps redone on the mesh surface
+    %% 3D processing engine: the app's 2D steps redone on the mesh surface
     % Collin Snitchler
     % 07.12.2026
     % Purpose: functions with no UI (and no files except source_reader)
     %          that project the raw frames onto the mesh with the WEIFR
     %          operator (rabbit_multiview_projection) and redo the recorded
-    %          2-D steps on the surface. Pixel sizes become mm from the
+    %          2D steps on the surface. Pixel sizes become mm from the
     %          operator's own cameras. rabbit_mesh3d_stage runs them in
     %          order.
     % Terms:
     %   WEIFR   the multi-view weighted projection (rabbit_multiview_projection)
-    %   op0     the WEIFR operator of the 2-D activation map, built before
+    %   op0     the WEIFR operator of the 2D activation map, built before
     %           leave-one-out, so its weights are not changed by it
     %   F0      a pixel's resting (baseline) level; the Views are blended
     %           by F/F0 so that no View counts more for being brighter
     %   rim     the faces with data next to a face without data, or open
     %   lineage the steps a stack went through, as Undo keeps them
-    %   source set  the files of one run (3-D, or its 2-D cross-check)
+    %   source set  the files of one run (3D, or its 2D cross-check)
     % Conventions:
     %   - Face arrays are n_faces long (every face of the mesh); faces without
     %     data are NaN. Series X are n_faces x T, single.
@@ -31,9 +31,9 @@ classdef rabbit_mesh3d
     %   - Discs: the faces with data within Euclidean distance r of a face's
     %     centroid, on the same side (n_j . n_i > cos_min). On a sphere the
     %     surface within chord distance r has area pi r^2 exactly
-    %     (Archimedes), so a disc of r = sqrt(A/pi) has the 2-D window's
+    %     (Archimedes), so a disc of r = sqrt(A/pi) has the 2D window's
     %     area A. Weights area x kernel, renormalised over faces with data.
-    %   - Pixel sizes (pixel_sizes): pp, the smoothing class (2-D pixel
+    %   - Pixel sizes (pixel_sizes): pp, the smoothing class (2D pixel
     %     count matched on tilted tissue), and pm, the physical class (mm).
     %   - progress: @(frac, msg) returning true to go on; false stops with
     %     the error rabbit_mesh3d:cancelled.
@@ -229,7 +229,7 @@ classdef rabbit_mesh3d
             end
         end
 
-        %% 2-D kernel sizes turned into the surface's
+        %% 2D kernel sizes turned into the surface's
 
         function v = binning_variance(b)
             %% Per-axis second moment (input px^2) of one output pixel's row of imresize(., 1/b, 'bilinear')
@@ -247,7 +247,7 @@ classdef rabbit_mesh3d
         end
 
         function v = kernel2d_variance(type, n, sigma)
-            %% Per-axis variance (px^2) of the app's renormalised 2-D kernel
+            %% Per-axis variance (px^2) of the app's renormalised 2D kernel
             % Gaussian: the app's meshgrid(fix(-n/2):fix(n/2)) grid
             % (n = 3, sigma = 0.5: 0.214); box (and median, for the record):
             % n x n uniform, (n^2 - 1)/12
@@ -266,7 +266,7 @@ classdef rabbit_mesh3d
 
         function s = gauss_sigma_for_variance(var_mm2, r_mm)
             %% Sigma of the isotropic Gaussian, cut at radius r, whose per-axis variance is var (per face)
-            % Per-axis variance of a 2-D Gaussian kept within r:
+            % Per-axis variance of a 2D Gaussian kept within r:
             % sigma^2 - (r^2/2) / (exp(r^2/(2 sigma^2)) - 1); it rises with
             % sigma to r^2/4 (uniform disc). var at or above that: Inf
             n = max(numel(var_mm2), numel(r_mm));
@@ -299,7 +299,7 @@ classdef rabbit_mesh3d
             % p_fv = z_fv scale_v / f_v (op0's weights, never post-LOO);
             % pp = sum_v w p / sqrt(max(cos theta, cos 75 deg)) (smoothing);
             % a pixel seen at tilt theta covers p^2/cos(theta) of tissue, so
-            % a 2-D n x n kernel's area needs p/sqrt(cos theta) per pixel;
+            % a 2D n x n kernel's area needs p/sqrt(cos theta) per pixel;
             % capped at 75 deg, where 1/cos grows without bound at the limb
             % pm = sum_v w p (physical); var_op = per-axis second moment of
             % op0's row of the face (pixel centres x p, plus p^2/12), frontal;
@@ -625,7 +625,7 @@ classdef rabbit_mesh3d
             % [row col]). w_f = sum_p area_f Sraw_v(f,p) / sum_f'
             % area_f' Sraw_v(f',p): each pixel counts once, spread over the
             % surface it sees. Rows are summed (overlap counted twice, as
-            % the 2-D ROI mean). fp.area_mm2: the surface inside the pixels
+            % the 2D ROI mean). fp.area_mm2: the surface inside the pixels
             n_faces = G.nF;
             wsum = zeros(n_faces, 1);
             cover = zeros(n_faces, 1);
@@ -787,7 +787,7 @@ classdef rabbit_mesh3d
         end
 
         function [Xa, t] = average_beats(X, beats, fps_before)
-            %% Beat averaging as beat_averaging.mlapp: doubled frame rate, windows from the 2-D beats, nanmean
+            %% Beat averaging as beat_averaging.mlapp: doubled frame rate, windows from the 2D beats, nanmean
             % beats: starts_final (on the final axis), L, n_doublings, and
             % kept (indices into starts_final) or first_beat, last_beat,
             % ap_length, deleted_beats. t: seconds from the window start
@@ -855,7 +855,7 @@ classdef rabbit_mesh3d
         function V = normalise(X, code)
             %% The app's normalisations per face: 1 none, 2 global, 3 local, 4 global mean, 6 time average
             % 7 (reference) and others: local. Faces without data stay NaN
-            % 6 gives n_faces x 1, a still image as in the 2-D app
+            % 6 gives n_faces x 1, a still image as in the 2D app
             data = any(isfinite(X), 2);
             Xd = double(X(data, :));
             switch code
@@ -1014,8 +1014,8 @@ classdef rabbit_mesh3d
         end
 
         function [act, zrec] = zero(act, info, map_step, seed_fp)
-            %% The map's zero: seed-anchored to the 2-D map (cross-correlation, mid-point) or the window start
-            % map_step: act2d_at_seed (the 2-D map at the seed when the map
+            %% The map's zero: seed-anchored to the 2D map (cross-correlation, mid-point) or the window start
+            % map_step: act2d_at_seed (the 2D map at the seed when the map
             % was made), zero (rabbit_activation_zero record) and/or
             % new_zero_ms (the sum of New zero since). zrec.zero_offset_ms:
             % map value + offset = time in the averaged beat (ms)
@@ -1295,7 +1295,7 @@ classdef rabbit_mesh3d
 
         function s = shift_ms(info)
             %% 1000 time(index_shift) for cross-correlation (the app's APD origin), else 0
-            % An index shift outside the window (2-D would stop with an
+            % An index shift outside the window (2D would stop with an
             % error) uses the time vector's own formula, 1000 (k - 1) / fps
             s = 0;
             if strcmp(info.method, 'cross-correlation')
