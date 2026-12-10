@@ -38,10 +38,13 @@ classdef rabbit_rhythm_reproject < handle
     %   The activation map lives on the 4-view canvas built by
     %   apply_regions in analyse_optical_mapping from unmirrored source
     %   crops (region_bounds_src, Nx4 [row1 col1 row2 col2], 1-based,
-    %   inclusive; row order view2;view3;view1;view4). regions_chosen
-    %   first orders the regions by first column; with four regions,
-    %   rotation 3 then swaps the last two and rotation 1 takes them in
-    %   the order 4 3 1 2. Per canvas slot s (left to right):
+    %   inclusive; row order view2;view3;view1;view4). define_regions
+    %   orders the regions by first column; the rabbit panoramic rig
+    %   keeps that order (View1..View4, from 10 Dec 2026), other
+    %   four-region canvases, and the rabbit canvases made before, have
+    %   rotation 3 swap the last two and rotation 1 take them 4 3 1 2
+    %   (canvas_slots, legacy_canvas_order). Each region keeps the turn
+    %   its legacy slot s gave it:
     %       s==1: canvas_tile = rot90(src)
     %       s==2: canvas_tile = fliplr(rot90(fliplr(flipud(src))))
     %       s==3: canvas_tile = fliplr(rot90(fliplr(src)))
@@ -290,7 +293,7 @@ classdef rabbit_rhythm_reproject < handle
             p.ColmapDir = ''; p.MeshFile = ''; p.ViewCameras = [];
             p.UnitScale = 1000; p.Shifts = []; p.FovMapping = [];
             p.Frames = []; p.Fps = 1; p.Method = 'auto'; p.FlipRows = false;
-            p.ViewFlips = {}; p.FrameCheck = []; p.MeshTrim = [];
+            p.ViewFlips = {}; p.FrameCheck = []; p.MeshTrim = []; p.CanvasOrder = [];
             p.MinEdgeEdge = rabbit_rhythm_reproject.MIN_EDGE_EDGE;
             p.Quantity = 'activation';
             p.CvComponents = [];
@@ -382,13 +385,14 @@ classdef rabbit_rhythm_reproject < handle
             end
             rotation = 0;
             if isfield(payload, 'rotation'), rotation = payload.rotation; end
+            order = rabbit_rhythm_reproject.canvas_order_for(payload, p.CanvasOrder, rotation);
             % Rotations 0-3 are supported: 0/2 use the HxW canvas
             % layout, 1/3 the transposed WxH layout (rotation 3 is the
             % app default). Only the slot geometry differs.
 
             % --- split the canvas into per-view source-orientation maps ---
             [views, view_names, canvas, om_bin] = rabbit_rhythm_reproject.split_canvas( ...
-                map, bounds, rotation);
+                map, bounds, rotation, order);
             bin_note = '';
             if om_bin > 1
                 bin_note = sprintf(['The activation map was made after %dx%d binning: each of its pixels is ' ...
@@ -443,13 +447,14 @@ classdef rabbit_rhythm_reproject < handle
             result.view_names = view_names;
             result.bounds = bounds;
             result.rotation = rotation;
+            result.canvas_order = order;
             % The CV vectors of each view, in the axes of its map (the
             % same split and flips as the map above)
             cv_views = {};
             cv_axes = [];
             if want_dir
                 [cv_views, cv_axes] = rabbit_rhythm_reproject.cv_view_components( ...
-                    p.CvComponents, bounds, rotation, flip_rows, view_flips);
+                    p.CvComponents, bounds, rotation, flip_rows, view_flips, order);
             end
             % Each view's pixel size as the CV map used it (the median over
             % the view's part of CvPixelUm), for the tilt-corrected surface
@@ -459,7 +464,7 @@ classdef rabbit_rhythm_reproject < handle
             % (CvPixelUm / om_bin)
             cv_pixel_mm = [];
             if want_dir && ~isempty(p.CvPixelUm) && isequal(size(p.CvPixelUm), size(map))
-                pv = rabbit_rhythm_reproject.split_canvas(double(p.CvPixelUm), bounds, rotation);
+                pv = rabbit_rhythm_reproject.split_canvas(double(p.CvPixelUm), bounds, rotation, order);
                 cv_pixel_mm = nan(1, numel(pv));
                 for k = 1:numel(pv)
                     u = pv{k}(isfinite(pv{k}) & pv{k} > 0);
@@ -629,7 +634,7 @@ classdef rabbit_rhythm_reproject < handle
                     frames_ok = frames_ok & fin;
                 end
                 ok_views = rabbit_rhythm_reproject.split_canvas( ...
-                    double(frames_ok), bounds, rotation);
+                    double(frames_ok), bounds, rotation, order);
                 n_map = 0;
                 n_kept = 0;
                 for k = 1:numel(views)
@@ -662,7 +667,7 @@ classdef rabbit_rhythm_reproject < handle
             frame_fn = [];
             if ~isempty(p.Frames)
                 frame_fn = @(t) rabbit_rhythm_reproject.cv_split_flip(double(p.Frames(:, :, t)), ...
-                    bounds, rotation, flip_rows, view_flips);
+                    bounds, rotation, flip_rows, view_flips, order);
             end
             p.ViewNames = view_names;
             % The segmentation per view, split and flipped as the map, for the registration
@@ -670,7 +675,7 @@ classdef rabbit_rhythm_reproject < handle
             if ~isempty(p.TissueMask) && isequal(size(p.TissueMask), size(map))
                 seg = double(logical(p.TissueMask));
                 seg(seg == 0) = NaN;
-                p.RegisterViews = rabbit_rhythm_reproject.cv_split_flip(seg, bounds, rotation, flip_rows, view_flips);
+                p.RegisterViews = rabbit_rhythm_reproject.cv_split_flip(seg, bounds, rotation, flip_rows, view_flips, order);
                 if ~isequal(cellfun(@size, p.RegisterViews, 'UniformOutput', false), ...
                         cellfun(@size, views, 'UniformOutput', false))
                     p.RegisterViews = {};
@@ -708,7 +713,7 @@ classdef rabbit_rhythm_reproject < handle
             if strcmp(quantity, 'cv_speed') && ~isempty(p.CvActivationCut)
                 [mask, dataProj, cut_rec] = rabbit_rhythm_reproject.cv_activation_cut_faces( ...
                     p.CvActivationCut, size(map), mask, dataProj, bounds, rotation, ...
-                    flip_rows, flip_lr, flip_ud, mv_op);
+                    flip_rows, flip_lr, flip_ud, mv_op, order);
                 if ~isempty(cut_rec), result.cv_activation_cut = cut_rec; end
             end
             % A changed edge threshold is said and kept as a deviation
@@ -994,6 +999,15 @@ classdef rabbit_rhythm_reproject < handle
             % FITS recordings are loaded upside down; the cut tiles are not
             % (OM row flip in the class header). Same rule as the tab.
             [flip_rows, shifts] = rabbit_rhythm_reproject.app_row_flip(app, json_path);
+            % The canvas order of the app's regions (the JSON's may be older)
+            canvas_order = [];
+            try
+                if size(app.data.region_bounds, 1) == 4
+                    canvas_order = rabbit_rhythm_reproject.canvas_order_of(app.data.region_bounds);
+                end
+            catch
+                % No regions on the app: the JSON's order, else the legacy one
+            end
             progress = uiprogressdlg(fig, 'Title', 'Projection onto the mesh', ...
                 'Message', 'Choosing the frame of the cameras...', ...
                 'Indeterminate', 'on');
@@ -1006,6 +1020,7 @@ classdef rabbit_rhythm_reproject < handle
                 chk = rabbit_rhythm_reproject.om_frame_check( ...
                     rabbit_rhythm_reproject.om_image_from_app(app), json_path, cdir, fullfile(mp, mf), ...
                     'FlipRows', flip_rows, 'ViewFlips', view_flips, 'Shifts', shifts, ...
+                    'CanvasOrder', canvas_order, ...
                     'MaskDir', mask_dir, 'ImagesDir', fullfile(fileparts(cdir), 'images'), ...
                     'Frame', rabbit_rhythm_reproject.app_pose_frame(app));
             catch ME
@@ -1034,6 +1049,7 @@ classdef rabbit_rhythm_reproject < handle
                 [mesh_use, trim_rec] = rabbit_rhythm_reproject.atria_trim(map, json_path, mesh_use, ...
                     fullfile(outdir, 'mesh-trimmed.ply'), 'ColmapDir', cdir, ...
                     'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
+                    'CanvasOrder', canvas_order, ...
                     'ViewCameras', chk.view_cameras, ...
                     'MinEdgeEdge', rabbit_rhythm_reproject.app_min_edge_edge(app));
                 if trim_rec.applied, trim_msg = ['Mesh cut above the OM data: ' trim_rec.reason '.']; end
@@ -1046,6 +1062,7 @@ classdef rabbit_rhythm_reproject < handle
                     'ColmapDir', cdir, 'MeshFile', mesh_use, 'MeshTrim', trim_rec, ...
                     'Frames', frames, 'Fps', fps, 'OutDir', outdir, ...
                     'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
+                    'CanvasOrder', canvas_order, ...
                     'ViewCameras', chk.view_cameras, 'FrameCheck', chk, ...
                     'DisplayLimits', rabbit_rhythm_reproject.app_display_limits(app), ...
                     'ActivationZero', act_zero, ...
@@ -1065,6 +1082,7 @@ classdef rabbit_rhythm_reproject < handle
                             'Quantity', 'cv_speed', 'OutDir', outdir, ...
                             'CvComponents', double(app.processed_data.CV_map(:, :, 1:2)), ...
                             'ViewFlips', view_flips, 'FlipRows', flip_rows, 'Shifts', shifts, ...
+                            'CanvasOrder', canvas_order, ...
                             'ViewCameras', chk.view_cameras, 'FrameCheck', chk, ...
                             'DisplayLimits', rabbit_rhythm_reproject.app_display_limits(app), ...
                             'CvActivationSpread', rabbit_rhythm_reproject.app_cv_spread(app), ...
@@ -1357,11 +1375,14 @@ classdef rabbit_rhythm_reproject < handle
                 else
                     th = rb(:, 6); tw = rb(:, 5);
                 end
+                rot = 3;
+                if isfield(d, 'rotation'), rot = d.rotation; end
+                [~, turn] = rabbit_rhythm_reproject.canvas_slots(rb, rot, rabbit_rhythm_reproject.canvas_order_of(rb));
                 frame = nan(max(th), sum(tw));
                 start = 1;
                 for k = 1:4
                     C = fr(rb(k, 1):rb(k, 3), rb(k, 2):rb(k, 4));
-                    switch k                          % as apply_regions turns four views
+                    switch turn(k)                    % as apply_regions turns four views
                         case 1
                             T = rot90(C);
                         case 3
@@ -1704,14 +1725,16 @@ classdef rabbit_rhythm_reproject < handle
                 'min_points', 15, 'ambiguity_margin', 0.05, 'ambiguity_deg', 10);
         end
 
-        function views = om_camera_views(img, bounds, rotation, flip_rows, view_flips, shifts, cam_hw)
+        function views = om_camera_views(img, bounds, rotation, flip_rows, view_flips, shifts, cam_hw, order)
             %OM_CAMERA_VIEWS An OM canvas image per view, in the camera frame
             % The same chain as run(): split_canvas, FlipRows, ViewFlips
             % (with the shift turned round on the flipped axis) and the
             % per-view shift [dx dy] (camera pixel (r, c) reads OM view
             % pixel (r + dy, c + dx)). cam_hw: 4 x 2 camera sizes. Pixels
-            % without an OM pixel are NaN.
-            v = rabbit_rhythm_reproject.split_canvas(double(img), bounds, rotation);
+            % without an OM pixel are NaN. order: the canvas order
+            % (split_canvas)
+            if nargin < 8, order = []; end
+            v = rabbit_rhythm_reproject.split_canvas(double(img), bounds, rotation, order);
             flip_rows = logical(flip_rows(:)');
             if isscalar(flip_rows), flip_rows = repmat(flip_rows, 1, 4); end
             if isempty(view_flips), view_flips = repmat({'none'}, 1, 4); end
@@ -1836,7 +1859,7 @@ classdef rabbit_rhythm_reproject < handle
             % per_frame (frame, mean_pose_iou, min_pose_iou, mean_mesh_iou,
             % turn_deg_from_chosen, compared), limits, mask_source.
             p = struct('FlipRows', false, 'ViewFlips', {{}}, 'Shifts', zeros(4, 2), ...
-                'MaskDir', '', 'ImagesDir', '', 'Limits', [], 'Frame', [], 'ExcludeFrames', []);
+                'MaskDir', '', 'ImagesDir', '', 'Limits', [], 'Frame', [], 'ExcludeFrames', [], 'CanvasOrder', []);
             for i = 1:2:numel(varargin)
                 p.(char(varargin{i})) = varargin{i + 1};
             end
@@ -1923,8 +1946,9 @@ classdef rabbit_rhythm_reproject < handle
             payload = rabbit_stack_io.load_roi_json(json_path, [], []);
             rotation = 0;
             if isfield(payload, 'rotation'), rotation = payload.rotation; end
+            order = rabbit_rhythm_reproject.canvas_order_for(payload, p.CanvasOrder, rotation);
             omv = rabbit_rhythm_reproject.om_camera_views(om_image, payload.region_bounds_src, rotation, ...
-                p.FlipRows, p.ViewFlips, p.Shifts, cam_hw);
+                p.FlipRows, p.ViewFlips, p.Shifts, cam_hw, order);
             om_mask = cellfun(@rabbit_rhythm_reproject.tissue_mask_valid, omv, 'UniformOutput', false);
             valid = cellfun(@isfinite, omv, 'UniformOutput', false);
             mesh = rabbit_rhythm_reproject.read_ply_mesh(mesh_file);
@@ -2308,12 +2332,16 @@ classdef rabbit_rhythm_reproject < handle
             end
         end
 
-        function [views, view_names, canvas, om_bin] = split_canvas(map, bounds, rotation)
+        function [views, view_names, canvas, om_bin] = split_canvas(map, bounds, rotation, order)
             %SPLIT_CANVAS Inverse of apply_regions' 4-view assembly.
             %   map     HxW activation canvas (ms; NaN missing)
             %   bounds  Nx4 region_bounds_src [r1 c1 r2 c2] (order
             %           view2;view3;view1;view4), optional cols 5/6 =
             %           [height width]
+            %   order   the column rank of the region in each canvas
+            %           slot, left to right (canvas_slots); [] or
+            %           missing: the order of canvases made before
+            %           10 Dec 2026 (legacy_canvas_order)
             %   rotation 0-3 (rabbit editor layout). 1/3 = the WxH
             %           layout (max source width x sum source heights),
             %           the app's default (rotation 3) and the layout of
@@ -2330,6 +2358,7 @@ classdef rabbit_rhythm_reproject < handle
             %           put over its N x N block of the regions' canvas
             %           before the split (unbin_canvas)
             if nargin < 3 || isempty(rotation), rotation = 0; end
+            if nargin < 4, order = []; end
             om_bin = 1;
             if ~any(rotation == [0 1 2 3])
                 error('analyse_om:Reprojection:BadRotation', ...
@@ -2342,17 +2371,9 @@ classdef rabbit_rhythm_reproject < handle
             if size(bounds, 2) >= 6
                 hh = bounds(:, 5); ww = bounds(:, 6);
             end
-            % Canvas slot of each ROI row, as regions_chosen orders the
-            % regions before apply_regions: by first column, then for four
-            % regions rotation 3 swaps the last two and rotation 1 takes
-            % them in the order 4 3 1 2. The tile transform belongs to the
-            % slot, the region to the ROI row.
-            [~, slot_rows] = sort(bounds(:, 2));
-            if n == 4 && rotation == 3
-                slot_rows = slot_rows([1 2 4 3]);
-            elseif n == 4 && rotation == 1
-                slot_rows = slot_rows([4 3 1 2]);
-            end
+            % The ROI row in each canvas slot and the turn its tile took
+            % (canvas_slots: the turn goes with the region)
+            [slot_rows, slot_turn] = rabbit_rhythm_reproject.canvas_slots(bounds, rotation, order);
             if any(rotation == [0 2])
                 % HxW canvas: height = max source height, width = sum
                 % source widths; each tile slot is hh(k) x ww(k).
@@ -2373,14 +2394,14 @@ classdef rabbit_rhythm_reproject < handle
                     crows = 1 + floor((H - th) / 2) : floor((H - th) / 2) + th;
                     ccols = start : start + tw - 1;
                     tile = map(crows, ccols);
-                    switch s
-                        case 1 % slot 1: tile = rot90(src)
+                    switch slot_turn(s)
+                        case 1 % turn 1: tile = rot90(src)
                             src = rot90(tile, -1);
-                        case 2 % slot 2: tile = fliplr(rot90(fliplr(flipud(src))))
+                        case 2 % turn 2: tile = fliplr(rot90(fliplr(flipud(src))))
                             src = flipud(fliplr(rot90(fliplr(tile), -1)));
-                        case 3 % slot 3: tile = fliplr(rot90(fliplr(src)))
+                        case 3 % turn 3: tile = fliplr(rot90(fliplr(src)))
                             src = fliplr(rot90(fliplr(tile), -1));
-                        case 4 % slot 4: tile = fliplr(rot90(fliplr(flipud(src))))
+                        case 4 % turn 4: tile = fliplr(rot90(fliplr(flipud(src))))
                             src = flipud(fliplr(rot90(fliplr(tile), -1)));
                         otherwise % defensive: never reached (gate enforces 4)
                             src = tile;
@@ -2415,14 +2436,14 @@ classdef rabbit_rhythm_reproject < handle
                     crows = 1 + floor((H - tw) / 2) : floor((H - tw) / 2) + tw;
                     ccols = start : start + th - 1;
                     tile = map(crows, ccols);
-                    switch s
-                        case 1 % slot 1: tile = rot90(src)
+                    switch slot_turn(s)
+                        case 1 % turn 1: tile = rot90(src)
                             src = rot90(tile, -1);
-                        case 2 % slot 2: tile = fliplr(rot90(fliplr(flipud(src))))
+                        case 2 % turn 2: tile = fliplr(rot90(fliplr(flipud(src))))
                             src = flipud(fliplr(rot90(fliplr(tile), -1)));
-                        case 3 % slot 3: tile = fliplr(rot90(fliplr(src)))
+                        case 3 % turn 3: tile = fliplr(rot90(fliplr(src)))
                             src = fliplr(rot90(fliplr(tile), -1));
-                        case 4 % slot 4: tile = fliplr(rot90(fliplr(flipud(src))))
+                        case 4 % turn 4: tile = fliplr(rot90(fliplr(flipud(src))))
                             src = flipud(fliplr(rot90(fliplr(tile), -1)));
                         otherwise % defensive: never reached (gate enforces 4)
                             src = tile;
@@ -2433,6 +2454,148 @@ classdef rabbit_rhythm_reproject < handle
                 end
             end
             canvas = map;
+        end
+
+        function order = legacy_canvas_order(n, rotation)
+            %% The column rank of the region in each canvas slot, as define_regions ordered them before 10 Dec 2026
+            % By first column; with four regions rotation 3 swaps the last
+            % two (View1, View2, View4, View3) and rotation 1 takes them
+            % 4 3 1 2
+            order = 1:n;
+            if n == 4 && rotation == 3
+                order = [1 2 4 3];
+            elseif n == 4 && rotation == 1
+                order = [4 3 1 2];
+            elseif n == 3 && rotation == 3
+                order = [1 3 2];
+            elseif n == 3 && rotation == 1
+                order = [3 1 2];
+            end
+        end
+
+        function [slot_rows, slot_turn] = canvas_slots(bounds, rotation, order)
+            %% The row of bounds in each canvas slot (left to right) and the turn its tile takes
+            % bounds: one row per region, column 2 its first source column
+            % (region_bounds_src or region_bounds). order: the column rank
+            % of the region in each slot ([] or missing:
+            % legacy_canvas_order). Turns: 1 rot90; 2 and 4
+            % fliplr(rot90(fliplr(flipud))); 3 fliplr(rot90(fliplr)). With
+            % rotation 3 the turn goes with the region, the one its slot
+            % gave it in the legacy order, so a View looks the same in
+            % either order; other rotations keep the turn of the slot
+            n = size(bounds, 1);
+            legacy = rabbit_rhythm_reproject.legacy_canvas_order(n, rotation);
+            if nargin < 3 || isempty(order), order = legacy; end
+            order = double(order(:)');
+            if ~isequal(sort(order), 1:n)
+                error('analyse_om:Reprojection:BadCanvasOrder', ...
+                    'The canvas order %s is not an order of the %d regions.', mat2str(order), n);
+            end
+            [~, by_rank] = sort(double(bounds(:, 2)));
+            slot_rows = by_rank(order)';
+            slot_turn = 1:n;
+            if rotation == 3
+                turn_of_rank = zeros(1, n);
+                turn_of_rank(legacy) = 1:n;
+                slot_turn = turn_of_rank(order);
+            end
+        end
+
+        function order = canvas_order_for(payload, given, rotation)
+            %% The canvas order of a run: the one given (the app's, the recipe's), else the ROI JSON's, else the legacy one
+            order = given;
+            if isempty(order) && isstruct(payload) && isfield(payload, 'canvas_order')
+                order = payload.canvas_order;
+            end
+            if isempty(order)
+                order = rabbit_rhythm_reproject.legacy_canvas_order(size(payload.region_bounds_src, 1), rotation);
+            end
+            order = double(order(:)');
+        end
+
+        function x = canvas_reorder(x, slot_bounds, rotation, from_order, W)
+            %% A canvas image or canvas positions saved in another order of the four Views, in the current order
+            % slot_bounds: app.data.region_bounds (the current slots);
+            % from_order: the order x was saved in ([]: the legacy order);
+            % W: the width of the canvas x belongs to (binned or not). x: an
+            % image W wide (its column blocks moved), a 1x4 rectangle
+            % [x y w h] or an Nx2 polygon (moved with the View under its
+            % centre), or a cell of these; numeric or logical. Unchanged when the orders agree
+            % or there are not four regions
+            if iscell(x)
+                for k = 1:numel(x)
+                    x{k} = rabbit_rhythm_reproject.canvas_reorder(x{k}, slot_bounds, rotation, from_order, W);
+                end
+                return;
+            end
+            [perm, shift] = rabbit_rhythm_reproject.canvas_reorder_cols(W, slot_bounds, rotation, from_order);
+            if isempty(perm) || ~(isnumeric(x) || islogical(x)) || isempty(x), return; end
+            if isequal(size(x), [1 4])
+                c = min(W, max(1, ceil(x(1) + x(3) / 2)));
+                x(1) = x(1) + shift(c);
+            elseif size(x, 2) == 2
+                c = min(W, max(1, ceil(mean(x(isfinite(x(:, 1)), 1)))));
+                x(:, 1) = x(:, 1) + shift(c);
+            elseif size(x, 2) == W
+                x = x(:, perm, :);
+            end
+        end
+
+        function [perm, shift] = canvas_reorder_cols(W, slot_bounds, rotation, from_order)
+            %% Columns of a canvas W wide in the from_order layout: perm(new column) = old column, shift(old column) = new - old
+            % Each View's block of columns keeps its width; a binned canvas
+            % is mapped back in proportion. perm = [] when nothing moves
+            perm = [];
+            shift = zeros(1, W);
+            n = size(slot_bounds, 1);
+            if n ~= 4, return; end
+            to = rabbit_rhythm_reproject.canvas_order_of(slot_bounds);
+            from = from_order;
+            if isempty(from), from = rabbit_rhythm_reproject.legacy_canvas_order(n, rotation); end
+            from = double(from(:)');
+            if isequal(from, to), return; end
+            if any(rotation == [0 2])
+                w = double(slot_bounds(:, 6)');
+            else
+                w = double(slot_bounds(:, 5)');
+            end
+            w_rank = zeros(1, n);
+            w_rank(to) = w;
+            W0 = sum(w);
+            edges = cumsum(w_rank(from));
+            u = min(W0, floor(((1:W) - 0.5) * W0 / W) + 1);
+            rank_of_col = zeros(1, W);
+            for c = 1:W
+                rank_of_col(c) = from(find(u(c) <= edges, 1));
+            end
+            perm = [];
+            for s = 1:n
+                perm = [perm, find(rank_of_col == to(s))]; %#ok<AGROW>
+            end
+            shift(perm) = (1:W) - perm;
+        end
+
+        function order = run_canvas_order(run_dir)
+            %% The canvas order a run's maps were made in: its projection manifest's, else its recipe's; [] (legacy) for runs from before 10 Dec 2026
+            order = [];
+            rp = fullfile(run_dir, 'outputs', 'reprojection');
+            try
+                m = jsondecode(fileread(fullfile(rp, 'reprojection_manifest.json')));
+                if isfield(m, 'canvas_order'), order = double(m.canvas_order(:)'); return; end
+            catch
+            end
+            try
+                r = jsondecode(fileread(fullfile(rp, 'mesh3d', 'om_recipe.json')));
+                if isfield(r.geometry, 'canvas_order'), order = double(r.geometry.canvas_order(:)'); end
+            catch
+            end
+        end
+
+        function order = canvas_order_of(slot_bounds)
+            %% The column rank of each slot's region, from bounds already in slot order (app.data.region_bounds)
+            [~, by_rank] = sort(double(slot_bounds(:, 2)));
+            order = zeros(1, numel(by_rank));
+            order(by_rank) = 1:numel(by_rank);
         end
 
         % =============================================================
@@ -3150,7 +3313,7 @@ classdef rabbit_rhythm_reproject < handle
             end
         end
 
-        function [comp, M] = cv_view_components(cv_rc, bounds, rotation, flip_rows, view_flips)
+        function [comp, M] = cv_view_components(cv_rc, bounds, rotation, flip_rows, view_flips, order)
             %% The canvas CV vectors as vectors in each view's map
             % cv_rc: rows x cols x 2 on the canvas of the activation map;
             % layer 1 is the row (down) and layer 2 the column (right)
@@ -3167,12 +3330,14 @@ classdef rabbit_rhythm_reproject < handle
             % comp: 4x1 cell, rows x cols x 2 per view, layer 1 the x
             % (column) and layer 2 the y (row) component in the view's map
             % pixels, NaN where the canvas has none. M: 2 x 2 x 4.
+            % order: the canvas order (split_canvas)
+            if nargin < 6, order = []; end
             [h, w, ~] = size(cv_rc);
             [C, R] = meshgrid(1:w, 1:h);
-            rv = rabbit_rhythm_reproject.cv_split_flip(R, bounds, rotation, flip_rows, view_flips);
-            cvw = rabbit_rhythm_reproject.cv_split_flip(C, bounds, rotation, flip_rows, view_flips);
-            vr = rabbit_rhythm_reproject.cv_split_flip(double(cv_rc(:, :, 1)), bounds, rotation, flip_rows, view_flips);
-            vc = rabbit_rhythm_reproject.cv_split_flip(double(cv_rc(:, :, 2)), bounds, rotation, flip_rows, view_flips);
+            rv = rabbit_rhythm_reproject.cv_split_flip(R, bounds, rotation, flip_rows, view_flips, order);
+            cvw = rabbit_rhythm_reproject.cv_split_flip(C, bounds, rotation, flip_rows, view_flips, order);
+            vr = rabbit_rhythm_reproject.cv_split_flip(double(cv_rc(:, :, 1)), bounds, rotation, flip_rows, view_flips, order);
+            vc = rabbit_rhythm_reproject.cv_split_flip(double(cv_rc(:, :, 2)), bounds, rotation, flip_rows, view_flips, order);
             nv = numel(rv);
             comp = cell(nv, 1);
             M = zeros(2, 2, nv);
@@ -3196,13 +3361,14 @@ classdef rabbit_rhythm_reproject < handle
             end
         end
 
-        function views = cv_split_flip(img, bounds, rotation, flip_rows, view_flips)
+        function views = cv_split_flip(img, bounds, rotation, flip_rows, view_flips, order)
             %% A canvas image per view, split and flipped as the map in run()
             % flip_rows: 1 x 4 logical (FlipRows); view_flips: 1 x 4 cell
             % of 'none', 'lr', 'ud' or 'lrud' (ViewFlips). Same order as
             % run(): split_canvas, then the row flip, then left-right, then
-            % up-down.
-            views = rabbit_rhythm_reproject.split_canvas(img, bounds, rotation);
+            % up-down. order: the canvas order (split_canvas)
+            if nargin < 6, order = []; end
+            views = rabbit_rhythm_reproject.split_canvas(img, bounds, rotation, order);
             flip_rows = logical(flip_rows(:)');
             if isscalar(flip_rows), flip_rows = repmat(flip_rows, 1, numel(views)); end
             if isempty(view_flips), view_flips = repmat({'none'}, 1, numel(views)); end
@@ -3335,7 +3501,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function [mask, dataProj, rec] = cv_activation_cut_faces(cut, canvas_hw, mask, dataProj, ...
-                bounds, rotation, flip_rows, flip_lr, flip_ud, mv_op)
+                bounds, rotation, flip_rows, flip_lr, flip_ud, mv_op, order)
             %% Faces whose projected activation is above the CV map's cut: no CV
             % cut: struct('map', the activation canvas the CV map was made
             % from, 'cut_ms', its cut). The activation map is projected
@@ -3346,12 +3512,13 @@ classdef rabbit_rhythm_reproject < handle
             % rec: what was done, [] when no cut applies (none asked for,
             % not finite, or a map of another size), so nothing changes.
             rec = [];
+            if nargin < 11, order = []; end
             if ~isstruct(cut) || ~all(isfield(cut, {'map', 'cut_ms'})), return; end
             cut_ms = double(cut.cut_ms);
             act = double(cut.map);
             if ~(isscalar(cut_ms) && isfinite(cut_ms)) || ~isequal(size(act), canvas_hw), return; end
             % the activation map's views, split and flipped as the speed's
-            act_views = rabbit_rhythm_reproject.split_canvas(act, bounds, rotation);
+            act_views = rabbit_rhythm_reproject.split_canvas(act, bounds, rotation, order);
             for k = 1:numel(act_views)
                 if flip_rows(k), act_views{k} = flipud(act_views{k}); end
                 if flip_lr(k), act_views{k} = fliplr(act_views{k}); end
@@ -4034,6 +4201,7 @@ classdef rabbit_rhythm_reproject < handle
             % choice use
             m.view_camera_per_roi_row = rabbit_rhythm_reproject.camera_per_roi_row(result.view_names_used);
             m.rotation = result.rotation;
+            if isfield(result, 'canvas_order'), m.canvas_order = result.canvas_order; end
             m.colmap_dir = result.stats.colmapDir;
             m.mesh_file = result.stats.meshFile;
             m.n_faces = result.stats.nFaces;

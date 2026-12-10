@@ -130,12 +130,16 @@ classdef rabbit_segmentation_masks < handle
             if isempty(hw), hw = size(kept); end
             frame = true(hw);                         % the recording's frame, app row order
             if cropped
+                % The turn apply_regions gave each region (it goes with the View)
+                rot = 3;
+                if isfield(data, 'rotation'), rot = data.rotation; end
+                [~, turn] = rabbit_rhythm_reproject.canvas_slots(rb, rot, rabbit_rhythm_reproject.canvas_order_of(rb));
                 start = 1;
                 for k = 1:4
                     rows = 1 + floor((max(th) - th(k)) / 2) + (0:th(k) - 1);
                     tile = kept(rows, start:start + tw(k) - 1);
                     start = start + tw(k);
-                    switch k                          % apply_regions' turn for 4 views, undone
+                    switch turn(k)                    % apply_regions' turn for 4 views, undone
                         case 1
                             tile = rot90(tile, -1);
                         case 3

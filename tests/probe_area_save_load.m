@@ -14,7 +14,8 @@ function probe_area_save_load
 %   A2  an area stored as a 0/1 mask (an older file): the same
 % The owner (Q8): Save area also saves how the area was made.
 %   A3  Save area writes keep_area_poly (the polygons), the segmentation
-%       record and the full stack's saved frames, as they are
+%       record and the full stack's saved frames, as they are, and the
+%       canvas order of the Views (10 Dec 2026)
 %   A4  Load area restores the record and the saved frames, and says so in
 %       the history; the record here is an older one, with apply ticked
 %       (saved before the checkbox was removed): it loads, apply dropped
@@ -96,7 +97,7 @@ saved_ok = isscalar(written);
 if saved_ok
     file3 = fullfile(root, written{1});
     on_disk = load(file3);
-    saved_ok = isequal(sort(fieldnames(on_disk)), sort({'keep_area_poly'; 'reconstruction_segmentation'; 'segmentation_frames'})) && ...
+    saved_ok = isequal(sort(fieldnames(on_disk)), sort({'keep_area_poly'; 'reconstruction_segmentation'; 'segmentation_frames'; 'canvas_order'})) && ...
         isequal(on_disk.keep_area_poly, {poly}) && isequaln(on_disk.reconstruction_segmentation, rs_saved) && ...
         isequaln(on_disk.segmentation_frames, frames_saved);
 end

@@ -78,12 +78,15 @@ classdef rabbit_om_recipe
         function regions(app, geo)
             %% Define regions applied: the steps start again, the geometry is stored
             % geo: region_bounds_src (Nx4, ROI rows), region_bounds, rotation,
-            % regions, canvas_hw_unbinned
+            % regions, canvas_hw_unbinned. canvas_order: the column rank of
+            % the region in each canvas slot, from region_bounds (in slot
+            % order; rabbit_rhythm_reproject.canvas_slots)
             try
                 r = rabbit_om_recipe.current(app);
                 g = struct('region_bounds_src', double(geo.region_bounds_src), 'region_bounds', double(geo.region_bounds), ...
                     'rotation', double(geo.rotation), 'regions', double(geo.regions), ...
                     'canvas_hw_unbinned', double(geo.canvas_hw_unbinned(:)'), 'roi_row_views', [], 'roi_rows', {{}});
+                g.canvas_order = rabbit_rhythm_reproject.canvas_order_of(g.region_bounds);
                 g.roi_row_views = rabbit_om_recipe.row_views_of_bounds(g.region_bounds_src);
                 g.roi_rows = arrayfun(@(v) sprintf('View%d', v), g.roi_row_views, 'UniformOutput', false);
                 r.geometry = g;
@@ -582,7 +585,9 @@ classdef rabbit_om_recipe
             H = geo.canvas_hw_unbinned(1);
             W = geo.canvas_hw_unbinned(2);
             idx = reshape(1:H * W, H, W);
-            views = rabbit_rhythm_reproject.split_canvas(idx, geo.region_bounds_src, geo.rotation);
+            order = [];
+            if isfield(geo, 'canvas_order'), order = geo.canvas_order; end
+            views = rabbit_rhythm_reproject.split_canvas(idx, geo.region_bounds_src, geo.rotation, order);
             split = views(:)';
             b = geo.region_bounds_src;
             for j = 1:numel(split)

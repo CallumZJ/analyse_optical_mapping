@@ -2140,8 +2140,9 @@ classdef rabbit_viewer3d
 
         function V = versions_order(V)
             %% Show the Views as View1..View4 from left to right: each View's block of canvas columns moved, its pixels kept
-            % The canvas may hold them in another order (2026-07-31: View1,
-            % View2, View4, View3). A block runs from the View's first
+            % Canvases made before 10 Dec 2026 hold them View1, View2,
+            % View4, View3 (rabbit_rhythm_reproject.canvas_slots); newer
+            % ones are already in order. A block runs from the View's first
             % column to the column before the next View's; the first block
             % starts at column 1, the last ends at the canvas edge.
             % V.perm: canvas column of each shown column; V.shift: the
