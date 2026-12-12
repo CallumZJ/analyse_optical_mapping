@@ -7,12 +7,10 @@ function probe_edge_threshold
 % weight 0.55, RHYTHM's minedgeEDGE) keeps most of it out. Step 4
 % now has "Edge faces: minimum edge weight" (default 0.55). Driven through
 % the app's Reproject run button, headless, on a copy of a completed run.
-%   E1  0.55: a WEIFR projection (method 'weifr') with its video and face
-%       values, kept as the reference for E5
-%   E1b 0.55: its .cdf (but for its date line) and .ply are byte for byte,
-%       and its video values the same as, those of the WEIFR baseline
-%       (OM_EDGE_BASELINE_WEIFR); not run, and said so, without that
-%       variable; with it, a folder without the baseline's files fails
+%   E1  0.55: a WEIFR projection with video and face values, E5's reference
+%   E1b 0.55: .cdf (but for its date line), .ply and video values as the
+%       WEIFR baseline (OM_EDGE_BASELINE_WEIFR); not run without it, and a
+%       folder missing the baseline's files fails
 %   E2  0.30: more faces are assigned and none of the 0.55 faces is lost
 %   E3  0.30: the run manifest and reprojection_manifest.json record the
 %       deviation (old 0.55, new 0.30, why) and the step warns
@@ -26,9 +24,7 @@ function probe_edge_threshold
 %                 of a COMPLETED run; it is copied once more and that is used)
 %   OM_EDGE_BASELINE_WEIFR  folder of a WEIFR projection of this probe's
 %                 map and frames at 0.55 (OM_EDGE_MODE=baseline writes it,
-%                 tests/helpers/make_weifr_edge_baseline.m). The earlier
-%                 OM_EDGE_BASELINE (made by the code before WEIFR) is no
-%                 longer read
+%                 tests/helpers/make_weifr_edge_baseline.m)
 %   OM_EDGE_REPO  optional: the app folder to run (default: this probe's)
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_edge_threshold" -noFigureWindows
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
@@ -92,7 +88,7 @@ app.recon.ReconstructionEdgeWeightField.Value = 0.55;
 redo(app, 'Map and video');
 mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 proj55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
-% The 0.55 projection is the reference for E5 (WEIFR's, not an earlier method's)
+% The 0.55 projection is E5's reference
 e1_dir = tempname;
 mkdir(e1_dir);
 e1_cleanup = onCleanup(@() rmdir(e1_dir, 's'));
@@ -101,9 +97,7 @@ has_video = isfile(fullfile(out_dir, 'om_video_projected.mat'));
 results = add(results, 'E1 0.55: a WEIFR projection with its video', ...
     strcmp(mj55.method, 'weifr') && has_video && nnz(proj55) > 0, ...
     sprintf('method %s, video %d, %d faces with a value', mj55.method, has_video, nnz(proj55)));
-% E1b, the byte-for-byte comparison with the WEIFR baseline: not run (and
-% said so) when OM_EDGE_BASELINE_WEIFR is not set; once it is set it always
-% runs, and a folder without the baseline's files fails it
+% E1b runs whenever OM_EDGE_BASELINE_WEIFR is set; missing files fail it
 if isempty(base_dir)
     fprintf(['NOT RUN E1b: OM_EDGE_BASELINE_WEIFR is not set (the WEIFR baseline folder; ' ...
         'tests/helpers/make_weifr_edge_baseline.m writes it).\n']);

@@ -2,11 +2,9 @@ function probe_apd_projection
 %% Probe: the APD map is projected onto the mesh beside the activation map
 % Collin Snitchler
 % 03.12.2026
-% D50: the Activation Map tab's APD map (Type APD, kept as
-% processed_data.apd_map, rabbit_apd_map) must exist before a run; the
-% projection step projects it with the activation map's weights. Driven
-% through the app's Redo projection ("Map only"), headless, on a copy of a
-% completed run.
+% The kept APD map (processed_data.apd_map) is projected with the
+% activation map's weights. Driven through Redo projection ("Map only"),
+% headless, on a copy of a completed run
 %   A1 no APD map: no APD file, the run records why, the step note says so,
 %      no APD warning, no APD row in Results
 %   A2 with an APD map (80 %): apd_projected.cdf/.ply, apd_confidence.mat
@@ -276,7 +274,6 @@ if n_pass ~= numel(results)
 end
 fprintf('PROBE_OK probe_apd_projection %d/0\n', n_pass);
 end
-
 
 function select_run(app, rid)
 app.recon.reconstruction_update_run_list();

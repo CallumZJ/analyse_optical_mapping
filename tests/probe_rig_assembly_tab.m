@@ -12,12 +12,10 @@ function probe_rig_assembly_tab
 %   A4  swap_command and the Windows quoting: each argument arrives whole,
 %       also with spaces, a trailing backslash, a quote or a percent sign
 %   A5  read_result: ok with outputs, a failure's message, no file
-%   A6  the tab: choosing the assembly fills STEP, guide, the parts and a
-%       new output folder, and choosing it again resets them; the button
-%       refuses a non-empty folder, a folder inside the package, a missing
-%       model and a missing Python, and never starts a run then
-%   A7  through the app: the Assembly tab sits right of
-%       Reconstruction/Reprojection
+%   A6  the tab: choosing the assembly fills STEP, guide, parts and a new
+%       output folder, choosing it again resets them; the button refuses a
+%       non-empty folder, a folder inside the package, a missing model or Python
+%   A7  through the app: the Assembly tab sits right of Reconstruction/Reprojection
 %   A8  (only with OM_RIG_PYTHON) a real copy through the tab with one
 %       vendor model, and Cancel stopping a second copy with its Inventor
 % Usage (MATLAB_PREFDIR set to a throw-away folder):
@@ -95,7 +93,7 @@ tab.set_assembly(iam);
 filled = size(tab.PartsTable.Data, 1) == numel(parts) && strcmp(tab.StepEditField.Value, step_file) ...
     && strcmp(tab.OutputEditField.Value, rig_assembly_tab.default_output(package_folder)) ...
     && ~rig_assembly_tab.is_inside(tab.OutputEditField.Value, package_folder);
-tab.StepEditField.Value = 'C:\other\package.stp';           % a second package chosen: its own STEP replaces this
+tab.StepEditField.Value = 'C:\other\package.stp';   % a second package's own STEP replaces this
 tab.set_assembly(iam);
 reset_ok = strcmp(tab.StepEditField.Value, step_file);
 
@@ -103,7 +101,7 @@ tab.PythonEditField.Value = '';
 tab.OutputEditField.Value = tempname;
 tab.CopyAndReassembleButtonPushed();
 msg_python = tab.StatusLabel.Text;
-tab.PythonEditField.Value = fullfile(matlabroot, 'bin', 'matlab.exe');   % any existing file: the next checks fail first, so it is never run
+tab.PythonEditField.Value = fullfile(matlabroot, 'bin', 'matlab.exe');   % never run: the next checks fail first
 non_empty = tempname;
 mkdir(non_empty);
 fclose(fopen(fullfile(non_empty, 'x.txt'), 'w'));
@@ -155,7 +153,7 @@ if ~isempty(python) && ~isempty(model)
     inventors_before = inventor_pids();
     tab.OutputEditField.Value = tempname;
     tab.CopyAndReassembleButtonPushed();
-    t0 = tic;                                  % cancel as soon as the copy's own Inventor runs
+    t0 = tic;   % cancel as soon as the copy's own Inventor runs
     while isempty(setdiff(inventor_pids(), inventors_before)) && toc(t0) < 120
         pause(0.5);
     end
@@ -194,7 +192,7 @@ end
 function arg = argv_of(quoted)
 % How a Windows program reads one quoted argument back (CommandLineToArgvW rules)
 arg = '';
-k = 2;                                 % after the opening quote
+k = 2;   % after the opening quote
 while k <= numel(quoted)
     n_slash = 0;
     while quoted(k) == '\'
@@ -207,7 +205,7 @@ while k <= numel(quoted)
             arg = [arg '"']; %#ok<AGROW>
             k = k + 1;
         else
-            return                     % the closing quote
+            return   % the closing quote
         end
     else
         arg = [arg repmat('\', 1, n_slash) quoted(k)]; %#ok<AGROW>

@@ -4,9 +4,9 @@ classdef rabbit_rhythm_reproject < handle
     % FReiburg)
     % Collin Snitchler
     % 04.09.2026
-    % Projects per-view optical mapping data (an activation map, or the
-    % conduction velocity speed) onto a mesh reconstructed with COLMAP,
-    % with WEIFR (rabbit_multiview_projection) (lineage: RHYTHM).
+    % Projects per-view optical mapping maps (activation, CV speed, APD)
+    % onto a COLMAP mesh with WEIFR (rabbit_multiview_projection; lineage:
+    % RHYTHM)
     %
     % Inputs are standard COLMAP outputs (cameras.bin/txt, images.bin/txt)
     % and a PLY mesh, plus the activation canvas made by
@@ -21,18 +21,15 @@ classdef rabbit_rhythm_reproject < handle
     %   doi:10.1038/s41598-018-21333-w. PMID 29440763.
     %   Software lineage: Laughner JI et al. Am J Physiol Heart Circ
     %   Physiol 2012;303(7):H753-65. PMID 22821993.
-    %   No RHYTHM source is vendored; third_party/RHYTHM/NOTICE.md keeps
-    %   the lineage and the MIT notice of the cone filter adapted in
-    %   rabbit_mesh_cleanup.conefilt.
+    %   No RHYTHM source is vendored; third_party/RHYTHM/NOTICE.md holds
+    %   the MIT notice of the cone filter in rabbit_mesh_cleanup.conefilt
     %
     % Projection (Method 'auto' or 'weifr', the default):
-    %   rabbit_multiview_projection (see its header): the COLMAP cameras
-    %   place each view's pixels on the mesh at native resolution, a depth
-    %   test keeps hidden faces out, and each face blends the views that
-    %   see it, weighted by cos(theta) times RHYTHM's edge weight, with a
-    %   view that disagrees with the others left out (LeaveOneOut). The
-    %   map, the CV vectors and every OM frame go through the same
-    %   face x pixel matrix. Records from older methods still open.
+    %   rabbit_multiview_projection: each face blends the views that see
+    %   it (depth-tested, native resolution), weighted by cos(theta) times
+    %   RHYTHM's edge weight, less a view that disagrees (LeaveOneOut). The
+    %   map, the CV vectors and every OM frame share one face x pixel
+    %   matrix. Records from older methods still open.
     %
     % Canvas un-mapping (View1/View4 mirror handling):
     %   The activation map lives on the 4-view canvas built by
@@ -40,11 +37,10 @@ classdef rabbit_rhythm_reproject < handle
     %   crops (region_bounds_src, Nx4 [row1 col1 row2 col2], 1-based,
     %   inclusive; row order view2;view3;view1;view4). define_regions
     %   orders the regions by first column; the rabbit panoramic rig
-    %   keeps that order (View1..View4, from 10 Dec 2026), other
-    %   four-region canvases, and the rabbit canvases made before, have
-    %   rotation 3 swap the last two and rotation 1 take them 4 3 1 2
-    %   (canvas_slots, legacy_canvas_order). Each region keeps the turn
-    %   its legacy slot s gave it:
+    %   keeps that order (View1..View4). Older canvases and other
+    %   four-region ones have rotation 3 swap the last two and rotation 1
+    %   take them 4 3 1 2 (canvas_slots, legacy_canvas_order). Each region
+    %   keeps the turn its legacy slot s gave it:
     %       s==1: canvas_tile = rot90(src)
     %       s==2: canvas_tile = fliplr(rot90(fliplr(flipud(src))))
     %       s==3: canvas_tile = fliplr(rot90(fliplr(src)))
@@ -84,11 +80,9 @@ classdef rabbit_rhythm_reproject < handle
     %   run_from_app reads it and applies the flips.
     %
     % Camera convention:
-    %   rabbit_multiview_projection.camera_from_colmap and .project: the
-    %   COLMAP camera (pinhole, distortion with COLMAP's own formula),
-    %   pixel j centred at j, then the per-view shift and scale.
-    %   Translations and mesh points are scaled to mm with UnitScale (the
-    %   projection is unchanged by a common scale).
+    %   rabbit_multiview_projection.camera_from_colmap: COLMAP's pinhole
+    %   and distortion, pixel j centred at j, then the per-view shift and
+    %   scale. UnitScale takes translations and mesh points to mm
     %
     % Conduction velocity direction:
     %   With Quantity 'cv_speed' and CvComponents, each assigned face also
@@ -129,11 +123,9 @@ classdef rabbit_rhythm_reproject < handle
         SURFACE_MAX_CORRECTION = 1.5;
         % The frame check's mesh_outside_om warns above this share
         MESH_OUTSIDE_WARN = 0.10;
-        % Atria trim (atria_trim): sectors about the turntable axis and the
-        % height above the sector's highest face over OM data at which the
-        % trim starts. 10 degrees is about 2.6 mm of the rabbit heart's
-        % surface; a face over OM data is never cut, so a margin would only
-        % keep surface without OM data.
+        % Atria trim: sector about the turntable axis (10 degrees is about
+        % 2.6 mm of rabbit heart surface) and the margin above the sector's
+        % highest face over OM data (0: a margin would keep surface without data)
         TRIM_SECTOR_DEG = 10;
         TRIM_MARGIN_MM = 0;
         % The per-view activation consistency warns when the IQR of a
@@ -181,8 +173,7 @@ classdef rabbit_rhythm_reproject < handle
             %                  manifest; its scale is applied)
             %     Frames       HxWxT OM frame stack on the same canvas as
             %                  map (e.g. app.processed_data.image_stack{n});
-            %                  projected as a per-face time series with
-            %                  WEIFR (the activation's final weights)
+            %                  projected per face with the activation's weights
             %     Fps          frame rate of Frames (default 1)
             %     FlipRows     true, or 1x4 logical per view: turn each per-view
             %                  map (and frame) upside down after the canvas is
@@ -194,41 +185,29 @@ classdef rabbit_rhythm_reproject < handle
             %                  'ud' or 'lrud'; flips each per-view map and
             %                  frame like the tab flipped the SfM images
             %                  (see View flips in the class header)
-            %     Method       'auto' (default) or 'weifr' ('multiview' is
-            %                  its first name): WEIFR. 'rhythm' and
-            %                  'reimplementation' are refused
+            %     Method       'auto' (default), 'weifr' or 'multiview':
+            %                  WEIFR; 'rhythm' and 'reimplementation' are refused
             %     AngleCap, DepthTolerance, DisagreeMs, SnrWeight, MaskRule,
-            %     LeaveOneOut, WeightRule  WEIFR's settings ([] = its
-            %                  defaults, see rabbit_multiview_projection)
-            %     Register     true (default): with a TissueMask and
-            %                  without a MultiviewOperator, each view's
-            %                  whole-pixel shift that lines the mesh's
-            %                  outline up with the segmentation
-            %                  (rabbit_multiview_projection.register) is
-            %                  added to Shifts; result.shifts and the
-            %                  manifest then hold the shifts used, and
-            %                  result.registration what was found
+            %     LeaveOneOut, WeightRule  WEIFR's settings ([] = its defaults)
+            %     Register     true (default): with a TissueMask and no
+            %                  MultiviewOperator, each view's whole-pixel
+            %                  shift to the segmentation is added to Shifts
+            %                  (result.registration)
             %     TissueMask   the segmentation on the map's canvas (true
-            %                  inside; the app's keep area). [] (default)
-            %                  or another size: no registration (the map's
-            %                  own pixels lie a pixel or two inside the
-            %                  segmentation after binning and filtering)
-            %     MultiviewOperator  WEIFR's operator of an earlier run
-            %                  (result.weifr_operator), reused as it is: the
-            %                  CV speed takes the activation's views and
-            %                  leave-one-out drops this way
+            %                  inside); [] (default) or another size: no
+            %                  registration
+            %     MultiviewOperator  result.weifr_operator of an earlier run,
+            %                  reused as it is (the CV speed takes the
+            %                  activation's views and drops)
             %     Quantity     'activation' (default) or 'cv_speed': the
             %                  map is the conduction velocity speed (m/s,
             %                  the Conduction Velocity tab's CV_map(:,:,3));
             %                  the files are then cv_projected.cdf/.ply and
             %                  cv_reprojection_manifest.json, and no frames
-            %                  are projected. 'apd': the map is the APD map
-            %                  (ms, processed_data.apd_map); the files are
-            %                  apd_projected.cdf/.ply, apd_confidence.mat and
-            %                  apd_reprojection_manifest.json, no frames
-            %     ApdRecord    with Quantity 'apd': the APD map's record
-            %                  (rabbit_apd_map.store: apd_percent, methods),
-            %                  written into its manifest
+            %                  are projected. 'apd': the APD map (ms), files
+            %                  apd_*, no frames
+            %     ApdRecord    with Quantity 'apd': rabbit_apd_map.store's
+            %                  record, written into its manifest
             %     CvComponents with Quantity 'cv_speed': the CV vectors,
             %                  rows x cols x 2 on the same canvas (CV_map(:,:,1)
             %                  the row, CV_map(:,:,2) the column component).
@@ -277,8 +256,7 @@ classdef rabbit_rhythm_reproject < handle
             %                  when given; nothing computed depends on it
             %     MinEdgeEdge  minimum edge weight of an EDGE face
             %                  (RHYTHM's minedgeEDGE; default 0.55,
-            %                  0.1-0.9). Not 0.55: the result records it as
-            %                  a deviation
+            %                  0.1-0.9); another value is recorded as a deviation
             %     OutDir       export folder (default: no file exports)
             %     ExportCdf    write activation_projected.cdf (default
             %                  true when OutDir given)
@@ -364,7 +342,7 @@ classdef rabbit_rhythm_reproject < handle
             if ~any(cellfun(@(x) (ischar(x) || isstring(x)) && strcmpi(x, 'UnitScale'), named))
                 p.UnitScale = rabbit_rhythm_reproject.unit_scale_for_model(p.ColmapDir, p.UnitScale);
             end
-            % The mesh is in mm only when the calibration scaled the model (the pixel size on the heart is then known)
+            % The mesh is in mm only when the calibration scaled the model
             p.MetricUnits = p.UnitScale == 1 && rabbit_rhythm_reproject.unit_scale_for_model(p.ColmapDir, 0) == 1;
             if isempty(p.MeshFile) || ~exist(p.MeshFile, 'file')
                 error('analyse_om:Reprojection:NoMesh', ...
@@ -586,11 +564,8 @@ classdef rabbit_rhythm_reproject < handle
                     'PLY mesh has no vertices or no triangle faces.');
             end
             result.mesh = mesh;               % as read (COLMAP/APDe-MVS units)
-            % UnitScale converts both the camera translations and the
-            % mesh points into the millimetre projection space
-            % (reconstructions are typically metre-based -> UnitScale
-            % 1000). The exported PLY and result.mesh keep the original
-            % units.
+            % Camera translations and mesh points to mm (metre-based models:
+            % UnitScale 1000); the exported PLY and result.mesh keep their units
             mesh.pts = mesh.pts .* p.UnitScale;
             result.mesh_pts_mm = mesh.pts;
 
@@ -616,8 +591,8 @@ classdef rabbit_rhythm_reproject < handle
             result.view_scales = scales;      % per view [sv sh] the cameras use
             result.unit_scale = p.UnitScale;
             method_note = '';
-            % A pixel counts only if finite in the map and every frame
-            % Empty frames are left out of the mask; their column is NaN
+            % A pixel counts only if finite in the map and every frame; empty
+            % frames are left out of the mask and their column is NaN
             views_map_only = views;
             empty_frames = [];
             if ~isempty(p.Frames)
@@ -662,8 +637,7 @@ classdef rabbit_rhythm_reproject < handle
                     warning('analyse_om:Reprojection:FrameMask', '%s', method_note);
                 end
             end
-            % WEIFR: one face x pixel matrix for the map, the CV vectors
-            % and every frame (rabbit_multiview_projection)
+            % One face x pixel matrix for the map, the CV vectors and every frame
             frame_fn = [];
             if ~isempty(p.Frames)
                 frame_fn = @(t) rabbit_rhythm_reproject.cv_split_flip(double(p.Frames(:, :, t)), ...
@@ -684,8 +658,8 @@ classdef rabbit_rhythm_reproject < handle
             [mv, mv_op] = rabbit_rhythm_reproject.project_views_multiview(views, cam, view_cam, ...
                 mesh.pts, cells, centroids, norms, p, scales, min_edge_edge, quantity, frame_fn, ...
                 size(p.Frames, 3) * ~isempty(p.Frames), empty_frames, cv_views);
-            % The registration's shifts join the given ones, so every camera made from the shifts later matches
-            % (a reused operator: when the shifts given are the ones it was registered from)
+            % The registration's shifts join the given ones, so later cameras match
+            % (a reused operator: only when given the shifts it was registered from)
             if isfield(mv_op, 'registration') && ~isempty(mv_op.registration)
                 given = mv_op.registration.shifts_given;
                 if isempty(p.Shifts) || isequal(double(p.Shifts), given)
@@ -699,12 +673,12 @@ classdef rabbit_rhythm_reproject < handle
             series = mv.series;
             dir_series = mv.dir_series;
             mv_spread = mv.spread;
-            % multiview and multiview_operator: old aliases
+            % Old aliases: multiview and multiview_operator
             result.weifr = mv.record;
             result.multiview = mv.record;
             result.weifr_operator = mv_op;
             result.multiview_operator = mv_op;
-            % faces x views (ROI order), rows summing to 1 on assigned faces
+            % Faces x views (ROI order), rows summing to 1 on assigned faces
             result.view_weights = mv_op.weights;
             result.method = 'weifr';
             % With a cut asked for, faces whose projected activation is
@@ -758,9 +732,8 @@ classdef rabbit_rhythm_reproject < handle
             result.face_class = mv.face_class;
             result.confidence = rabbit_rhythm_reproject.confidence_record(result.face_class, min_edge_edge, ...
                 result.method);
-            % Display only: does each view's projection reproduce its
-            % 2D map? The IQR of the faces it sees
-            % directly against the IQR of its map
+            % Display only: the IQR of the faces each view sees directly
+            % against that of its 2D map
             if strcmp(quantity, 'activation')
                 result.activation_consistency = rabbit_rhythm_reproject.activation_consistency( ...
                     views_map_only, dataProj, viewi, mask, rabbit_rhythm_reproject.row_views_of(payload));
@@ -861,9 +834,8 @@ classdef rabbit_rhythm_reproject < handle
                 view_names = result.view_names; %#ok<NASGU>
                 conf_path = fullfile(p.OutDir, [stem '_confidence.mat']);
                 conf_vars = {'face_class', 'class_names', 'face_views', 'view_names'};
-                % WEIFR's per-face weights (ROI order, summing to 1),
-                % angles to each camera (degrees), edge weights and
-                % between-view spread
+                % WEIFR's per-face weights (ROI order), angles (degrees),
+                % edge weights and between-view spread
                 view_weights = single(mv_op.weights); %#ok<NASGU>
                 theta_deg = single(mv_op.theta); %#ok<NASGU>
                 edge_weight = single(mv_op.ledge); %#ok<NASGU>
@@ -908,9 +880,8 @@ classdef rabbit_rhythm_reproject < handle
             %projects the current activation map and, if the user wants
             %it, the current OM frame stack as a video on the mesh.
             %The button that calls this lives in analyse_optical_mapping.
-            %The activation map is the one shown, or the one kept while
-            %another map type is shown (rabbit_apd_map.activation_of); an
-            %APD map is never projected here.
+            %The activation map is the one shown or kept
+            %(rabbit_apd_map.activation_of), never an APD map.
             result = [];
             fig = app.opticalmappingUIFigure;
             [map, act_zero] = rabbit_apd_map.activation_of(app);
@@ -1039,9 +1010,7 @@ classdef rabbit_rhythm_reproject < handle
                     'Indeterminate', 'on');
             end
             progress.Message = 'Projecting the OM data onto the mesh...';
-            % The mesh is cut above the OM data first, as the Reconstruction
-            % tab's projection does (atria_trim; skipped without OM data or
-            % a turning heart's frames)
+            % Cut the mesh above the OM data first, as the Reconstruction tab does
             mesh_use = fullfile(mp, mf);
             trim_msg = '';
             if ~isfolder(outdir), mkdir(outdir); end   % free_output_folder may name a new folder
@@ -1071,8 +1040,7 @@ classdef rabbit_rhythm_reproject < handle
                 % Velocity tab has a map on this canvas
                 cv_msg = '';
                 [cv_speed, cv_why] = rabbit_rhythm_reproject.app_cv_speed(app, map);
-                % WEIFR's operator of the activation map: the CV speed takes
-                % its views and leave-one-out drops
+                % The CV speed reuses the activation's operator (its views and drops)
                 act_op = [];
                 if isfield(result, 'weifr_operator'), act_op = result.weifr_operator; end
                 if ~isempty(cv_speed)
@@ -1294,12 +1262,8 @@ classdef rabbit_rhythm_reproject < handle
             % values only, and Assisted area segmentation sets everything
             % outside its polygons to NaN, which would leave the outline
             % rule to split the heart itself (the projection check then
-            % fails on the reference rabbit data). After binning the frame
-            % is binned the same way (imresize, bilinear, as Bin does).
-            % When that frame is missing or has NaN (a workspace load
-            % takes it from the segmented stack), frame 1 is read from the
-            % recording file and laid out as Regions does
-            % (first_frame_from_recording).
+            % fails on the reference rabbit data). Binned as Bin does; read
+            % from the recording when missing or NaN (workspace load).
             % Mirror and Rotate move the pixels after the cut, so with
             % either in the history, or a frame of another size, the
             % image is the mean of the unnormalised stack (image_stack{1};
@@ -1351,10 +1315,7 @@ classdef rabbit_rhythm_reproject < handle
 
         function frame = first_frame_from_recording(app)
             %FIRST_FRAME_FROM_RECORDING Frame 1 of the recording file as Regions lays it out ([] if not possible)
-            % For four views (apply_regions' turns, views centred
-            % vertically, side by side), unbinned. A FITS file is read
-            % upside down, as the app loads it. [] when the file is not
-            % found, is not a FITS or TIFF file, or the bounds do not fit.
+            % Four views, unbinned; a FITS file upside down, as the app loads it
             frame = [];
             try
                 d = app.data;
@@ -1478,38 +1439,18 @@ classdef rabbit_rhythm_reproject < handle
 
         function [mesh_out, rec, keep] = atria_trim(map, json_path, mesh_file, out_ply, varargin)
             %ATRIA_TRIM Cut the mesh above the OM data before the projection
-            % The membrane mesh is opened where its cloud ends, which can
-            % leave atria without OM data on top of the ventricles. With
-            % the cameras, regions and flips of the projection (varargin:
-            % run()'s options), a face lies over OM data when one of its
-            % samples (rabbit_multiview_projection.face_pixels) lands on a
-            % data pixel of some view where the face is the nearest surface
-            % (within the projection's depth tolerance), facing the camera
-            % or not: the faces that make up the views' z-buffers and edge
-            % weights over the data stay. Their neighbours are kept too. About
-            % the turntable axis (turntable_axis), pointing to the base, per
-            % sector of TRIM_SECTOR_DEG the top is the highest face over OM
-            % data; the other faces above it plus TRIM_MARGIN_MM are cut
-            % where they connect to the base end. A closed (sealed) mesh:
-            % the base is the end of the axis with the longer stretch of
-            % surface past the OM data (the apex has OM data close to its
-            % tip, the base has the atria above the data), and the cut is
-            % the connected surface above the OM data that holds the
-            % highest face, so it makes one open edge. An open mesh: the
-            % base is the side of its open edge, and the cut is the surface
-            % above the OM data that reaches that edge, so no hole is made. Pieces left with no OM data
-            % are dropped, and the new part of the rim is smoothed as the
-            % membrane fit smooths its rim (30 passes, blend 0.5), except
-            % at the vertices of faces over OM data. A face over OM data is
-            % never cut or moved.
-            % mesh_out: out_ply when faces were cut (written there), else
-            % mesh_file. rec: applied, reason, counts and areas (mm2), the
-            % boundary check M8 of the cut mesh (rabbit_mesh_cleanup.
-            % boundary_gate) and the source mesh's sha256. keep: the source
-            % faces kept, in the cut mesh's order ([] when nothing is cut).
-            % Skipped (mesh_file kept) without OM data, without a turning
-            % heart's frames, or with no face over OM data; a sealed mesh
-            % then stays closed.
+            % The membrane can leave atria without OM data above the
+            % ventricles. A face is over OM data when a sample lands on a
+            % data pixel of a view where it is the nearest surface; it and
+            % its neighbours stay. Per TRIM_SECTOR_DEG sector about the
+            % turntable axis, the faces above the highest one over OM data
+            % are cut where they connect to the base: a closed mesh's base
+            % is the axis end with more surface past the data (atria, not
+            % apex), an open mesh's the side of its open edge, so one open
+            % edge and no hole. Pieces without OM data are dropped and the
+            % new rim smoothed as the membrane fit does (30 passes, 0.5).
+            % mesh_out: out_ply when cut, else mesh_file; keep: source faces
+            % kept ([] when nothing is cut)
             mesh_out = mesh_file;
             keep = [];
             rec = struct('applied', false, 'reason', '', ...
@@ -1667,7 +1608,7 @@ classdef rabbit_rhythm_reproject < handle
                 [~, ~, rgb0, nv0] = rabbit_mesh_cleanup.read_ply_27(mesh_file);
                 if nv0 == size(P, 1), rgb = uint8(rgb0(used, :)); end
             catch
-                % no colours: grey
+                % No colours: grey
             end
             rabbit_mesh_cleanup.write_ply(out_ply, V, nrm, rgb, Fk);
             [m8_pass, m8_meas] = rabbit_mesh_cleanup.boundary_gate(Fk, V);
@@ -1682,10 +1623,8 @@ classdef rabbit_rhythm_reproject < handle
 
         function ax = turntable_axis(imgs)
             %TURNTABLE_AXIS Unit axis the heart turns about, from the cameras ([] if unknown)
-            % Per view (images named _view<V>_frame_, at least 8 frames),
-            % the camera centres of the turning heart's frames lie on a
-            % circle about the axis: the normal of their best plane. The
-            % views' normals must agree within 10 degrees.
+            % Per view the camera centres (at least 8 frames) circle the
+            % axis; the views' plane normals must agree within 10 degrees
             ax = [];
             if isempty(imgs), return; end
             names = {imgs.name};
@@ -1731,8 +1670,7 @@ classdef rabbit_rhythm_reproject < handle
             % (with the shift turned round on the flipped axis) and the
             % per-view shift [dx dy] (camera pixel (r, c) reads OM view
             % pixel (r + dy, c + dx)). cam_hw: 4 x 2 camera sizes. Pixels
-            % without an OM pixel are NaN. order: the canvas order
-            % (split_canvas)
+            % without an OM pixel are NaN
             if nargin < 8, order = []; end
             v = rabbit_rhythm_reproject.split_canvas(double(img), bounds, rotation, order);
             flip_rows = logical(flip_rows(:)');
@@ -2203,38 +2141,29 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function t = mesh_outside_text(v)
-            %% 'mesh outside the OM outline V1 7 % · V2 12 % ... (warn > 10 %)' when a view is above MESH_OUTSIDE_WARN; else ''
-            % v: the share of each view's mesh silhouette outside its OM
-            % tissue outline, View1 to View4
+            %% 'mesh outside the OM outline V1 7 % ... (warn > 10 %)' when a view is above MESH_OUTSIDE_WARN; else ''
+            % v: share of each View's mesh silhouette outside its OM outline
             t = '';
             v = double(v(:)');
             if ~any(v > rabbit_rhythm_reproject.MESH_OUTSIDE_WARN), return; end
             parts = cell(1, numel(v));
             for k = 1:numel(v)
                 if isfinite(v(k))
-                    % non-breaking spaces keep "V4 26 %" whole when a row wraps
+                    % Non-breaking spaces keep "V4 26 %" whole when a row wraps
                     parts{k} = sprintf('V%d%s%.0f%s%%', k, char(160), 100 * v(k), char(160));
                 else
                     parts{k} = sprintf('V%d%sn/a', k, char(160));
                 end
             end
-            % Shares and the warn limit
             t = sprintf('mesh outside the OM outline %s (warn > %.0f %%)', strjoin(parts, [' ' char(183) ' ']), ...
                 100 * rabbit_rhythm_reproject.MESH_OUTSIDE_WARN);
         end
 
         function r = view_geometry_suspect(result)
             %% The views whose geometry is suspect: two or more of three per-view checks fire; [] without any check
-            % Display only. View1 to View4:
-            %   camera-image outline match below GEOMETRY_CAMERA_MATCH_SUSPECT
-            %     (frame_check.pose_iou, ROI-row order, put in View order by
-            %     roi_row_view; left out of a record without it)
-            %   mesh outside the OM outline above MESH_OUTSIDE_WARN
-            %     (mesh_outside_by_view)
-            %   directly seen faces spread more than
-            %     ACTIVATION_IQR_RATIO_WARN times the view's 2D map
-            %     (activation_consistency.ratio; activation records only)
-            % warnings and next: one ready text each per suspect view.
+            % Display only. Checks: outline match below
+            % GEOMETRY_CAMERA_MATCH_SUSPECT, mesh outside above
+            % MESH_OUTSIDE_WARN, faces spread above ACTIVATION_IQR_RATIO_WARN
             r = [];
             names = {'View1', 'View2', 'View3', 'View4'};
             cam = nan(1, 4); outs = nan(1, 4); ratio = nan(1, 4);
@@ -2280,7 +2209,7 @@ classdef rabbit_rhythm_reproject < handle
                     % The Results box strips the "WARN View4  " lead
                     warnings{end + 1} = sprintf('WARN %s  %d of 3 view checks fired: %s.', names{k}, n(k), ...
                         strjoin(parts, ', ')); %#ok<AGROW>
-                    % Empty entry keeps next paired with warnings
+                    % Keeps next paired with warnings
                     next{end + 1} = ''; %#ok<AGROW>
                 end
             end
@@ -2340,8 +2269,7 @@ classdef rabbit_rhythm_reproject < handle
             %           [height width]
             %   order   the column rank of the region in each canvas
             %           slot, left to right (canvas_slots); [] or
-            %           missing: the order of canvases made before
-            %           10 Dec 2026 (legacy_canvas_order)
+            %           missing: legacy_canvas_order
             %   rotation 0-3 (rabbit editor layout). 1/3 = the WxH
             %           layout (max source width x sum source heights),
             %           the app's default (rotation 3) and the layout of
@@ -2371,8 +2299,7 @@ classdef rabbit_rhythm_reproject < handle
             if size(bounds, 2) >= 6
                 hh = bounds(:, 5); ww = bounds(:, 6);
             end
-            % The ROI row in each canvas slot and the turn its tile took
-            % (canvas_slots: the turn goes with the region)
+            % The ROI row in each canvas slot and the turn its View took
             [slot_rows, slot_turn] = rabbit_rhythm_reproject.canvas_slots(bounds, rotation, order);
             if any(rotation == [0 2])
                 % HxW canvas: height = max source height, width = sum
@@ -2457,10 +2384,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function order = legacy_canvas_order(n, rotation)
-            %% The column rank of the region in each canvas slot, as define_regions ordered them before 10 Dec 2026
-            % By first column; with four regions rotation 3 swaps the last
-            % two (View1, View2, View4, View3) and rotation 1 takes them
-            % 4 3 1 2
+            %% The column rank of the region in each canvas slot, as define_regions used to order them
             order = 1:n;
             if n == 4 && rotation == 3
                 order = [1 2 4 3];
@@ -2474,15 +2398,10 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function [slot_rows, slot_turn] = canvas_slots(bounds, rotation, order)
-            %% The row of bounds in each canvas slot (left to right) and the turn its tile takes
-            % bounds: one row per region, column 2 its first source column
-            % (region_bounds_src or region_bounds). order: the column rank
-            % of the region in each slot ([] or missing:
-            % legacy_canvas_order). Turns: 1 rot90; 2 and 4
-            % fliplr(rot90(fliplr(flipud))); 3 fliplr(rot90(fliplr)). With
-            % rotation 3 the turn goes with the region, the one its slot
-            % gave it in the legacy order, so a View looks the same in
-            % either order; other rotations keep the turn of the slot
+            %% The row of bounds in each canvas slot (left to right) and the turn its View takes
+            % Turns: 1 rot90; 2 and 4 fliplr(rot90(fliplr(flipud))); 3
+            % fliplr(rot90(fliplr)). With rotation 3 the turn goes with the
+            % region (its legacy slot's), so a View looks the same in either order
             n = size(bounds, 1);
             legacy = rabbit_rhythm_reproject.legacy_canvas_order(n, rotation);
             if nargin < 3 || isempty(order), order = legacy; end
@@ -2515,13 +2434,8 @@ classdef rabbit_rhythm_reproject < handle
 
         function x = canvas_reorder(x, slot_bounds, rotation, from_order, W)
             %% A canvas image or canvas positions saved in another order of the four Views, in the current order
-            % slot_bounds: app.data.region_bounds (the current slots);
-            % from_order: the order x was saved in ([]: the legacy order);
-            % W: the width of the canvas x belongs to (binned or not). x: an
-            % image W wide (its column blocks moved), a 1x4 rectangle
-            % [x y w h] or an Nx2 polygon (moved with the View under its
-            % centre), or a cell of these; numeric or logical. Unchanged when the orders agree
-            % or there are not four regions
+            % x: an image W wide, a 1x4 rectangle, an Nx2 polygon (moved with
+            % the View under its centre) or a cell of these; from_order []: legacy
             if iscell(x)
                 for k = 1:numel(x)
                     x{k} = rabbit_rhythm_reproject.canvas_reorder(x{k}, slot_bounds, rotation, from_order, W);
@@ -2543,8 +2457,7 @@ classdef rabbit_rhythm_reproject < handle
 
         function [perm, shift] = canvas_reorder_cols(W, slot_bounds, rotation, from_order)
             %% Columns of a canvas W wide in the from_order layout: perm(new column) = old column, shift(old column) = new - old
-            % Each View's block of columns keeps its width; a binned canvas
-            % is mapped back in proportion. perm = [] when nothing moves
+            % A binned canvas is mapped in proportion; perm = [] when nothing moves
             perm = [];
             shift = zeros(1, W);
             n = size(slot_bounds, 1);
@@ -2576,7 +2489,7 @@ classdef rabbit_rhythm_reproject < handle
         end
 
         function order = run_canvas_order(run_dir)
-            %% The canvas order a run's maps were made in: its projection manifest's, else its recipe's; [] (legacy) for runs from before 10 Dec 2026
+            %% The canvas order a run's maps were made in: its projection manifest's, else its recipe's, else [] (legacy)
             order = [];
             rp = fullfile(run_dir, 'outputs', 'reprojection');
             try
@@ -2901,20 +2814,13 @@ classdef rabbit_rhythm_reproject < handle
 
         function r = activation_consistency(views, dataProj, viewi, mask, row_views)
             %% Per view: the IQR of the activation on the faces it sees directly against the IQR of its 2D map
-            % Display only. views: each
-            % ROI row's map as projected (ms); dataProj, viewi, mask: the
-            % projection (viewi's last column: the ROI row of a DIRECT
-            % face); row_views: the view number of each ROI row. A view
-            % warns when its directly seen faces spread more than
-            % ACTIVATION_IQR_RATIO_WARN times its map's IQR: its projection
-            % does not reproduce its map. per_view is in ROI order;
-            % warnings are View1 to View4, ready to print ('' none).
+            % Display only. views: each ROI row's map as projected (ms);
+            % row_views: the View number of each ROI row. A View warns above
+            % ACTIVATION_IQR_RATIO_WARN; per_view in ROI order
             lim = rabbit_rhythm_reproject.ACTIVATION_IQR_RATIO_WARN;
             nv = numel(views);
-            % The 2D map's IQR twice, as projected
-            % (unsmoothed: the ratio's basis) and after the 3 x 3 median the
-            % CV step applies (rabbit_cv_map.median3), which the CV tab's
-            % near-simultaneous check reads; display only
+            % The 2D map's IQR unsmoothed (the ratio's basis) and after the
+            % CV step's 3 x 3 median (what the CV tab's check reads)
             per = struct('roi_row', {}, 'view', {}, 'n_direct_faces', {}, 'iqr_direct_faces_ms', {}, ...
                 'n_map_px', {}, 'iqr_map_ms', {}, 'iqr_map_smoothed_ms', {}, 'ratio', {}, 'warn', {});
             iqr_of = @(x) diff(prctile(double(x), [25 75]));
@@ -2949,7 +2855,7 @@ classdef rabbit_rhythm_reproject < handle
             warnings = {};
             for k = 1:numel(p)
                 if p(k).warn
-                    % both 2D IQRs named
+                    % Both 2D IQRs named
                     warnings{end + 1} = sprintf(['WARN Activation  %s: directly seen faces spread %d ms (IQR) ' ...
                         'against %d ms in its 2D map as projected (unsmoothed; %s ms after the CV step''s 3%s3 ' ...
                         'median)'], ...
@@ -3024,9 +2930,8 @@ classdef rabbit_rhythm_reproject < handle
 
         function mesh = read_ply_mesh(path)
             %READ_PLY_MESH read_ply_mesh_file, remembered while the file is unchanged
-            % The Reconstruction tab reads the same PLYs many times when a
-            % run is selected (24 reads, 23 s, 3 Dec 2026). The last 8 files
-            % read are kept, keyed by path, modification time and size.
+            % Selecting a run reads the same PLYs many times; the last 8
+            % are kept, keyed by path, size and modification time
             persistent cache
             if isempty(cache), cache = struct('key', {}, 'mesh', {}); end
             d = dir(path);
@@ -3390,9 +3295,7 @@ classdef rabbit_rhythm_reproject < handle
             % centroid through the same camera, shift and scale as the
             % values). The views of an OVERLAP or EDGE face are combined as
             % the weighted mean of their unit directions, with the weights
-            % of the speed: each view's vector and weight from dir_series
-            % (WEIFR's matrix, the same as the speed's). method names the
-            % projection in the summary.
+            % of the speed (dir_series)
             % D: nFaces x 3, NaN where none; rec: the manifest record;
             % n_used: nFaces x 1, the views that gave a direction; w_used:
             % nFaces x nViews, their weights (summing to 1 per face).
@@ -3504,11 +3407,7 @@ classdef rabbit_rhythm_reproject < handle
                 bounds, rotation, flip_rows, flip_lr, flip_ud, mv_op, order)
             %% Faces whose projected activation is above the CV map's cut: no CV
             % cut: struct('map', the activation canvas the CV map was made
-            % from, 'cut_ms', its cut). The activation map is projected
-            % map only, as the speed was (same split and flips, through
-            % the speed's own WEIFR operator mv_op); an assigned face whose
-            % activation is above cut_ms is made unassigned in the speed
-            % (mask false, value 0, the outputs' convention).
+            % from, 'cut_ms', its cut), projected through the speed's operator
             % rec: what was done, [] when no cut applies (none asked for,
             % not finite, or a map of another size), so nothing changes.
             rec = [];
@@ -3580,7 +3479,7 @@ classdef rabbit_rhythm_reproject < handle
         function d = lift_direction(Jx, Jy, n, v)
             %% The direction in a plane whose image is a given image vector
             % Jx, Jy: N x 3 gradients of the image x and y at a point of the
-            % plane (rabbit_multiview_projection.jacobian); n: N x 3 plane normals; v: N x 2
+            % plane (rabbit_multiview_projection.jacobian); n: N x 3 normals; v: N x 2
             % image CV vectors [vx vy]. With t1, t2 a basis of the plane, A =
             % [Jx; Jy] * [t1 t2] maps a plane direction to the image. The
             % image CV vector of the Bayly fit lies along the gradient of
@@ -3688,10 +3587,8 @@ classdef rabbit_rhythm_reproject < handle
 
         function [w, src] = outlier_window(p)
             %% The beat window of the outlier filter: OutlierWindowMs, or from the record
-            % 'auto' (default): 0 to the pacing cycle when one was given
-            % (PacingCycleMs; the activation times run from the start of
-            % the averaged window or the earliest activation), else none.
-            % [lo hi]: that window. 'none' or []: no window.
+            % 'auto' (default): 0 to PacingCycleMs when given, else none;
+            % [lo hi]: that window; 'none' or []: none
             w = [];
             src = 'none';
             x = p.OutlierWindowMs;
@@ -3800,8 +3697,7 @@ classdef rabbit_rhythm_reproject < handle
             % activation_auto records whether the activation range is the
             % app's own automatic one (app_limits_are_auto): then Visualise
             % uses its own auto range instead
-            % (the limits kept with the activation map while another map
-            % type is shown, rabbit_apd_map.activation_of)
+            % (kept with the activation map while another type is shown)
             lim = struct('activation', [], 'cv', []);
             try
                 [~, ~, act_lim] = rabbit_apd_map.activation_of(app);
@@ -3888,20 +3784,14 @@ classdef rabbit_rhythm_reproject < handle
         function [out, op] = project_views_multiview(views, cam, view_cam, pts, cells, centroids, ...
                 norms, p, scales, min_edge_edge, quantity, frame_fn, n_t, empty_frames, cv_views)
             %% Project per-view maps (and frames) with rabbit_multiview_projection
-            % Inputs:
-            %   views - per-view maps in the cameras' orientation
-            %   p - run()'s options; frame_fn(t), n_t - OM frames; empty_frames
-            %   cv_views - the CV vectors per view ({} without)
-            % Outputs:
-            %   out - dataProj, mask, viewi, series, dir_series, spread, face_class, record
-            %   op - the operator, reused for every quantity
+            % views in the cameras' orientation; p: run()'s options; op is
+            % reused for every quantity
             t0 = tic;
             nv = numel(views);
             [shifts_, scales_] = rabbit_rhythm_reproject.check_shifts_scales(nv, p.Shifts, scales);
             op = p.MultiviewOperator;
-            % Each view's isolated late pixels are left out of the projection
-            % (decided on the activation map; a quantity projected with its
-            % operator leaves out the same pixels through it)
+            % Each view's isolated late pixels are left out (decided on the
+            % activation map; other quantities inherit it through the operator)
             tissue = {};
             out_rec = [];
             if isempty(op) && strcmp(quantity, 'activation') && logical(p.OutlierFilter)
@@ -3931,7 +3821,6 @@ classdef rabbit_rhythm_reproject < handle
                     opts.PixelWeights = rabbit_multiview_projection.snr_weights(frame_fn, n_t, nv);
                 end
                 % Registration needs the segmentation: the map's own pixels lie a pixel or two inside the outline
-                % and need not cover it, so without one the shifts stay as given
                 reg = [];
                 if logical(p.Register) && isfield(p, 'RegisterViews') && ~isempty(p.RegisterViews)
                     reg_opts = opts;
@@ -3975,8 +3864,7 @@ classdef rabbit_rhythm_reproject < handle
             t2 = tic;
             if ~isempty(frame_fn) && n_t > 0
                 series = nan(size(cells, 1), n_t);
-                % Every frame through the activation's final matrix (its
-                % views and leave-one-out drops); no frame decides its own
+                % Every frame through the activation's final matrix
                 for t = 1:n_t
                     if ~isempty(empty_frames) && empty_frames(t), continue; end
                     s = op.M * rabbit_multiview_projection.stack(op, frame_fn(t));
@@ -4224,8 +4112,7 @@ classdef rabbit_rhythm_reproject < handle
                 m.method_note = result.method_note;
             end
             if isfield(result, 'weifr')
-                % The method by name, with its settings and what it did
-                % (the per-face dropped views stay in the confidence file)
+                % The per-face dropped views stay in the confidence file
                 m.method_name = result.weifr.display_name;
                 m.weifr = rmfield(result.weifr, 'dropped_view');
             end
@@ -4273,8 +4160,7 @@ classdef rabbit_rhythm_reproject < handle
             if isfield(result, 'cv_direction')
                 m.cv_direction = result.cv_direction; % method and approximations
             end
-            % Each view's directly seen faces
-            % against its 2D map (activation only; display only)
+            % Each view's directly seen faces against its 2D map (display only)
             if isfield(result, 'activation_consistency') && isstruct(result.activation_consistency)
                 m.activation_consistency = result.activation_consistency;
             end

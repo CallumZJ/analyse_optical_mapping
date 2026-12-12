@@ -74,8 +74,8 @@ classdef rabbit_calibration
         % Beyond these the sparse rig is not the calibrated rig and the
         % Sparse model step fails (the gates above only decide mm scaling)
         GROSS_MISFIT = struct('max_angle_difference_deg', 10, 'max_baseline_spread_percent', 5);
-        % Outer view turns: a roll within 60 degrees of 0 or 180 decides
-        % the turn; none is decided for axes more than 150 degrees apart
+        % Outer View turns: a roll within 60 degrees of 0 or 180 decides the
+        % turn; none for optical axes more than 150 degrees apart
         TURN_GATE = struct('max_roll_from_turn_deg', 60, 'max_axis_angle_deg', 150);
         TARGET_TYPES = {'PuzzleBoardCube', 'Ccube'};
     end
@@ -993,7 +993,7 @@ end
                             txt{end+1} = rabbit_calibration.position_line(r(k)); %#ok<AGROW>
                         end
                     end
-catch
+                catch
                 end
             end
         end
@@ -1322,11 +1322,9 @@ catch
 
         function [roll, axis_deg] = outer_roll(c)
             %% Roll of each outer camera about its optical axis against its inner neighbour (degrees)
-            % Left: View1 against View2; right: View4 against View3. The
-            % neighbour is swung onto the outer axis by the smallest rotation;
-            % what is left is the roll: about 0 when both views are the same
-            % way up, about 180 when one is upside down. axis_deg: angle
-            % between the optical axes (the swing is undefined near 180)
+            % View1 against View2, View4 against View3: the neighbour swung onto
+            % the outer axis leaves the roll (0 same way up, 180 upside down);
+            % axis_deg: angle between the optical axes (no swing near 180)
             pairs = [1 2; 4 3];
             roll = zeros(1, 2); axis_deg = zeros(1, 2);
             for j = 1:2
@@ -1351,10 +1349,8 @@ catch
 
         function T = calibration_turns(cal_dir, R)
             %% The outer views' turns (0 / 180) from the chosen calibration's cameras
-            % The calibration's outer views are flipped left-right, the sparse
-            % build's turn 0, so a roll near 0 means turn 0 and near 180 turn
-            % 180. T.turns: [left right], NaN where the calibration does not
-            % decide. T.why: {left, right}, what decided each.
+            % The calibration's outer Views are flipped left-right, the sparse
+            % build's turn 0; T.turns [left right], NaN where not decided
             g = rabbit_calibration.TURN_GATE;
             T = struct('calibration_id', '', 'turns', [NaN NaN], 'roll_deg', [NaN NaN], ...
                 'axis_deg', [NaN NaN], 'why', {{'', ''}});
@@ -1364,7 +1360,7 @@ catch
                 spec = rabbit_calibration.read_json(fullfile(cal_dir, 'spec.json'));
                 T.calibration_id = char(rabbit_calibration.opt(spec, 'calibration_id', T.calibration_id));
             catch
-                % no readable spec: the folder name stays
+                % No readable spec: the folder name stays
             end
             [ok, err, c] = rabbit_calibration.read_result(cal_dir);
             if ~ok

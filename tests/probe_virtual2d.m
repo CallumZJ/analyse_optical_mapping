@@ -7,9 +7,8 @@ function probe_virtual2d
 %   OM_V2D_REAL     the real run folder
 %   OM_V2D_VIRTUAL  the virtual run folder
 %   OM_V2D_EXPECT   optional JSON file with the published n, D_ms, U_ms, C_ms
-% Unset: prints SKIP and returns. The two runs are only read: V4-V7 work
-% on copies under tempdir (the real run's mesh3d folder, the virtual
-% run's om2d.mat)
+% Unset: prints SKIP and returns. The runs are only read; V4-V7 work on
+% copies under tempdir
 %   V1 compare runs on the two runs; more than 1000 shared pixels
 %   V2 n, D_ms, U_ms, C_ms equal the expected ones (n exact, the rest
 %      within 1e-9 ms); not run without OM_V2D_EXPECT
@@ -24,10 +23,9 @@ function probe_virtual2d
 %      saves its numbers as CSV; it closes
 %   V7 the maps of Raw to 2D, Raw to 3D and 3D to 2D: three rows on one
 %      colour scale, Raw to 3D the mesh through each View's camera on white
-%      (grey inside, black atria cut), View1..View4 over their columns
-%      (align_3d.mat), the
-%      popup switches to activation; every visual of the tab saves PNG,
-%      PDF and CSV; the Views shown View1..View4 from left to right
+%      (grey inside, black atria cut), View1..View4 left to right over
+%      their columns (align_3d.mat); the popup switches to activation;
+%      every visual of the tab saves PNG, PDF and CSV
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_virtual2d"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);

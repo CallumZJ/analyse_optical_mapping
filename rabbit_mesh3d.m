@@ -2,41 +2,27 @@ classdef rabbit_mesh3d
     %% 3D processing engine: the app's 2D steps redone on the mesh surface
     % Collin Snitchler
     % 07.12.2026
-    % Purpose: functions with no UI (and no files except source_reader)
-    %          that project the raw frames onto the mesh with the WEIFR
-    %          operator (rabbit_multiview_projection) and redo the recorded
-    %          2D steps on the surface. Pixel sizes become mm from the
-    %          operator's own cameras. rabbit_mesh3d_stage runs them in
-    %          order.
+    % Purpose: no-UI functions that project the raw frames onto the mesh with
+    %          the WEIFR operator (rabbit_multiview_projection) and redo the
+    %          recorded 2D steps on the surface; rabbit_mesh3d_stage runs them
     % Terms:
-    %   WEIFR   the multi-view weighted projection (rabbit_multiview_projection)
-    %   op0     the WEIFR operator of the 2D activation map, built before
-    %           leave-one-out, so its weights are not changed by it
-    %   F0      a pixel's resting (baseline) level; the Views are blended
-    %           by F/F0 so that no View counts more for being brighter
-    %   rim     the faces with data next to a face without data, or open
+    %   op0     the 2D map's WEIFR operator, built before leave-one-out
+    %   F0      a pixel's resting level; Views blend by F/F0 so none counts
+    %           more for being brighter
+    %   rim     faces with data next to a face without data, or open
     %   lineage the steps a stack went through, as Undo keeps them
-    %   source set  the files of one run (3D, or its 2D cross-check)
     % Conventions:
-    %   - Face arrays are n_faces long (every face of the mesh); faces without
-    %     data are NaN. Series X are n_faces x T, single.
-    %   - The operator frame: each ROI row's view cut from the source frame
-    %     (region_bounds_src), then FlipRows, left-right, up-down, as
-    %     rabbit_rhythm_reproject.cv_split_flip. Arrays are indexed by ROI
-    %     row; labels use View1..View4 (rabbit_om_recipe.view_of_row).
-    %   - geo: struct with bounds (or region_bounds_src, N x 4 [r1 c1 r2
-    %     c2] in ROI row order), flip_rows (1 x N logical), view_flips (1 x N
-    %     cell of 'none'/'lr'/'ud'/'lrud') and src_hw ([H W] of the source
-    %     frame; needed for linear source indices only).
-    %   - Discs: the faces with data within Euclidean distance r of a face's
-    %     centroid, on the same side (n_j . n_i > cos_min). On a sphere the
-    %     surface within chord distance r has area pi r^2 exactly
-    %     (Archimedes), so a disc of r = sqrt(A/pi) has the 2D window's
-    %     area A. Weights area x kernel, renormalised over faces with data.
-    %   - Pixel sizes (pixel_sizes): pp, the smoothing class (2D pixel
-    %     count matched on tilted tissue), and pm, the physical class (mm).
-    %   - progress: @(frac, msg) returning true to go on; false stops with
-    %     the error rabbit_mesh3d:cancelled.
+    %   - Face arrays are n_faces long, NaN without data; series are n_faces x T, single
+    %   - Operator frame: each ROI row's view cut from the source frame, then
+    %     FlipRows, left-right, up-down (cv_split_flip); indexed by ROI row,
+    %     labelled View1..View4
+    %   - geo: bounds (or region_bounds_src, N x 4 [r1 c1 r2 c2]), flip_rows,
+    %     view_flips ('none'/'lr'/'ud'/'lrud'), src_hw ([H W], linear indices only)
+    %   - Discs: data faces within distance r on the same side (n_j . n_i > cos_min);
+    %     on a sphere chord distance r bounds area pi r^2 (Archimedes), so
+    %     r = sqrt(A/pi) matches the 2D window's area A
+    %   - Pixel sizes: pp smoothing class (2D pixel count on tilted tissue), pm physical (mm)
+    %   - progress: @(frac, msg) returning false stops with rabbit_mesh3d:cancelled
 
     properties (Constant)
         CHUNK_FRAMES = 64;        % frames per projection chunk
@@ -62,8 +48,8 @@ classdef rabbit_mesh3d
             cr = cross(v2 - v1, v3 - v1, 2);
             twice_area = vecnorm(cr, 2, 2);
             c = (v1 + v2 + v3) / 3;
-            % One sign for the whole mesh: positive signed volume about the
-            % mean of its vertices (a per-face centroid rule is wrong on folds)
+            % One sign for the whole mesh from its signed volume (a per-face
+            % centroid rule is wrong on folds)
             ctr = mean(pts(unique(faces(:)), :), 1);
             vol = sum(sum((v1 - ctr) .* cr, 2)) / 6;
             sgn = 1;
@@ -71,7 +57,7 @@ classdef rabbit_mesh3d
             n = zeros(n_faces, 3);
             has_normal = twice_area > 0;
             n(has_normal, :) = sgn * cr(has_normal, :) ./ twice_area(has_normal);
-            % Vertex normals: area-weighted face normals; zero ones guarded
+            % Vertex normals area-weighted
             n_vertices = size(pts, 1);
             vn = zeros(n_vertices, 3);
             for a = 1:3
@@ -105,7 +91,7 @@ classdef rabbit_mesh3d
                 end
                 [~, dist_open] = knnsearch(P, c);
             end
-            % Data faces on the rim of the data (next to a face without data, or open)
+            % Data faces on the rim
             no_data = ~has_data;
             data_edge = has_data & (open_edge | (adj * double(no_data)) > 0);
             G = struct();
@@ -127,15 +113,13 @@ classdef rabbit_mesh3d
             G.sign = sgn;
             G.tree = [];
             if ~isempty(G.idx)
-                G.tree = KDTreeSearcher(c(G.idx, :));   % the neighbour search of every disc
+                G.tree = KDTreeSearcher(c(G.idx, :));
             end
         end
 
         function nb = disc(G, r_mm, cos_min)
             %% Neighbours per face with data: within r (scalar or per face) and on the same side
-            % nb.i: centre face, nb.j: neighbour face (global numbers, self
-            % included), nb.d: distance (mm); nb.r, nb.n: radius and count
-            % per face (n_faces x 1)
+            % nb.i centre, nb.j neighbour (self included), nb.d (mm); nb.r, nb.n per face
             if nargin < 3 || isempty(cos_min), cos_min = 0; end
             n_faces = G.nF;
             r = rabbit_mesh3d.per_face(r_mm, n_faces);
@@ -170,14 +154,13 @@ classdef rabbit_mesh3d
                     s = rabbit_mesh3d.per_face(sigma_mm, n_faces);
                     si = s(nb.i);
                     g = exp(-nb.d .^ 2 ./ (2 * si .^ 2));
-                    g(isinf(si)) = 1;                       % uniform limit
+                    g(isinf(si)) = 1;   % uniform limit
                     g(~(si > 0)) = double(nb.d(~(si > 0)) == 0);   % no smoothing: self only
                     w = w .* g;
                 case 'box'   % area weights only
                 otherwise
                     error('rabbit_mesh3d:BadKernel', 'Kernel kind must be ''gauss'' or ''box''.');
             end
-            % Rows renormalised to sum 1
             K = sparse(nb.i, nb.j, w, n_faces, n_faces);
             rs = full(sum(K, 2));
             rs_inv = zeros(n_faces, 1);
@@ -212,8 +195,6 @@ classdef rabbit_mesh3d
 
         function Y = disc_median(G, X, r_mm)
             %% Area-weighted median over each face's disc (every column of X); NaN where no value
-            % Equal weights give MATLAB's median (the two middle values
-            % averaged when the half falls between them)
             n_faces = G.nF;
             T = size(X, 2);
             nb = rabbit_mesh3d.disc(G, r_mm, 0);
@@ -248,9 +229,7 @@ classdef rabbit_mesh3d
 
         function v = kernel2d_variance(type, n, sigma)
             %% Per-axis variance (px^2) of the app's renormalised 2D kernel
-            % Gaussian: the app's meshgrid(fix(-n/2):fix(n/2)) grid
-            % (n = 3, sigma = 0.5: 0.214); box (and median, for the record):
-            % n x n uniform, (n^2 - 1)/12
+            % Gaussian on the app's fix(-n/2):fix(n/2) grid (n = 3, sigma = 0.5: 0.214); box (n^2 - 1)/12
             n = rabbit_mesh3d.num(n);
             switch lower(char(type))
                 case {'gaussian', 'gauss'}
@@ -266,9 +245,8 @@ classdef rabbit_mesh3d
 
         function s = gauss_sigma_for_variance(var_mm2, r_mm)
             %% Sigma of the isotropic Gaussian, cut at radius r, whose per-axis variance is var (per face)
-            % Per-axis variance of a 2D Gaussian kept within r:
-            % sigma^2 - (r^2/2) / (exp(r^2/(2 sigma^2)) - 1); it rises with
-            % sigma to r^2/4 (uniform disc). var at or above that: Inf
+            % Truncated variance sigma^2 - (r^2/2) / (exp(r^2/(2 sigma^2)) - 1) rises
+            % to r^2/4 (uniform disc); var at or above that gives Inf
             n = max(numel(var_mm2), numel(r_mm));
             v = double(var_mm2(:)); if isscalar(v), v = repmat(v, n, 1); end
             r = double(r_mm(:)); if isscalar(r), r = repmat(r, n, 1); end
@@ -296,14 +274,9 @@ classdef rabbit_mesh3d
 
         function px = pixel_sizes(op0, G)
             %% Per face and View: mm per unbinned OM pixel from the operator's cameras; two classes
-            % p_fv = z_fv scale_v / f_v (op0's weights, never post-LOO);
-            % pp = sum_v w p / sqrt(max(cos theta, cos 75 deg)) (smoothing);
-            % a pixel seen at tilt theta covers p^2/cos(theta) of tissue, so
-            % a 2D n x n kernel's area needs p/sqrt(cos theta) per pixel;
-            % capped at 75 deg, where 1/cos grows without bound at the limb
-            % pm = sum_v w p (physical); var_op = per-axis second moment of
-            % op0's row of the face (pixel centres x p, plus p^2/12), frontal;
-            % var_op_pp = the same in the smoothing class (each View's / cos)
+            % p_fv = z scale / f; pm = sum_v w p; pp = sum_v w p / sqrt(cos theta), as a
+            % pixel at tilt theta covers p^2/cos(theta) of tissue (capped at 75 deg, the limb);
+            % var_op = per-axis second moment of op0's row (plus p^2/12), var_op_pp the same / cos
             n_faces = G.nF;
             w0 = op0.weights;
             nv = size(w0, 2);
@@ -325,7 +298,7 @@ classdef rabbit_mesh3d
                 use = w0(:, v) > 0;
                 p(use, v) = pv(use);
                 z(use, v) = zv(use);
-                % Spread of the pixels feeding each face, in this View
+                % Spread of the pixels feeding each face
                 [i, j, s] = find(op0.S{v});
                 nr = op0.sizes{v}(1);
                 rr = mod(j - 1, nr) + 1;
@@ -372,9 +345,7 @@ classdef rabbit_mesh3d
 
         function rd = source_reader(source)
             %% rd(idx) -> frames (H x W x n double) as the app loaded them; idx index the loaded range
-            % Checks bytes, mtime and frame1_sha when recorded; FITS only
-            % (with the app's _X*.fits parts), rows flipped as the app
-            % (flip(., 1)), polarity as recorded (max - x)
+            % Checks bytes, mtime and frame1_sha when recorded; FITS (and _X*.fits parts) only
             file = char(source.file);
             if ~isfile(file)
                 error('rabbit_mesh3d:SourceMissing', 'The recording file was not found: %s', file);
@@ -450,14 +421,14 @@ classdef rabbit_mesh3d
                     rows = b(k, 1):b(k, 3);
                     cols = b(k, 2):b(k, 4);
                     m = zeros(numel(rows), numel(cols));
-                    for a = 1:32:numel(rows)   % 32 rows at a time to limit memory
+                    for a = 1:32:numel(rows)   % 32 rows at a time for memory
                         rr = a:min(numel(rows), a + 31);
                         m(rr, :) = median(double(rd_or_raw(rows(rr), cols, idx)), 3);
                     end
                     F0{k} = rabbit_mesh3d.flip_view(m, fr(k), vf{k});
                 end
             else
-                % A reader gives whole frames: keep the views' pixels of every frame
+                % A reader gives whole frames
                 sz = cell(1, n);
                 for k = 1:n, sz{k} = [b(k, 3) - b(k, 1) + 1, b(k, 4) - b(k, 2) + 1]; end
                 np = cellfun(@prod, sz);
@@ -477,7 +448,7 @@ classdef rabbit_mesh3d
                         rr = a:min(np(k), a + 19999);
                         m(rr) = median(double(A(off(k) + rr, :)), 2);
                     end
-                    F0{k} = reshape(m, sz{k});   % already in the operator frame (a flip keeps the size)
+                    F0{k} = reshape(m, sz{k});   % already in the operator frame
                 end
             end
         end
@@ -486,10 +457,7 @@ classdef rabbit_mesh3d
 
         function Mb = blend_matrix(op, F0, geo, dark) %#ok<INUSL>
             %% M' = sum_v diag(w_fv F0_f / F0_fv) S_v: each View counts by its WEIFR weight, not its brightness
-            % F0_fv = S_v row . (F0 - D_v) (the View's mean baseline over the
-            % face above its dark level D_v), F0_f = sum_v w_fv F0_fv; F0
-            % floored at 1 % of the View's median. A one-View face keeps
-            % factor 1. dark: 1 x nv counts, or omitted (view_baselines)
+            % F0_fv = S_v row . (F0 - D_v), F0_f = sum_v w_fv F0_fv; dark: 1 x nv counts or omitted
             if nargin < 4, dark = []; end
             nv = numel(op.S);
             n_faces = size(op.weights, 1);
@@ -511,10 +479,10 @@ classdef rabbit_mesh3d
             Mb = struct();
             Mb.M = [parts{:}];
             Mb.weights = w;
-            Mb.factor = eq;                 % F0_f / F0_fv (1 on one-View faces)
+            Mb.factor = eq;   % F0_f / F0_fv (1 on one-View faces)
             Mb.F0_fv = F0fv;
             Mb.F0_f = F0f;
-            Mb.F0pix = F0pix;               % F0 - D, floored
+            Mb.F0pix = F0pix;   % F0 - D, floored
             Mb.dark = D;
             Mb.dark_note = dnote;
             Mb.offsets = op.offsets;
@@ -526,10 +494,8 @@ classdef rabbit_mesh3d
 
         function [F0pix, D, note] = view_baselines(op, F0, dark)
             %% Each View's F0 above its dark level, floored at 1 % of its median (the blend's factors)
-            % D_v (counts): given, or the 5th percentile of F0 over the
-            % pixels the operator does not use (the background), when there
-            % are >= 100 of them and it is below 0.8 x the used pixels'
-            % median F0; else 0. The series keep D: it is constant in time
+            % D_v (counts): given, else the background's 5th percentile F0 if dark enough,
+            % else 0; the series keep D as it is constant in time
             nv = numel(op.S);
             F0pix = cell(1, nv);
             D = zeros(1, nv);
@@ -545,7 +511,7 @@ classdef rabbit_mesh3d
                     bg = f0(~used & isfinite(f0));
                     fu = f0(used & isfinite(f0));
                     how{v} = 'none (too few background pixels)';
-                    if numel(bg) >= 100 && ~isempty(fu)   % background pixels needed for a dark level
+                    if numel(bg) >= 100 && ~isempty(fu)
                         d = prctile(bg, rabbit_mesh3d.DARK_PRCTILE);
                         if d > 0 && d < 0.8 * median(fu)
                             D(v) = d;
@@ -590,7 +556,7 @@ classdef rabbit_mesh3d
             faces = faces(:);
             nv = numel(op.S);
             w = op.weights(faces, :);
-            F0pix = rabbit_mesh3d.view_baselines(op, F0, []);   % the blend's own (same dark level)
+            F0pix = rabbit_mesh3d.view_baselines(op, F0, []);   % same dark level as the blend
             F0fv = zeros(numel(faces), nv);
             for u = 1:nv
                 F0fv(:, u) = op.S{u}(faces, :) * F0pix{u};
@@ -620,12 +586,9 @@ classdef rabbit_mesh3d
 
         function fp = footprint(op, G, src_px_per_row, geo)
             %% ROI / seed footprint: faces and pixel-equal weights from the operator's coverage
-            % src_px_per_row{v}: the source pixels in ROI row v (linear
-            % indices into the source frame, needing geo.src_hw, or n x 2
-            % [row col]). w_f = sum_p area_f Sraw_v(f,p) / sum_f'
-            % area_f' Sraw_v(f',p): each pixel counts once, spread over the
-            % surface it sees. Rows are summed (overlap counted twice, as
-            % the 2D ROI mean). fp.area_mm2: the surface inside the pixels
+            % src_px_per_row{v}: linear source indices (needs geo.src_hw) or n x 2 [row col];
+            % each pixel counts once, spread over the surface it sees; overlapping rows
+            % count twice, as the 2D ROI mean
             n_faces = G.nF;
             wsum = zeros(n_faces, 1);
             cover = zeros(n_faces, 1);
@@ -669,8 +632,6 @@ classdef rabbit_mesh3d
 
         function B = backprojection(op, G, v)
             %% ROI row v's back-projection: B (npix x n_faces) = Sraw_v' x face area (visible faces only)
-            % A face quantity val lands on View v's operator-frame pixels as
-            % (B * val) ./ (B * finite) (backproject_image)
             Sr = rabbit_mesh3d.sraw_of(op, G, v);
             B = struct('B', (spdiags(G.area, 0, G.nF, G.nF) * Sr)', 'size', op.sizes{v}, 'row', v);
         end
@@ -690,15 +651,12 @@ classdef rabbit_mesh3d
 
         function [X, step_log] = pre_average(X, steps, G, px, ctx)
             %% The recorded steps up to Average beats, one by one, on the surface
-            % steps: om_recipe steps (step, params, binning_before, fps, ...)
-            % ctx (optional fields): clip_at_source (the clip was applied to
-            % the projected frames), progress. step_log: one entry per step
-            % (step, two_d, three_d, substituted)
+            % ctx (optional): clip_at_source, progress; step_log: step, two_d, three_d, substituted
             if nargin < 5 || isempty(ctx), ctx = struct(); end
             clip_src = isfield(ctx, 'clip_at_source') && logical(ctx.clip_at_source);
             progress = [];
             if isfield(ctx, 'progress'), progress = ctx.progress; end
-            % Typed empty struct, so step_log(end + 1) keeps the entry's fields
+            % Typed empty struct so step_log(end + 1) keeps the fields
             step_log = rabbit_mesh3d.log_entry('', '', '', false);
             step_log(1) = [];
             first_bin = true;
@@ -739,9 +697,7 @@ classdef rabbit_mesh3d
                     case 'bin'
                         bb = rabbit_mesh3d.num(rabbit_mesh3d.field_or(pr, 'b', 2));
                         vb = rabbit_mesh3d.binning_variance(bb);
-                        % Target: the binned pixel's tissue variance (imresize
-                        % row, plus the pixel's own box on the first bin) less
-                        % the operator's, both in the smoothing class
+                        % Binned pixel's tissue variance less the operator's (smoothing class)
                         if first_bin
                             vop = rabbit_mesh3d.field_or(px, 'var_op_pp', px.var_op);
                             vf = max(0, vb * (px.pp * b) .^ 2 + px.pp .^ 2 / 12 - vop);
@@ -788,14 +744,13 @@ classdef rabbit_mesh3d
 
         function [Xa, t] = average_beats(X, beats, fps_before)
             %% Beat averaging as beat_averaging.mlapp: doubled frame rate, windows from the 2D beats, nanmean
-            % beats: starts_final (on the final axis), L, n_doublings, and
-            % kept (indices into starts_final) or first_beat, last_beat,
-            % ap_length, deleted_beats. t: seconds from the window start
+            % beats: starts_final, L, n_doublings, and kept or first_beat, last_beat,
+            % ap_length, deleted_beats; t (s) from the window start
             Y = X;
             nd = rabbit_mesh3d.field_or(beats, 'n_doublings', 0);
             for d = 1:nd
                 T = size(Y, 2);
-                Y = interp1(1:T, single(Y)', 1:0.5:T + 1, 'linear')';   % NaN after the last frame, as the app
+                Y = interp1(1:T, single(Y)', 1:0.5:T + 1, 'linear')';   % NaN after the last frame, as the app does
             end
             starts = double(beats.starts_final(:)');
             if isfield(beats, 'kept') && ~isempty(beats.kept)
@@ -822,7 +777,7 @@ classdef rabbit_mesh3d
             end
             fps_after = fps_before * 2 ^ nd;
             if isfield(beats, 'fps_after') && ~isempty(beats.fps_after), fps_after = double(beats.fps_after); end
-            t = 0:1 / fps_after:(L - 1) / fps_after;   % the app's time vector after averaging
+            t = 0:1 / fps_after:(L - 1) / fps_after;
         end
 
         function [X, step_log] = on_average(Xa, steps, last_idx, G, px)
@@ -854,8 +809,7 @@ classdef rabbit_mesh3d
 
         function V = normalise(X, code)
             %% The app's normalisations per face: 1 none, 2 global, 3 local, 4 global mean, 6 time average
-            % 7 (reference) and others: local. Faces without data stay NaN
-            % 6 gives n_faces x 1, a still image as in the 2D app
+            % Others local; 6 gives n_faces x 1, a still image as in 2D
             data = any(isfinite(X), 2);
             Xd = double(X(data, :));
             switch code
@@ -899,11 +853,8 @@ classdef rabbit_mesh3d
 
         function [act, info] = activation(V, seed_sig, method, percent, fps, interp_factor, rmp_method)
             %% Activation per face by the app's method (df/dt, peak, cross-correlation, mid-point)
-            % V: faces x L, locally normalised averaged series. act (ms):
-            % df/dt and peak from the window start; cross-correlation the
-            % delay against the seed (seed = 0); mid-point the crossing
-            % time. zero() sets the map's zero. info keeps what the APD
-            % needs (start_indices, the app's activation_times, index_shift)
+            % V: faces x L, locally normalised; act (ms) from the window start, or the delay
+            % against the seed for cross-correlation; zero() sets the map's zero
             if nargin < 6 || isempty(interp_factor), interp_factor = 10; end
             if nargin < 7 || isempty(rmp_method), rmp_method = 1; end
             m = rabbit_mesh3d.method_name(method);
@@ -925,7 +876,7 @@ classdef rabbit_mesh3d
                     [any_hit, s] = max(hit, [], 2);
                     s = double(s);
                     s(~any_hit) = NaN;
-                    % +-10 samples and 1000 points, as generate_map case 1
+                    % +/-10 samples and 1000 points, as generate_map
                     for f = find(isfinite(s) & s ~= 1)'
                         a = max(1, s(f) - 10);
                         z = min(L - 1, s(f) + 10);
@@ -938,7 +889,7 @@ classdef rabbit_mesh3d
                     info.act_app = act;
                 case 'peak'   % generate_map case 2
                     [~, ai] = max(V, [], 2);
-                    % +-10 samples and 10000 points, as generate_map case 2
+                    % +/-10 samples and 10000 points, as generate_map
                     for f = find(any(isfinite(V), 2) & ai ~= 1)'
                         delta1 = 10; delta2 = 10;
                         if ai(f) - delta1 <= 0, delta1 = ai(f) - 1; end
@@ -949,7 +900,7 @@ classdef rabbit_mesh3d
                         [~, im] = max(polyval(pf, tf));
                         act(f) = 1000 * tf(im);
                     end
-                    % The app has no start index after the peak method; the peak is used
+                    % The app has no start index after peak; use the peak
                     si = double(ai);
                     si(~isfinite(act)) = NaN;
                     info.act_app = act;
@@ -968,11 +919,11 @@ classdef rabbit_mesh3d
                         end
                         delay(g) = finddelay(up, U);
                     end
-                    act = 1000 * delay * dt / interp_factor;          % vs the seed (the seed: 0)
+                    act = 1000 * delay * dt / interp_factor;   % vs the seed
                     mn = min(act);
-                    act_app = act - mn;                                % the app's map (0 = earliest)
+                    act_app = act - mn;   % the app's map (0 = earliest)
                     si = round(act_app / (1000 * dt));
-                    seed_si = round((0 - mn) / (1000 * dt));           % the seed against itself: delay 0
+                    seed_si = round((0 - mn) / (1000 * dt));   % the seed against itself: delay 0
                     ish = ss - seed_si;
                     si = si + ish;
                     info.seed_start_index = ss;
@@ -1015,10 +966,7 @@ classdef rabbit_mesh3d
 
         function [act, zrec] = zero(act, info, map_step, seed_fp)
             %% The map's zero: seed-anchored to the 2D map (cross-correlation, mid-point) or the window start
-            % map_step: act2d_at_seed (the 2D map at the seed when the map
-            % was made), zero (rabbit_activation_zero record) and/or
-            % new_zero_ms (the sum of New zero since). zrec.zero_offset_ms:
-            % map value + offset = time in the averaged beat (ms)
+            % zrec.zero_offset_ms: map value + offset = time in the averaged beat (ms)
             if nargin < 4, seed_fp = []; end
             nz = 0;
             if isfield(map_step, 'zero') && isstruct(map_step.zero) && isfield(map_step.zero, 'new_zero_ms')
@@ -1034,7 +982,7 @@ classdef rabbit_mesh3d
             switch info.method
                 case {'cross-correlation', 'mid-point'}
                     if strcmp(info.method, 'cross-correlation')
-                        seed_val = 0;                                  % the delay against the seed itself
+                        seed_val = 0;   % the delay against the seed itself
                     elseif ~isempty(seed_fp) && ~isempty(seed_fp.face)
                         s = raw(seed_fp.face);
                         ok = isfinite(s);
@@ -1080,10 +1028,8 @@ classdef rabbit_mesh3d
         end
 
         function [apd_ms, m] = apd_trace(v, t_s, act_beat_ms, index_shift_s, apd_percent, rmp_method, start_index)
-            %% APD<p> of ONE trace, with its marks (rest, amp, amp_level, t_act, t_end; ms)
-            % t_act = act_beat_ms + 1000 index_shift_s (the app's APD
-            % origin). start_index: the app's start index; default the
-            % sample at t_act
+            %% APD<p> of one trace, with its marks (rest, amp, amp_level, t_act, t_end; ms)
+            % start_index defaults to the sample at t_act
             v = double(v(:)');
             t_s = double(t_s(:)');
             fps = 1 / (t_s(2) - t_s(1));
@@ -1295,8 +1241,7 @@ classdef rabbit_mesh3d
 
         function s = shift_ms(info)
             %% 1000 time(index_shift) for cross-correlation (the app's APD origin), else 0
-            % An index shift outside the window (2D would stop with an
-            % error) uses the time vector's own formula, 1000 (k - 1) / fps
+            % A shift outside the window (2D would stop) uses 1000 (k - 1) / fps
             s = 0;
             if strcmp(info.method, 'cross-correlation')
                 k = info.index_shift;
@@ -1334,7 +1279,7 @@ classdef rabbit_mesh3d
                 case 3 % Pre/post min: plus from the post-AP minimum to 50 ms after it
                     [~, min_postap_loc] = min(v(s:end));
                     min_postap_loc = min_postap_loc + s - 1;
-                    end_min_loc = min([min_postap_loc + ceil(0.05 * fps), L]);   % 50 ms after the post-AP minimum
+                    end_min_loc = min([min_postap_loc + ceil(0.05 * fps), L]);   % 50 ms
                     rest = mean(v([1:(s - pre), min_postap_loc:end_min_loc]), 'omitnan');
                 case 4 % Min: the trace's minimum
                     rest = min(v);
@@ -1552,7 +1497,7 @@ classdef rabbit_mesh3d
                     tf = abs(datenum(t) - dn) < 2 / 86400; %#ok<DATNM>
                 end
             catch
-                tf = true;   % a date that cannot be read is not checked (bytes and frame 1 still are)
+                tf = true;   % unreadable date not checked (bytes and frame 1 still are)
             end
         end
 

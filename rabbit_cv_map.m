@@ -384,8 +384,7 @@ classdef rabbit_cv_map
 
         function after_new_zero(app, was_current, v)
             %% New zero (v ms) does not change the CV map: one current before it stays current
-            % Its activation map's hash is taken again, and its activation
-            % cut moves with the times.
+            % Re-hash the activation map; the activation cut moves with the times
             if ~was_current, return; end
             s = app.processed_data.CV_settings;
             s.activation_sha256 = rabbit_cv_map.map_hash(app.processed_data.activation_map);
@@ -407,7 +406,7 @@ classdef rabbit_cv_map
             try
                 s = app.processed_data.CV_settings;
                 if ~isstruct(s), return; end
-                % (the activation map kept while another map type is shown, rabbit_apd_map)
+                % The activation map kept while another map type is shown
                 if isfield(s, 'activation_sha256') && ~isempty(s.activation_sha256) && ...
                         ~strcmp(s.activation_sha256, rabbit_cv_map.map_hash(rabbit_apd_map.activation_of(app)))
                     why = 'The CV map was made from an earlier activation map; make the CV map again.';
@@ -528,10 +527,8 @@ classdef rabbit_cv_map
 
         function arrows_control(app, on_change, on_show_map, on_show_act)
             %% The CV tab's view controls, on a sixth row of GridLayout22
-            % The other cells of GridLayout22 are taken, so it gets a row.
-            % on_change: the main app's cv_colour_bar_label (redraws the
-            % arrows); on_show_map, on_show_act: show_cv_map and
-            % show_activation_map
+            % on_change redraws the arrows (cv_colour_bar_label); on_show_map, on_show_act:
+            % show_cv_map, show_activation_map
             if ~isprop(app, 'GridLayout22') || isempty(app.GridLayout22) || ~isvalid(app.GridLayout22), return; end
             g = app.GridLayout22;
             if numel(g.RowHeight) < 6
@@ -588,12 +585,11 @@ classdef rabbit_cv_map
                 act_btn = findall(app.GridLayout22, 'Tag', 'CvShowActivationButton');
                 if ~isempty(act_btn), act_btn(1).Enable = rabbit_cv_map.on_off(has_act); end
             catch
-                % no CV tab grid (a test double)
+                % No CV tab grid (a test double)
             end
         end
 
         function t = on_off(tf)
-            %% 'on' or 'off'
             if tf, t = 'on'; else, t = 'off'; end
         end
 
@@ -606,14 +602,13 @@ classdef rabbit_cv_map
                 box = findall(app.GridLayout22, 'Tag', tag);
                 tf = ~isempty(box) && logical(box(1).Value);
             catch
-                % no CV tab grid (a test double): no arrows
+                % No CV tab grid (a test double)
             end
         end
 
         function refresh_arrows(app, cv_shown)
             %% Remove the CV arrows on the main view, then redraw them if wanted
-            % Arrows use the CV map's colour range as made
-            % (display.cv_arrow_clim), so colour limits do not change them
+            % Arrows keep the CV map's colour range as made, so colour limits do not change them
             if isfield(app.display, 'quiver_handle') && ~isempty(app.display.quiver_handle)
                 q = app.display.quiver_handle;
                 delete(q(isgraphics(q)));

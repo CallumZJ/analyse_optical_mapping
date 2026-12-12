@@ -6,9 +6,8 @@ function probe_rhythm_pure
 % four sides (ROI order view2;view3;view1;view4) and a 4-view activation
 % canvas whose value in each view is a known linear ramp, then runs
 % rabbit_rhythm_reproject.run with the default method. Checks that:
-%   - no RHYTHM source is shipped (third_party/RHYTHM keeps only its
-%     licence and notice) and no .m in the repository calls a removed
-%     RHYTHM helper or the removed projection paths;
+%   - no RHYTHM source is shipped (only its licence and notice) and no .m
+%     calls a removed RHYTHM function or projection path;
 %   - the projection leaves no figure, restores the current folder and
 %     writes nothing into it;
 %   - each side of the box is assigned to the camera facing it, with the
@@ -17,9 +16,8 @@ function probe_rhythm_pure
 %   - the projected PLY gives a vertex the mean of its assigned faces
 %     only (NaN when it has none), never averaging in unassigned zeros;
 %   - Method 'rhythm' and 'reimplementation' are refused;
-%   - on a dense box WEIFR recovers the ramp, and the faces it leaves out
-%     are exactly those no view may give a value (from the geometry and
-%     the edge weights);
+%   - on a dense box WEIFR recovers the ramp and leaves out exactly the
+%     faces no View may give a value;
 %   - views mirrored for the sparse model (ViewFlips) project like
 %     unmirrored ones, and a shift on a flipped axis is turned round
 %    .
@@ -30,9 +28,7 @@ pass = 0;
 fail = 0;
 
 %% No RHYTHM source is shipped
-% third_party/RHYTHM holds no .m file; its License.txt (MIT, kept for the
-% cone filter adapted in rabbit_mesh_cleanup.conefilt) is unchanged and its
-% NOTICE.md says no source is vendored
+% License.txt (MIT) stays for the cone filter adapted in rabbit_mesh_cleanup.conefilt
 rhythm_dir = fullfile(repo_dir, 'third_party', 'RHYTHM');
 m_left = dir(fullfile(rhythm_dir, '**', '*.m'));
 notice = fileread(fullfile(rhythm_dir, 'NOTICE.md'));
@@ -203,9 +199,7 @@ record('P17 a mask that removes more than 5 % of the map is noted', ...
     contains(r_strip.method_note, 'activation map''s pixels are left out'), r_strip.method_note);
 
 %% The removed methods are refused
-% Method 'rhythm' (RHYTHM's dataProjection02) and 'reimplementation' (its
-% MATLAB transcription) no longer exist: each is refused with BadMethod,
-% naming WEIFR, before anything is read
+% Refused with BadMethod, naming WEIFR, before anything is read
 refused = {};
 for m = {'rhythm', 'reimplementation', 'RHYTHM'}
     try
@@ -222,14 +216,10 @@ record('P11 Method ''rhythm'' and ''reimplementation'' are refused, naming WEIFR
     numel(refused) == 3, sprintf('refused: %s', strjoin(refused, ', ')));
 
 %% WEIFR on a dense box imaged at 100x100
-% The ramp is recovered on the inner faces and on every assigned face
-% with a ramp value. Face by face, the faces WEIFR leaves out are exactly
-% those no view may give a value: a face faces no camera within the angle
-% cap (the angle between its normal and the ray to each camera centre,
-% from the geometry), or it is below the edge threshold in every view it
-% faces within the cap (the views' cone-filtered silhouette edge weights).
-% The box is convex and every view is data over its whole frame, so no
-% face is left out by the depth test or the tissue outline.
+% A face may be left out only if it faces no camera within the angle cap
+% or is below the edge threshold in every View it faces within the cap.
+% The box is convex and every View is data over its whole frame, so the
+% depth test and tissue outline leave out nothing
 sd = build_scene(root, 'dense', 45, 100, 337.5);
 tic;
 r_a = rabbit_rhythm_reproject.run(sd.canvas, sd.json_path, 'ColmapDir', sd.colmap_dir, ...
@@ -248,12 +238,12 @@ for k = 1:4
 end
 faces_none = all(theta_g > cap, 2);
 ledge_a = r_a.weifr_operator.ledge;
-ledge_a(theta_g > cap) = -Inf;                       % views past the cap do not count here
+ledge_a(theta_g > cap) = -Inf;                       % Views past the cap do not count
 below_edge = max(ledge_a, [], 2) < r_a.min_edge_edge;
 left_out = ~r_a.mask;
 may_not = faces_none | below_edge;
-unexplained = find(left_out & ~may_not);             % left out though a view may give it a value
-wrongly_in = find(r_a.mask & may_not);               % given a value though no view may
+unexplained = find(left_out & ~may_not);             % left out though a View may fill it
+wrongly_in = find(r_a.mask & may_not);               % filled though no View may
 bad_txt = '';
 for f = [unexplained(1:min(3, numel(unexplained))); wrongly_in(1:min(3, numel(wrongly_in)))]'
     bad_txt = sprintf('%s; face %d theta %s edge %s', bad_txt, f, mat2str(theta_g(f, :), 3), ...
@@ -290,9 +280,7 @@ record('P20 a shift on a flipped axis is turned round', ...
     median(abs(r_sh.dataProj(sel1) - r_ref.dataProj(sel1)))));
 
 %% No .m calls a removed function
-% Every .m in the repository, with its comments and quoted strings taken
-% out, must not call a removed RHYTHM helper or a removed projection path;
-% and none of them resolves on the path to a file in the repository
+% Comments and strings taken out; none of the names resolves in the repository
 gone = {'pred', 'imdist', 'configc', 'checkpoly', 'convex_intersect', 'line_intersect', 'smoothregionbdr', ...
     'conefilt', 'dataProjection02', 'ensure_rhythm_path', 'rhythm_pred', 'colmap_to_rhythm', ...
     'project_views', 'projection_jacobian', 'kernel_mean', 'face_confidence'};
@@ -327,7 +315,7 @@ end
 
 function sc = build_scene(root, tag, n_side, w, f)
 % Box mesh (n_side x n_side squares per side, tilted 0.5 deg about a
-% generic axis so no two views tie exactly in normal angle), four
+% generic axis so no two Views tie in normal angle), four
 % w x w pinhole cameras with focal length f at 300 mm on the +/-x and
 % +/-y axes, the 4-view canvas of per-view ramps 100*k + 0.2*col +
 % 0.1*row, the ROI JSON and the expected face values.
@@ -388,13 +376,9 @@ for k = 1:4
     % pixel j is centred at COLMAP j - 0.5
     expected(facing) = 100 * k + 0.2 * (X + 0.5) + 0.1 * (Y + 0.5);
 end
-% Inner faces, from the geometry alone: on a side that faces one camera
-% (normal within acos(0.99), about 8 deg, of the direction to it, so well
-% inside WEIFR's angle cap), and at least two rows of faces away from a box
-% edge (the cone edge weight is intentionally soft at the silhouette). The
-% box is convex, so a side facing a camera is not occluded, and every view
-% is data (the ramp) over its whole frame, so the faces are inside the
-% tissue outline.
+% Inner faces: on a side facing one camera (within about 8 deg, well inside
+% WEIFR's angle cap) and two or more face rows from a box edge, as the cone
+% edge weight is soft at the silhouette
 in_plane = abs(centroid) .* (1 - abs(round(normal)));
 sc.inner = expected_view > 0 & max(in_plane, [], 2) < half - 2 * (2 * half / n_side);
 sc.views = views;
@@ -403,24 +387,20 @@ sc.pts = pts;
 sc.faces = faces;
 sc.normal = normal;
 sc.centroid = centroid;
-sc.centres = centres;   % camera centres, ROI rows 1-4
+sc.centres = centres;   % Camera centres, ROI rows 1-4
 sc.expected_view = expected_view;
 sc.expected = expected;
 end
 
 function s = none_if_empty(c)
-% The items joined with "; ", or 'none'
 s = strjoin(c, '; ');
 if isempty(s), s = 'none'; end
 end
 
 function [hits, n_files] = removed_calls(repo_dir, names)
-% "file:line name" for each call of a name in a .m of the repository (not
-% .git): comments, block comments and quoted strings are taken out first,
-% and a name counts as a call when it is followed by "(" or is a whole
-% statement, or follows "." (a static method). Field names (s.pred = ...)
-% and longer names (rabbit_mesh_cleanup.conefilt is checked separately: it
-% is the adapted function and stays) are not hits.
+% "file:line name" per call in the repository's .m files, comments and
+% strings removed; field names and longer names such as
+% rabbit_mesh_cleanup.conefilt (the adapted function) are not hits
 files = dir(fullfile(repo_dir, '**', '*.m'));
 files = files(~contains({files.folder}, [filesep '.git']));
 n_files = numel(files);
@@ -435,7 +415,7 @@ for i = 1:n_files
         L = strtrim(txt(j));
         if L == "%{", in_block = true; continue; end
         if L == "%}", in_block = false; continue; end
-        if in_block || startsWith(L, "function "), continue; end   % a definition is not a call
+        if in_block || startsWith(L, "function "), continue; end   % A definition is not a call
         code = strip_comment_and_strings(char(txt(j)));
         if isempty(strtrim(code)), continue; end
         m = regexp(code, pat, 'tokens', 'once');
@@ -448,8 +428,7 @@ end
 end
 
 function code = strip_comment_and_strings(line)
-% The line without its quoted strings ('...' and "...") and its comment;
-% a quote after a word, ")", "]", "}" or "." is a transpose, not a string
+% A quote after a word, ")", "]", "}" or "." is a transpose, not a string
 code = '';
 k = 1;
 n = numel(line);

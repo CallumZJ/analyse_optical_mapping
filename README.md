@@ -260,9 +260,11 @@ Code and methods by others that these additions use, adapt or follow:
   Ambiguity-Resilient Multi-View Stereo via Adaptive Patch Deformation,
   Pattern Recognition 112593. https://github.com/whoiszzj/APDe-MVS. It is run
   as an outside program.
-- WEIFR: Collin Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg; following the projection approach of RHYTHM (Gloschat et al. 2018) and Laughner et al. (2012).
-  The projection of the optical mapping data onto the mesh
-  (`rabbit_rhythm_reproject.m`, `rabbit_multiview_projection.m`).
+- **WEIFR**, the projection of the optical mapping data onto the mesh
+  (`rabbit_rhythm_reproject.m`, `rabbit_multiview_projection.m`). Collin
+  Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik Freiburg;
+  following the projection approach of RHYTHM (Gloschat et al. 2018) and
+  Laughner et al. (2012).
 - **RHYTHM 2.0**, the lineage of the projection; its cone filter is adapted
   in `rabbit_mesh_cleanup.conefilt`.
   Gloschat C. et al. (2018) RHYTHM: An Open Source Imaging Toolkit for Cardiac
@@ -428,9 +430,9 @@ run.
 ## Python tools
 
 The rig calibration (Step 2, Calibrate..., Open in pyCamSet... and Link
-camera set...) runs pyCamSet with a Python of its own. One command makes it,
-in a conda environment that touches no other Python on the computer, from
-the repository folder:
+camera set...) runs pyCamSet with its own Python. One command, from the
+repository folder, makes it in a conda environment that touches no other
+Python:
 
 | System | Command |
 |---|---|
@@ -438,11 +440,10 @@ the repository folder:
 | macOS, Linux | `bash setup/setup_python.sh` |
 
 Or, in the app, File > Set up Python tools (calibration and
-reconstruction)..., which runs the same script with a progress window and a
-log (in `prefdir`), and fills in the pyCamSet Python and checkout. When
-Calibrate... or Check tools finds no working pyCamSet Python, its message
-offers the same. COLMAP and APDe-MVS are not included (see "Reconstruction
-tab setup").
+reconstruction)...: the same script with a progress window and a log (in
+`prefdir`); it fills in the pyCamSet Python and checkout. Calibrate... and
+Check tools offer it when no pyCamSet Python works. COLMAP and APDe-MVS are
+not included (see "Reconstruction tab setup").
 
 What the script does (about 5-15 minutes, internet needed):
 
@@ -466,9 +467,9 @@ What the script does (about 5-15 minutes, internet needed):
    `OM_PYTHON_SETUP_RESULT {"ok": true, "python": "...", "pycamset": "...", ...}`.
 
 The app's "pyCamSet checkout" is the cloned folder: the calibration puts it
-first on Python's path and needs its `pyCamSet` package folder, as with a
-checkout made by hand. Running the script again updates the environment and
-the checkout (a checkout with local changes is left alone and reported).
+first on Python's path and needs its `pyCamSet` package folder. Running the
+script again updates the environment and the checkout (one with local
+changes is left alone and reported).
 
 Options (PowerShell / bash):
 
@@ -492,15 +493,14 @@ the script:
     OM_PYCAMSET_REPO=https://github.com/ColDSnit/pyCamSet  OM_PYCAMSET_REF=2914e5a7a230b78cdbac358739e1eb927807cc96
 
 (or `-PycamsetRepo` / `--pycamset-repo` with `-PycamsetRef` /
-`--pycamset-ref`). On the reference rabbit data's cube recording, a
-calibration with the default calibrates within 0.08 % of the tested commit's
-scale.
+`--pycamset-ref`). On the reference rabbit cube recording, the default is
+within 0.08 % of the tested commit's scale.
 
-Using your own environment: any Python with the packages of
-`environment.yml`, PuzzleBoard and a pyCamSet source tree works. Choose it in
-File > Set up Python tools... > Use my own Python... (the app runs the same
-import check), or in the calibration window's two fields, or set
-`OM_PYCAMSET_PYTHON` and `OM_PYCAMSET_CHECKOUT`. The check by hand:
+Your own environment: any Python with the packages of `environment.yml`,
+PuzzleBoard and a pyCamSet source tree. Choose it in File > Set up Python
+tools... > Use my own Python... (same import check), in the calibration
+window's two fields, or with `OM_PYCAMSET_PYTHON` and
+`OM_PYCAMSET_CHECKOUT`. The check by hand:
 
     <python> -I setup/om_python_check.py --checkout <pyCamSet checkout>
 
@@ -508,11 +508,10 @@ import check), or in the calibration window's two fields, or set
 
 The rig published with the paper (the package from JoVE, not part of this
 repository: an Autodesk Inventor assembly, its STEP file and the assembly
-guide) uses a stand-in for every
-bought part: a plain block with the part's outer size, because the vendors'
-CAD models may not be shared. The **Assembly** tab, right of
-Reconstruction/Reprojection, puts the models a user has downloaded into a
-copy of the rig:
+guide) has a stand-in for every bought part, a plain block of the part's
+outer size, because the vendors' CAD models may not be shared. The
+**Assembly** tab, right of Reconstruction/Reprojection, puts the models a
+user has downloaded into a copy of the rig:
 
 1. Unzip the rig package and choose its `inventor\<rig>.iam` in the tab.
    The STEP file, the guide, the list of 40 bought parts and a new output
@@ -522,21 +521,20 @@ copy of the rig:
    file in the last column, or select rows and use Browse for selected.
    Parts left empty stay stand-ins. The Note column carries the package's
    notes (a discontinued part and its successor, numbers still to confirm).
-3. Choose a Python and press Check Python, then Copy and re-assemble. The
-   copy is made in the background (a few minutes; Cancel stops it). The new
-   assembly, its STEP file and the guide copy (its first page lists which
-   parts are vendor models) appear with Copy path buttons; warnings and
-   notes appear under them, the full record is `swap_result.json`, and
-   Open log shows `swap_log.txt`.
+3. Choose a Python and press Check Python, then Copy and re-assemble (in
+   the background, a few minutes; Cancel stops it). The new assembly, its
+   STEP file and the guide copy (its first page lists the vendor models)
+   appear with Copy path buttons and any warnings; the full record is
+   `swap_result.json`, and Open log shows `swap_log.txt`.
 
 Needs Windows, Autodesk Inventor (the release in the package's README or
-newer; it runs hidden, and an Inventor you have open is not touched) and a
-Python 3 with pywin32 and pymupdf. Without a Python: install Python 3 from
-python.org (for your user only), then `python -m pip install --user pywin32
-pymupdf`; the Python of File > Set up Python tools... also works once these
-two are added. Check Python on the tab tests the one you chose. The package itself is never changed, and the files you download are
-copied before Inventor opens them. The vendor models stay under their
-vendors' licences: keep the copy for your own use.
+newer; it runs hidden and leaves an open Inventor alone) and a Python 3 with
+pywin32 and pymupdf: install Python 3 from python.org (for your user only),
+then `python -m pip install --user pywin32 pymupdf`, or add these two to the
+Python of File > Set up Python tools.... Check Python tests the one chosen.
+The package is never changed, and downloaded files are copied before
+Inventor opens them. The vendor models stay under their vendors' licences:
+keep the copy for your own use.
 
 The work is done by the package's `swap_vendor_parts.py` (it also runs on
 its own; see the package's README). The tab is `rig_assembly_tab.m`; its

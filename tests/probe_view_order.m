@@ -5,9 +5,9 @@ function probe_view_order
 % Synthetic frame only (rotation 3, each pixel holding its own row and column):
 %   O1 the legacy rows (View1, View2, View4, View3) with the turn by View give the canvas of the old turn by slot
 %   O2 the rabbit rows give View1..View4 from left to right
-%   O3 each View's tile is the same in both orders
+%   O3 each View's image is the same in both orders
 %   O4 split_canvas gives each ROI row's crop back, in both orders
-%   O5 the order a canvas is read with matters: the new canvas read in the legacy order is wrong
+%   O5 the new canvas read in the legacy order is wrong
 %   O6 canvas_order_of and canvas_order_for: given, else the ROI JSON's, else the legacy order
 %   O7 rabbit_om_recipe.canvas_split follows the recorded order
 %   O8 an order that is not an order of the regions is refused
@@ -27,7 +27,7 @@ by_view = [6 5 55 44; 4 50 61 89; 8 95 58 139; 3 145 64 190];   % View1..View4: 
 src = by_view([2 3 1 4], :);                                      % ROI rows: View2; View3; View1; View4
 rb_view = [by_view, by_view(:, 3) - by_view(:, 1) + 1, by_view(:, 4) - by_view(:, 2) + 1];
 rb_legacy = rb_view([1 2 4 3], :);                                % define_regions before 10 Dec 2026
-rb_new = rb_view;                                                 % the rabbit panoramic rig from 10 Dec 2026
+rb_new = rb_view;                                                 % rabbit panoramic rig
 
 legacy = assemble(frame, rb_legacy, true);
 old_rule = assemble(frame, rb_legacy, false);
@@ -104,10 +104,10 @@ record('O8 an order that is not an order of the regions is refused', refused, ''
 %% Saved areas and ROIs
 moved = rabbit_rhythm_reproject.canvas_reorder(legacy, rb_new, 3, [], size(new, 2));
 back = rabbit_rhythm_reproject.canvas_reorder(new, rb_legacy, 3, 1:4, size(new, 2));
-lb = legacy(1:2:end, 1:2:end);                       % a 2x binned image, block widths kept
+lb = legacy(1:2:end, 1:2:end);                       % 2x binned, block widths kept
 nb = rabbit_rhythm_reproject.canvas_reorder(lb, rb_new, 3, [], size(lb, 2));
 views_b = view_of_cols(nb);
-logical_moved = rabbit_rhythm_reproject.canvas_reorder(isfinite(legacy), rb_new, 3, [], size(new, 2));   % a 0/1 mask stored as logical
+logical_moved = rabbit_rhythm_reproject.canvas_reorder(isfinite(legacy), rb_new, 3, [], size(new, 2));   % 0/1 mask stored as logical
 record('O9 a legacy canvas image becomes the new one (and back); binned too', isequaln(moved, new) && isequaln(back, legacy) && ...
     issorted(views_b) && isequal(logical_moved, isfinite(new)), sprintf('binned order %s', mat2str(run_order(views_b))));
 
@@ -135,7 +135,7 @@ end
 fprintf('PROBE_OK probe_view_order %d/0\n', pass);
 
     function C = assemble(frame, rb, by_view)
-        % apply_regions for four views, rotation 3: by View (now) or by slot (before 10 Dec 2026)
+        % apply_regions for four Views, rotation 3: turn by View, or by slot (legacy)
         if by_view
             [~, turn] = rabbit_rhythm_reproject.canvas_slots(rb, 3, rabbit_rhythm_reproject.canvas_order_of(rb));
         else

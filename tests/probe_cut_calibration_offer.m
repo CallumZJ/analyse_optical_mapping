@@ -1,34 +1,24 @@
 function probe_cut_calibration_offer()
-%PROBE_CUT_CALIBRATION_OFFER The first load of a session: the cut's Step 2 is kept and the calibration is offered
+%% Probe: the first load of a session keeps the cut's Step 2 and offers the calibration
 % Collin Snitchler
 % 02.12.2026
-% Purpose: the owner loaded a recording with its calibration and
-%          reconstruction recordings in a fresh session, chose the regions
-%          and cut: no calibration question, and the Reconstruction tab's
-%          tab-state kept the day before's Step 2 paths. File > Load runs
-%          the cut before it binds the Reconstruction tab to the new
-%          recording. Here the app is in that state (a fresh app, the
-%          recording's file_info set, nothing bound; its tab-state holds
-%          older Step 2 paths that no longer exist) and the steps after
-%          the cut run as regions_chosen and load_selected_file run them:
-%          report_folders, reconstruction_fill_from_cut, offer_after_cut,
-%          then reconstruction_refresh.
-%
+% File > Load cuts before it binds the Reconstruction tab, so a fresh app
+% (file_info set, nothing bound, tab-state with stale Step 2 paths) runs
+% report_folders, reconstruction_fill_from_cut, offer_after_cut, then
+% reconstruction_refresh, as regions_chosen and load_selected_file do
 %   C1  the dialogs, in order: "TIFF copies made" (waits for OK), then
 %       "Rig calibration" (the question); no alert
 %   C2  tab-state.json holds the cut's Step 2 paths, also after the refresh
 %       that ends the load, and the fields show them
-%   C3  when the Reconstruction tab cannot be set up for the recording (an
-%       unreadable tab-state), the user is told so, and the calibration
-%       offer says it cannot calibrate yet; never silence
+%   C3  an unreadable tab-state: the user is told, and the offer says it
+%       cannot calibrate yet
 %   C4  without a calibration recording nothing is asked after the report
-%   C5  loading another recording does not give it the previous one's
-%       Step 2: B keeps its own paths (and shows them), and C, which has
-%       none, is not given A's
+%   C5  another recording never gets the previous one's Step 2: B keeps
+%       and shows its own, C (none) is not given A's
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
 %   matlab -noFigureWindows -batch "addpath('<repo>/tests'); probe_cut_calibration_offer"
 
-assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');   % the app must stay hidden
+assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
 addpath(fullfile(repo_dir, 'tests', 'helpers'));
@@ -169,8 +159,7 @@ end
 end
 
 function bind_to(app, rec_dir, stem)
-% The recording app loads (its file_info), then the Reconstruction tab bound
-% to it, as File > Load ends
+% A recording's file_info, then the Reconstruction tab bound to it, as File > Load ends
 app.file_info.path = [rec_dir filesep];
 app.file_info.name = [stem '.fits'];
 app.file_info.file = fullfile(rec_dir, [stem '.fits']);

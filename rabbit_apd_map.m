@@ -3,12 +3,10 @@ classdef rabbit_apd_map
     % Collin Snitchler
     % 03.12.2026
     % Purpose: Generate map shows every map type in activation_map. An APD
-    %          map (Type APD) is also kept as processed_data.apd_map with its
-    %          record (processed_data.apd_record: APD %, map and RMP
-    %          methods, size, recording), and the activation map it
-    %          replaced as processed_data.activation_kept (map, zero record,
-    %          maximum, Y limits), so a run projects both. A run takes the
-    %          activation map shown when it is one, else the one kept.
+    %          map is also kept as processed_data.apd_map with apd_record,
+    %          and the activation map it replaced as activation_kept (map,
+    %          zero record, maximum, Y limits), so a run projects both. A run
+    %          takes the activation map shown when it is one, else the kept one
     % Record:  apd_record = struct('apd_percent', 'map_method', 'rmp_method',
     %          'units' ('ms'), 'size' [rows cols], 'recording' (file name))
 
@@ -16,9 +14,7 @@ classdef rabbit_apd_map
 
         function keep(app, new_type)
             %% Before Generate map replaces the map with one of Type new_type (1 = activation time)
-            % An activation map about to be replaced by another kind is
-            % kept with its zero record, maximum and Y limits; a new
-            % activation map makes the kept one obsolete.
+            % A new activation map makes the kept one obsolete
             if new_type == 1
                 rabbit_apd_map.drop_kept(app);
                 return;
@@ -49,7 +45,7 @@ classdef rabbit_apd_map
         end
 
         function store(app, apd, pct, map_method, rmp_method)
-            %% An APD map just made (pct %), with the methods it was made with
+            %% An APD map just made (pct %) and its methods
             rec = struct('apd_percent', double(pct), 'map_method', char(map_method), ...
                 'rmp_method', char(rmp_method), 'units', 'ms', 'size', size(apd), ...
                 'recording', rabbit_apd_map.recording(app));
@@ -67,9 +63,8 @@ classdef rabbit_apd_map
         end
 
         function [map, zero, lim] = activation_of(app)
-            %% The activation map for a run: the one shown when it is one, else the one kept ([] when none)
-            % zero: its rabbit_activation_zero record; lim: its colour
-            % range as app_display_limits gives it (activation, activation_auto)
+            %% Activation map for a run: the one shown when it is one, else the kept one ([] when none)
+            % lim as app_display_limits gives it (activation, activation_auto)
             map = [];
             zero = [];
             lim = struct('activation', [], 'activation_auto', false);
@@ -91,9 +86,8 @@ classdef rabbit_apd_map
         end
 
         function [apd, rec, why] = apd_of(app, act_map)
-            %% The APD map for a run beside the activation map act_map; [] when none
-            % why: '' with no APD map; a reason when there is one but it
-            % does not belong to act_map's canvas or to the recording loaded
+            %% APD map for a run beside act_map; [] when none
+            % why: a reason when there is one but not of act_map's canvas or recording
             apd = [];
             rec = [];
             why = '';
@@ -116,7 +110,7 @@ classdef rabbit_apd_map
         end
 
         function n = recording(app)
-            %% The recording loaded (its file name), '' when none
+            %% File name of the loaded recording, '' when none
             n = '';
             try
                 n = char(app.file_info.name);

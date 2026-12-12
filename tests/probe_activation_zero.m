@@ -18,7 +18,7 @@ function probe_activation_zero
 %       (activation_zero), and Visualise labels the activation colour bar
 %       from it: df/dt "activation (ms from start of averaged window)";
 %       after New zero, and for cross-correlation, "activation (ms)"
-% (Z3 reads the label with Visualise's Zero at lower limit off.)
+% Z3 reads the label with Visualise's Zero at lower limit off
 % Generate map itself sets the record (the .mlapp); it is run on real data
 % by a check on a real run outside the repository, not here.
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM and

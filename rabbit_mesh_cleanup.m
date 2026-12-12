@@ -53,13 +53,10 @@ classdef rabbit_mesh_cleanup
     %                in (rabbit_sfm_build.silhouette_filter; the rabbit SfM
     %                study used 0.9 with the tissue silhouettes of the
     %                sparse model step); 0 (default) = no filter
-    %   silhouette_filter_min_views  (membrane method, with the filter) 0
-    %                (default): the rule above over all images together;
-    %                k > 0: a view is outside for a point when the point is
-    %                inside its masks in less than silhouette_filter_min_inside
-    %                of that view's images it lands in, and the point is
-    %                dropped only when at least k views are outside
-    %                (view_vote_filter)
+    %   silhouette_filter_min_views  (membrane method, with the filter)
+    %                k > 0: the rule above per view, a point dropped only when
+    %                at least k views vote it outside (view_vote_filter);
+    %                0 (default) = over all images together
     %   silhouette_frames  (membrane method) silhouette cameras of only this
     %                many evenly spaced frames (all views of each), as the
     %                study did (4 frames x 4 views); 0 (default) = all
@@ -81,12 +78,10 @@ classdef rabbit_mesh_cleanup
     %                single_open_edge); a region further away is cut on its
     %                own and shows as a hole (M8); 0 (default) = every large
     %                unsupported region is cut on its own
-    %   sealed_membrane  (membrane method) 1: nothing is cut, the mesh stays
-    %                closed (rabbit_membrane_fit, seal); the projection cuts
-    %                it above the OM data. M7 is then measured on the surface
-    %                with cloud support (the regions the cut would remove are
-    %                left out and recorded as unsupported_kept); 0 (default)
-    %                = the cut
+    %   sealed_membrane  (membrane method) 1: the mesh stays closed
+    %                (rabbit_membrane_fit, seal) and the projection cuts it;
+    %                M7 leaves out the regions the cut would remove
+    %                (unsupported_kept); 0 (default) = the cut
     %
     % The method that ran is recorded in the gates JSON (mesh_method,
     % cloud_source). Both methods write the same outputs.
@@ -727,9 +722,7 @@ classdef rabbit_mesh_cleanup
             % The face-centre sample measure of the alpha shape is kept in
             % the record (centre_samples); the verdict uses the distances
             % to the surface (membrane_surface_distances, membrane_verdicts)
-            % A sealed membrane keeps the surface with no cloud under it;
-            % M7 measures the rest (the regions the cut would remove are
-            % left out and recorded)
+            % A sealed membrane keeps surface with no cloud under it; M7 measures the rest
             m7_V = V;
             m7_faces = faces6;
             unsup_rec = [];
@@ -891,20 +884,8 @@ classdef rabbit_mesh_cleanup
 
         function [keep, rec] = view_vote_filter(X, cams, min_inside, min_views)
             %VIEW_VOTE_FILTER Silhouette filter by a vote of the views
-            % Per view (images named _view<V>_frame_; others form one more
-            % view), rabbit_sfm_build.silhouette_filter over that view's
-            % images only: the view is outside for a point when the point
-            % lands in its images and is inside the mask in less than
-            % min_inside of them (the field band abstains as there). A
-            % point is dropped when at least min_views views are outside,
-            % or every view it lands in when it lands in fewer; a point
-            % that lands in no image is dropped.
-            % Why: one view whose masks end short of the heart (e.g. at
-            % the base, where the tissue is dim) dropped every point there
-            % with the rule over all images together.
-            % rec: points tested, kept and removed; per view the points it
-            % voted outside and the removed points it voted outside; the
-            % number of points per count of outside votes.
+            % One view whose masks end short of the heart (dim base) must
+            % not drop every point there, as the rule over all images did
             n = size(X, 1);
             tok = regexp({cams.name}, '_view(\d+)_frame_', 'tokens', 'once');
             view = nan(1, numel(cams));
@@ -1520,7 +1501,7 @@ classdef rabbit_mesh_cleanup
                     numel(m.cameras_below_95), 100 * m.vertices_with_direct_fraction, ...
                     100 * rabbit_mesh_cleanup.MIN_VERTEX_DIRECT));
             end
-            % ---- M8: holes (boundary_gate's limit) ----
+            % M8: holes (boundary_gate's limit)
             m = gates.M8.measured;
             if ~gates.M8.pass
                 if isfield(m, 'reason') && ~isempty(m.reason)
@@ -1855,11 +1836,8 @@ classdef rabbit_mesh_cleanup
         end
 
         function [unsup, rec] = unsupported_faces(V, F, cloud, support, min_area, unit)
-            %UNSUPPORTED_FACES Faces of a sealed membrane the cut would remove:
-            %no cloud point within support of the face centroid, in a
-            %connected region larger than min_area (model units squared;
-            %rabbit_membrane_fit's cut_area_mm2). unit: model units per
-            %reference mm, for the record.
+            %UNSUPPORTED_FACES Faces of a sealed membrane the cut would remove
+            % min_area in model units squared; unit: model units per reference mm
             c = (V(F(:, 1), :) + V(F(:, 2), :) + V(F(:, 3), :)) / 3;
             [~, d] = knnsearch(cloud, c);
             far = d > support;
@@ -2291,7 +2269,7 @@ classdef rabbit_mesh_cleanup
             % neighbouring samples land at most half a pixel apart, the
             % samples are rounded to pixels and the result is hole-filled
             % (the same sampling rabbit_rhythm_reproject uses for the
-            % RHYTHM's silhouettes).
+            % RHYTHM silhouettes).
             R = rabbit_mesh_cleanup.qvec2rot(im.qvec);
             f = par(1); cx = par(2); cy = par(3);
             Xc = xyz * R' + im.tvec(:)';

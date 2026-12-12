@@ -26,10 +26,9 @@ function probe_rhythm_marker
 %       before the marker existed loads as Not stated
 %   R5  mismatch, on the near-simultaneous warning's own basis (each view's
 %       IQR against SIMULTANEOUS_IQR_MS): marked Paced and every view
-%       nearly simultaneous gives
-%       no caution (not with the CV map's warning, in CV mean, in Results or
-%       in the Visualise CV caption), and CV mean has no rhythm lines, nor
-%       does a wider map; Sinus rhythm adds no "apparent speed" line; the
+%       nearly simultaneous gives no caution (CV warning, CV mean, Results,
+%       Visualise CV caption), CV mean has no rhythm lines, nor does a wider
+%       map; Sinus rhythm adds no "apparent speed" line; the
 %       CV map is the same marked or not
 %   R6  headless/batch: set_recording_rhythm sets it without a dialog; a
 %       bad cycle or state is refused; Sinus rhythm (no cycle) makes Step 2
@@ -196,7 +195,7 @@ app.set_recording_rhythm('Not stated');
 app.set_recording_rhythm('Paced', 500);
 [cv_paced, al_paced] = press_cv(app, ramp(4));
 hist = app.history_field.Value;
-% the removed caution's words: absent everywhere
+% the caution's words: absent everywhere
 caution_words = 'Marked as paced, but every view activates nearly simultaneously';
 cv_ok = isscalar(al_paced) && startsWith(al_paced{1}, 'The middle half of the pixels activate within ') && ...   % plain words
     ~contains(al_paced{1}, caution_words) && ~contains(al_paced{1}, 'Caution') && ~any(contains(hist, caution_words)) && ...

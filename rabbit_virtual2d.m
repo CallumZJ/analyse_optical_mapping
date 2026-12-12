@@ -2,18 +2,14 @@ classdef rabbit_virtual2d
     %% 3D to 2D: the real 2D maps against the virtual recording's, and the zero gap between them
     % Collin Snitchler
     % 08.12.2026
-    % Purpose: the virtual recording is the 3D mesh data imaged back
-    %          through View1..View4. The app processes it like the real
-    %          recording, so its run has an om2d.mat with the same fields.
-    %          Each activation map counts from its own zero (earliest
-    %          pixel or a typed New zero). The zero gap is the part of the
-    %          map difference that is not a difference in upstroke time:
-    %            D = median(map_virtual - map_real)
-    %            U = median(u_virtual - u_real)
+    % Purpose: the virtual recording is the 3D mesh data imaged back through
+    %          View1..View4 and processed like the real one (same om2d.mat).
+    %          Each activation map counts from its own zero, so the zero gap is
+    %          the map difference that is not an upstroke-time difference:
+    %            D = median(map_virtual - map_real), U = median(u_virtual - u_real)
     %            zero gap = median((map_virtual - map_real) - (u_virtual - u_real))
-    %          over the pixels both maps have. u is the sub-sample peak of
-    %          the first difference of the averaged trace (ms from the
-    %          window start). Same numbers as the paper figure's Python
+    %          over shared pixels; u is the sub-sample peak of the first
+    %          difference (ms from window start), as in the paper figure's Python
     % Calls:
     %   C = rabbit_virtual2d.compare(real_run_dir, virtual_run_dir)
     %   rabbit_virtual2d.link(real_run_dir, virtual_run_dir)   '' removes the link
@@ -22,9 +18,8 @@ classdef rabbit_virtual2d
     %   lines = rabbit_virtual2d.zero_text(C);  t = rabbit_virtual2d.zero_line(C)
     %   fig = rabbit_virtual2d.zero_figure(C, why)
     %   u_ms = rabbit_virtual2d.upstroke_times(time_s, stack_raw)
-    % Files: <real run>/outputs/reprojection/virtual2d.json (the link);
-    % <real run>/outputs/reprojection/mesh3d/virtual2d_compare.mat (C) and
-    % virtual2d_compare.json (its numbers), remade when either om2d.mat is
+    % Files: <real run>/outputs/reprojection/virtual2d.json (link); mesh3d/
+    % virtual2d_compare.mat (C) and .json, remade when either om2d.mat is
     % newer or the link names another run
 
     properties (Constant)
@@ -90,7 +85,7 @@ classdef rabbit_virtual2d
             % ROI 1 averaged AP of each run, by the AP tab's own code
             [C.ap_real, C.apd_name] = rabbit_virtual2d.roi1_curve(real_run_dir);
             C.ap_virtual = rabbit_virtual2d.roi1_curve(virtual_run_dir);
-            % The files compared, for the cache
+            % Files compared, for the cache
             C.om2d_real = fr;
             C.om2d_virtual = fv;
             C.date_real = rabbit_virtual2d.file_date(fr);
@@ -235,7 +230,7 @@ classdef rabbit_virtual2d
             ylabel(ax, 'Pixels');
             title(ax, sprintf('Zero gap per pixel; dotted: median %+.2f ms', C.C_ms), 'FontWeight', 'normal', ...
                 'Interpreter', 'none');
-            % Saved as PNG, JPG or PDF, and the per-pixel numbers as CSV (om_export)
+            % PNG, JPG or PDF, and per-pixel CSV (om_export)
             om_export.attach(ax, struct('name', 'zero_gap', 'csv', @(path) rabbit_virtual2d.zero_csv(C, path)));
         end
 
@@ -249,10 +244,8 @@ classdef rabbit_virtual2d
 
         function u_ms = upstroke_times(time_s, stack_raw)
             %% Sub-sample upstroke time of each stack column (ms from the window start)
-            % Peak of the first difference, moved to the vertex of the
-            % parabola through it and its neighbours (at most one sample),
-            % plus half a sample because a difference sits between samples.
-            % Double precision, as in the figure's Python
+            % Peak of the first difference moved to the parabola vertex (at most one
+            % sample), plus half a sample since a difference sits between samples
             t = double(time_s(:));
             sr = double(stack_raw);
             if size(sr, 1) ~= numel(t), sr = sr.'; end

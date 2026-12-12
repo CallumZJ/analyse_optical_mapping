@@ -2,32 +2,31 @@ classdef rabbit_multiview_projection
     %% WEIFR: multi-view angle-weighted projection of OM views onto a mesh
     % Collin Snitchler
     % 01.12.2026
-    % Projects per-view optical mapping maps (activation, CV speed, OM
-    % frames) onto a reconstruction mesh with the COLMAP cameras. Each face
-    % blends the views that see it, weighted by cos(theta) times a
-    % cone-filtered silhouette edge weight, through one face x pixel matrix.
-    % The feathered rule (WeightRule, default) ramps the edge weight from 0
-    % at MinEdgeEdge and tapers the weight to 0 over TaperDeg before
-    % AngleCap, so a view enters and leaves at weight 0 (no seam); on an mm
-    % mesh the cone is EdgeFilterMm wide, and the tissue outline is first
-    % grown by EdgeGrowMm (segmentations are drawn just inside the dark edge).
-    % register: per-view whole-pixel camera shift that lines the mesh's
-    % outline up with the tissue mask.
+    % Purpose: per-View OM maps (activation, CV speed, frames) onto a mesh
+    %          with the COLMAP cameras, through one face x pixel matrix; each
+    %          face blends the Views that see it by cos(theta) x cone-filtered
+    %          silhouette edge weight
+    % Feathered rule (default): the edge weight ramps from 0 at MinEdgeEdge
+    % and the weight tapers to 0 over TaperDeg before AngleCap, so a View
+    % enters and leaves at weight 0 (no seam); on an mm mesh the cone is
+    % EdgeFilterMm wide and the outline grown by EdgeGrowMm first
+    % (segmentations are drawn just inside the dark edge)
+    % register: per-View whole-pixel camera shift lining the mesh outline up
+    % with the tissue mask
     % WEIFR: WEIghted reprojection of optical mapping data from Uniklinik
-    % FReiburg. Method lineage: the view assignment of RHYTHM (Gloschat C et
-    % al. Sci Rep 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J
-    % Physiol Heart Circ Physiol 2012;303(7):H753-65, PMID 22821993); the
-    % cone filtered silhouette edge weight is RHYTHM's.
+    % FReiburg. View assignment after RHYTHM (Gloschat C et al. Sci Rep
+    % 2018;8:2921, PMID 29440763) and Laughner JI et al. (Am J Physiol Heart
+    % Circ Physiol 2012;303(7):H753-65, PMID 22821993); the cone-filtered
+    % edge weight is RHYTHM's
     %
     % Inputs (build):
-    %   views - 1 x 4 cell of per-view maps (NaN = no data)
+    %   views - 1 x 4 cell of per-View maps (NaN = no data)
     %   cams - the COLMAP cameras; pts, cells, centroids, norms - the mesh
     %   opts - AngleCap, DepthTolerance, MinEdgeEdge, DisagreeMs, WeightRule, ...
     % Outputs:
-    %   op - the face x pixel operator M, weights and face classes
-    %   (1 DIRECT, 2 OVERLAP, 3 EDGE, 4 low confidence, 5 unassigned; with
-    %   the feathered rule, 4 includes one-view faces whose edge weight is
-    %   below MinEdgeOneView)
+    %   op - operator M, weights and face classes (1 DIRECT, 2 OVERLAP,
+    %   3 EDGE, 4 low confidence, 5 unassigned; feathered: 4 includes
+    %   one-View faces with edge weight below MinEdgeOneView)
 
     properties (Constant)
         METHOD_NAME = 'weifr';           % the method's name in records
@@ -54,21 +53,10 @@ classdef rabbit_multiview_projection
     methods (Static)
 
         function op = build(views, cams, pts, cells, centroids, norms, opts)
-            %% The projection operator of one mesh and four views
-            % views: 1 x nv cell of maps (NaN = no data; the tissue mask is
-            % the finite pixels). cams: struct array (camera_from_colmap).
-            % pts: vertices, cells: faces (1-based), centroids, norms:
-            % outward unit normals, all in the cameras' units. opts: struct
-            % with AngleCap, DepthTolerance, MinEdgeEdge, MinEdgeDefault,
-            % DisagreeMs, PixelWeights (1 x nv cell or {}), WeightRule,
-            % MetricUnits (true when the cameras' units are mm),
-            % EdgeFilterMm, EdgeGrowMm, TaperDeg, MinEdgeOneView (see defaults).
-            % op: struct with M (nF x sum of pixels), the per-view parts,
-            % weights, theta, edge weights, flags and timings. Kept for the
-            % 3D processing: cams; Sraw{v}, each view's pixel coverage
-            % before pixel weights and row normalisation (visible faces
-            % only); visible (nF x nv); z, centroid depths (nF x nv,
-            % camera units).
+            %% The projection operator of one mesh and four Views
+            % Mesh in the cameras' units (MetricUnits true when mm); opts: see defaults
+            % For the 3D processing op keeps cams, Sraw{v} (pixel coverage before
+            % pixel weights and row normalisation), visible and z (centroid depths)
             t0 = tic;
             nv = numel(views);
             nF = size(cells, 1);
@@ -105,18 +93,15 @@ classdef rabbit_multiview_projection
                 front_all(:, v) = front;
                 inside = uc >= 0.5 & uc <= nc + 0.5 & vc >= 0.5 & vc <= nr + 0.5;
                 in_view(:, v) = inside;
-                % Depth test against the farthest of the four pixel
-                % centres around the centroid (a face beside an occluder's
-                % outline keeps its own surface's pixel)
+                % Depth test against the farthest of the four pixel centres
+                % round the centroid (a face beside an occluder keeps its pixel)
                 zs = rabbit_multiview_projection.zbuffer_far(zbuf, uc, vc);
                 deep = isfinite(zs) & zc > zs + o.DepthTolerance * zc;
                 vis = front & inside & ~deep;
                 vis_depth(:, v) = vis;
-                % Edge weight: cone-filtered silhouette with data
-                % valid: the pixels whose values are sampled; tissue: the
-                % view's tissue outline (the same unless pixels inside it
-                % were left out, e.g. as late outliers; feathered: grown by
-                % EdgeGrowMm, which also widens the mask-fraction test below)
+                % Edge weight: cone-filtered silhouette with data; tissue is
+                % valid unless pixels were left out (late outliers), and when
+                % feathered is grown by EdgeGrowMm (widens the mask fraction too)
                 valid = isfinite(views{v});
                 tissue = valid;
                 if numel(o.TissueMasks) >= v && ~isempty(o.TissueMasks{v})
@@ -177,7 +162,7 @@ classdef rabbit_multiview_projection
             end
             t_geom = toc(t0);
 
-            % ---- blend weights ----
+            % Blend weights
             ok_edge = ledge >= o.MinEdgeEdge;
             within = cand & ok_edge & theta <= o.AngleCap;
             past = cand & ok_edge & theta > o.AngleCap;
@@ -216,21 +201,11 @@ classdef rabbit_multiview_projection
         end
 
         function [cams, reg] = register(views, cams, pts, cells, centroids, norms, opts)
-            %% Per-view image shift that lines the mesh's outline up with the view's tissue mask
-            % The poses leave the mesh a few pixels off each OM view (the
-            % OM window sits in the camera frame by one fixed offset).
-            % The first pass matches every visible face (coarse, and not
-            % tied to the current pose); the later passes only the faces
-            % some view has data under, since the atria and the cut base,
-            % which no segmentation covers, would pull the match. Which
-            % faces those are depends on the shift, so the match is
-            % repeated with the shifted cameras until a pass after the
-            % first moves no view (at most 5 passes). Whole pixels, at most
-            % REGISTER_FRACTION of the view's larger side in all, and only
-            % for an IoU gain of at least REGISTER_MIN_GAIN; each shift is
-            % added to the camera's own shift. reg: shift_px
-            % (nv x 2 [dx dy], map pixels), shift_camera (what was added
-            % to cams.shift), iou_before, iou_after, max_shift_px, passes.
+            %% Per-View image shift that lines the mesh's outline up with the View's tissue mask
+            % The poses leave the mesh a few pixels off each View (the OM window
+            % sits in the camera frame by one fixed offset). Pass 1 matches every
+            % visible face; later passes only faces with data, as the atria and cut
+            % base (no segmentation) would pull the match; repeated until no View moves
             nv = numel(views);
             reg = struct('shift_px', zeros(nv, 2), 'shift_camera', zeros(nv, 2), 'iou_before', zeros(1, nv), ...
                 'iou_after', zeros(1, nv), 'max_shift_px', zeros(1, nv), 'passes', 0, ...
@@ -272,8 +247,7 @@ classdef rabbit_multiview_projection
 
         function [d, iou_before, iou_after] = best_shift(a, b, max_shift)
             %% Whole-pixel shift d = [dx dy] of mask a with the best IoU against mask b (|dx|, |dy| <= max_shift)
-            % Overlap and a's area left in the frame for every shift at
-            % once (FFT correlation, padded so that no shift wraps round)
+            % FFT correlation for every shift at once, padded so no shift wraps round
             if max_shift < 1
                 d = [0 0];
                 iou_before = nnz(a & b) / max(1, nnz(a | b));
@@ -366,11 +340,8 @@ classdef rabbit_multiview_projection
 
         function op = leave_one_out_values(op, A)
             %% Leave-one-out on given per-view values A (nF x nv, NaN = no value)
-            % Same loop and rule as leave_one_out. A comes from the 2D
-            % maps (per_view) or from each view's own 3D activation. With
-            % two views both are equally far from the other, so the
-            % lower-weight view is dropped. loo_dropped (nF x nv): the
-            % face-view pairs dropped here.
+            % A from the 2D maps (per_view) or each View's own 3D activation; with
+            % two Views both are equally far apart, so the lower weight is dropped
             lim = op.params.DisagreeMs;
             use = op.used;
             w0 = op.weights;
@@ -422,8 +393,7 @@ classdef rabbit_multiview_projection
         end
 
         function [vals, cover] = apply(op, views)
-            %% Face values of a quantity on the four views, normalised by its own coverage
-            % Normalised by each quantity's own data pixels
+            %% Face values of a quantity on the four Views, normalised by its own data pixels
             nv = numel(views);
             valid = cell(1, nv);
             for v = 1:nv, valid{v} = double(isfinite(views{v})); end
@@ -475,9 +445,8 @@ classdef rabbit_multiview_projection
 
         function q = dir_series(op, cv_views)
             %% The CV direction's inputs in the layout cv_face_directions reads (nF x 3 nv)
-            % Per view k: column 3k-2 the face's weight of view k (zero where
-            % view k has no CV vector under it), 3k-1 and 3k that weight
-            % times view k's mean x and y component over the face.
+            % View k: column 3k-2 its weight (0 with no CV vector under it), 3k-1
+            % and 3k that weight times its mean x and y component over the face
             nv = numel(cv_views);
             nF = size(op.M, 1);
             q = zeros(nF, 3 * nv);
@@ -503,10 +472,8 @@ classdef rabbit_multiview_projection
 
         function Q = snr_weights(frame_fn, n_t, nv)
             %% Per-pixel SNR of the OM frames: upstroke amplitude over baseline noise
-            % frame_fn(t) gives the four views of frame t. Amplitude: the
-            % 95th minus the 5th percentile over time; noise: the median
-            % absolute frame-to-frame difference / (0.6745 sqrt 2). One
-            % pass over the frames is kept in memory per view.
+            % frame_fn(t): the four Views of frame t; amplitude 95th - 5th
+            % percentile; noise median |frame-to-frame difference| / (0.6745 sqrt 2)
             Q = cell(1, nv);
             fv = frame_fn(1);
             stacks = cell(1, nv);
@@ -528,16 +495,14 @@ classdef rabbit_multiview_projection
         end
 
         function [views, rec] = outlier_filter(views, names, outlier_ms, window_ms, window_source, side)
-            %% Leave out each view's isolated late pixels before sampling
-            % late: > outlier_ms after its 5 x 5 median; both: either way
-            % Outside window_ms also dropped
+            %% Leave out each View's isolated late pixels before sampling
+            % late: > outlier_ms after its 5 x 5 median; both: either way;
+            % outside window_ms also dropped
             if nargin < 6 || isempty(side), side = 'late'; end
             side = char(side);
             if ~any(strcmp(side, {'late', 'both'}))
                 error('analyse_om:Reprojection:BadOutlierSide', 'OutlierSide must be ''late'' or ''both''.');
             end
-            % rec: per view (names, ROI order) the pixels with data, the
-            % pixels left out by each rule, their share, and the words.
             nv = numel(views);
             n_data = zeros(1, nv);
             n_late = zeros(1, nv);
@@ -664,9 +629,8 @@ classdef rabbit_multiview_projection
                 yd = y .* rad + c.p1 * (r2 + 2 * y .^ 2) + 2 * c.p2 * x .* y;
                 x = xd; y = yd;
             end
-            % COLMAP pixel k is centred at k + 0.5 (0-based); MATLAB's
-            % pixel j at j, so +0.5; then the shift, then the scale about
-            % pixel edges
+            % COLMAP pixel k is centred at k + 0.5 (0-based), MATLAB's j at j;
+            % then the shift, then the scale about pixel edges
             u = (c.fx * x + c.cx + 0.5 + c.shift(1) - 0.5) / c.scale(2) + 0.5;
             v = (c.fy * y + c.cy + 0.5 + c.shift(2) - 0.5) / c.scale(1) + 0.5;
         end
@@ -687,8 +651,7 @@ classdef rabbit_multiview_projection
         end
 
         function zbuf = zbuffer(U, V, Z, cells, nr, nc)
-
-            %% Nearest camera depth of the mesh at every pixel centre (Inf where none)
+            %%Nearest camera depth of the mesh at every pixel centre (Inf where none)
             % Fill each face's bounding box (barycentric, 1/z interpolated), in chunks
             zbuf = inf(nr * nc, 1);
             u = reshape(U(cells), [], 3); v = reshape(V(cells), [], 3); z = reshape(Z(cells), [], 3);
@@ -752,9 +715,8 @@ classdef rabbit_multiview_projection
 
         function S = face_pixels(c, pts, cells, faces, U, V, nr, nc)
             %% Supersampled pixel coverage of faces in one view (nF x pixels, rows sum to the share in frame)
-            % n x n equal-area sub-triangle centroids per face, n so that
-            % samples are at most half a pixel apart; each 3D sample is
-            % sent through the camera to its nearest pixel.
+            % n x n equal-area sub-triangle centroids, at most half a pixel apart,
+            % each projected to its nearest pixel
             nF = size(cells, 1);
             if isempty(faces)
                 S = sparse(nF, nr * nc);
@@ -909,8 +871,7 @@ classdef rabbit_multiview_projection
                 end
             end
             rec.class_counts = arrayfun(@(k) nnz(cls == k), 1:5);
-            % Views left out of a face by LeaveOneOut (0 = none), and how
-            % often per view (dropped_view is not written to the manifest)
+            % Views left out by LeaveOneOut (0 = none); dropped_view is not written to the manifest
             rec.dropped_view = op.dropped_view;
             rec.n_dropped_per_view = arrayfun(@(k) nnz(op.dropped_view == k), 1:nv);
             rec.n_drops = sum(op.n_dropped);

@@ -2,17 +2,12 @@ function make_weifr_edge_baseline(out_folder)
 %% Write the WEIFR baseline that probe_edge_threshold (E1b) and probe_cv_projection (C1b) compare with
 % Collin Snitchler
 % 01.12.2026
-% Runs probe_edge_threshold in its baseline mode: the probe's map and OM
-% frames are projected at edge weight 0.55 ("Map and video") on a copy of
-% the run in OM_REDO_DS / OM_REDO_STEM / OM_REDO_RUN, and the projection
-% folder is copied to out_folder. Set OM_EDGE_BASELINE_WEIFR to out_folder
-% for the probes afterwards. A folder that already holds files is refused,
-% so a baseline is never overwritten; provenance.txt records the commit
-% (the tip hash), the date, the run, and WEIFR's settings with the outlier
-% filter variant (OutlierFilter, OutlierMs, OutlierSide) when present. Make it from the code whose output is to
-% be the reference, after the method's settings are decided.
-% Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder, and
-% OM_REDO_DS, OM_REDO_STEM and OM_REDO_RUN as probe_edge_threshold.
+% Runs probe_edge_threshold in baseline mode (edge weight 0.55, "Map and
+% video", on a copy of the run in OM_REDO_DS / OM_REDO_STEM / OM_REDO_RUN)
+% and copies the projection folder to out_folder; then set
+% OM_EDGE_BASELINE_WEIFR to out_folder. A non-empty folder is refused.
+% provenance.txt records commit, date, run and WEIFR's settings.
+% Needs OM_APP_HEADLESS=1, a throw-away MATLAB_PREFDIR and the OM_REDO_* variables
 % Usage (from the app folder):
 %   matlab -batch "addpath('tests', 'tests/helpers', 'tests/helpers/headless'); make_weifr_edge_baseline('<folder>')" -noFigureWindows
 out_folder = char(out_folder);
@@ -38,8 +33,7 @@ fprintf(fid, 'working tree changes: %s\n', yes_no(~isempty(strtrim(dirty))));
 fprintf(fid, 'made %s\n', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm')));
 fprintf(fid, 'run %s / %s / %s, edge weight 0.55, Map and video\n', getenv('OM_REDO_DS'), ...
     getenv('OM_REDO_STEM'), getenv('OM_REDO_RUN'));
-% WEIFR's settings as the projection recorded them, and the outlier filter
-% variant (OutlierFilter, OutlierMs, OutlierSide) when the code has one
+% WEIFR's recorded settings and the outlier filter variant, if any
 mj = jsondecode(fileread(fullfile(out_folder, 'reprojection_manifest.json')));
 prm = struct();
 if isfield(mj, 'weifr') && isfield(mj.weifr, 'parameters'), prm = mj.weifr.parameters; end

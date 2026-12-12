@@ -1077,7 +1077,7 @@ classdef rabbit_cut_tiffs
             try
                 if strcmp(char(app.opticalmappingUIFigure.Visible), 'on'), figure(app.opticalmappingUIFigure); end
             catch
-                % a test double without a window
+                % A test double without a window
             end
         end
 

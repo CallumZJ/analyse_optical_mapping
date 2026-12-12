@@ -95,17 +95,10 @@ classdef rabbit_segmentation_masks < handle
 
         function crops = keep_crops_for(pd, data, bounds, flipped_rows)
             %% The confirmed keep area cropped per ROI bounds row, in the camera's row order
-            % crops{v}: logical, the size of bounds row v (r1 c1 r2 c2),
-            % true = kept; [] for a view fully excluded; crops = {} when
-            % there is no area. keep_area_poly follows the processed stack:
-            % after Regions (processed_data.cropped) that is the four view
-            % crops side by side, each turned as apply_regions turns it,
-            % then binned. Here the binning is undone and each view's tile
-            % turned back into the recording's frame. flipped_rows: the app
-            % loads FITS upside down (flip(fitsread, 1)) while the cut
-            % images keep the file's row order, so the frame is turned back
-            % before the crops are taken. Pixels the views panel did not
-            % cover count as kept (nothing was excluded there).
+            % crops{v}: logical, true = kept; [] for a fully excluded View;
+            % {} when there is no area. After Regions keep_area_poly is the
+            % four turned, binned Views side by side; both are undone here.
+            % flipped_rows: the app loads FITS upside down, the cut images do not
             if nargin < 4, flipped_rows = false; end
             crops = {};
             hw = [];
@@ -115,7 +108,7 @@ classdef rabbit_segmentation_masks < handle
             if cropped
                 rb = double(data.region_bounds);
                 if isfield(data, 'rotation') && any(data.rotation == [0 2])
-                    th = rb(:, 5); tw = rb(:, 6);      % tile height and width in the panel
+                    th = rb(:, 5); tw = rb(:, 6);      % View height and width in the panel
                 else
                     th = rb(:, 6); tw = rb(:, 5);
                 end
@@ -175,11 +168,7 @@ classdef rabbit_segmentation_masks < handle
 
         function kd = keep_in_frame(pd, out_hw)
             %% The confirmed keep area at out_hw (1 kept, NaN excluded); [] if none
-            % keep_area_poly follows the processed stack (binned with it),
-            % so it is scaled to out_hw (nearest neighbour). When it is
-            % missing or all ones but its outlines
-            % (keep_area_poly_vertices, in the same coordinates) are
-            % there, it is rebuilt from them.
+            % Rebuilt from keep_area_poly_vertices when the mask is missing or all ones
             data_hw = out_hw;
             kd = [];
             keep = [];
@@ -591,10 +580,8 @@ classdef rabbit_segmentation_masks < handle
 
         function load_keep_crops(obj)
             %% Crop the confirmed keep-area mask per view
-            % From processed_data.keep_area_poly (NaN = excluded), one crop
-            % per ROI bounds row in the recording's frame
-            % (rabbit_segmentation_masks.keep_crops_for: the views panel of
-            % Regions and binning undone). Empty when there is no area.
+            % One crop per ROI bounds row in the recording's frame; empty
+            % when there is no keep area
             obj.keep_crops = {};
             if ~isprop(obj.main_app, 'processed_data')
                 return;

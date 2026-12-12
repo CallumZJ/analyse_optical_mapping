@@ -352,9 +352,8 @@ bad_pd = overlaps(fig);
 pd.Value = 0; pd.Callback(pd, []);
 bad1 = [bad1, strcat({'details: '}, bad_pd)];
 pos = get(fig, 'Position');
-% Drawn again at 1050 px, as a source switch does: the panels sit in the
-% 'Maps' tab, and headless (no figure windows) a uitab keeps the size it
-% was made with
+% Redraw at 1050 px, as a source switch does: headless, the 'Maps' uitab
+% keeps the size it was made with
 fig.Position = [pos(1) pos(2) 1050 pos(4)];
 vis = getappdata(fig, 'reconstruction_vis');
 vis.target_figure = fig;
@@ -601,8 +600,8 @@ function [ok, detail] = out_of_range(tab, fig, role, lim, suffix)
 key = 'reconstruction_activation';
 if strcmp(role, 'cv'), key = 'reconstruction_cv'; end
 d = getappdata(fig, key);
-% outside values take the end colours of the panel's scale (as the 2D
-% maps); white read as no data on the shaded mesh (owner, 3 Dec 2026)
+% Outside values take the scale's end colours (as the 2D maps); white read
+% as no data on the shaded mesh
 col = d.handle.FaceVertexCData;
 hi = isfinite(d.values) & d.values > lim(2);
 lo = isfinite(d.values) & d.values < lim(1);

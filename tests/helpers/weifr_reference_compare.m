@@ -5,7 +5,7 @@ function [ok, detail] = weifr_reference_compare(cur, base)
 % cur: the run's record (probe_reprojection_reference builds it; the same
 % fields make_weifr_reprojection_oracle stores as the baseline); base: the
 % oracle's baseline (weifr_reference_baseline). ok: 1 x 4 logical, E6R5 to
-% E6R8; detail: 1 x 4 cell of plain text.
+% E6R8; detail: 1 x 4 cell of plain text
 % E6R5 the run assigns faces, with the oracle's face, assigned and
 %      legacy-zero counts
 % E6R6 the ordered vertex, face, value (double and float32), view and mask

@@ -21,12 +21,9 @@ function probe_visualise_face_csv
 %       cv_confidence.mat (R2)
 %   C4  views: each assigned face names the views it took its value from,
 %       per role (face_views of activation_confidence.mat and of
-%       cv_confidence.mat, View1-View4 through the regions file): the
-%       listed views are exactly the face's face_views, view by view; a
-%       DIRECT face lists its dominant view (the largest of its
-%       view_weights; WEIFR's DIRECT means that view holds most of the
-%       weight, so weak other views may be listed too), OVERLAP lists two or
-%       more, unassigned faces none
+%       cv_confidence.mat, View1-View4 through the regions file): exactly
+%       the face's face_views; DIRECT lists its dominant View (WEIFR's
+%       DIRECT may list weak others too), OVERLAP two or more, unassigned none
 % Needs OM_APP_HEADLESS=1, MATLAB_PREFDIR, and OM_REDO_DS, OM_REDO_STEM and
 % OM_REDO_RUN as probe_reproject_redo.
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_visualise_face_csv" -noFigureWindows
@@ -103,7 +100,7 @@ rp = fullfile(run_dir, 'outputs', 'reprojection');
 fa = read_cdf_values(fullfile(rp, 'activation_projected.cdf'));
 n = numel(fa);
 want_head = "face,set,activation_ms,cv_image_plane_m_s,cv_surface_m_s,activation_class,activation_views,cv_class,cv_views," + ...
-    "activation_shown_ms,apd_ms,apd_class,apd_views";   % R2; D50 columns appended; the source set after face
+    "activation_shown_ms,apd_ms,apd_class,apd_views";   % the source set after face
 cells = split(txt(2:end), ',');
 want_set = string(rabbit_reconstruction_tab.viewer_set_label('cross'));   % no 3D set here: the cross-check
 results = add(results, 'C2 header with units, one row per face, face = 1..n, the set named', txt(1) == want_head && ...
@@ -162,8 +159,7 @@ end
 
 function [ok, why, n_multi] = views_ok(col, conf, cls, n)
 % One role's views column against its confidence file (C4)
-% ok: every check holds; why: the first that does not ('all hold'
-% otherwise); n_multi: DIRECT faces listing more than one view
+% why: the first check that fails; n_multi: DIRECT faces listing more than one View
 ok = false;
 n_multi = 0;
 if ~isfield(conf, 'view_names') || ~isfield(conf, 'face_views')

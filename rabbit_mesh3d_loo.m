@@ -3,10 +3,9 @@ classdef rabbit_mesh3d_loo
     % Collin Snitchler
     % 07.12.2026
     % The 2D leave-one-out (rabbit_multiview_projection.leave_one_out)
-    % decides on the 2D activation map and still builds the cross-check
-    % projection. This one decides the 3D maps: each View's own raw
-    % series on the faces it shares with another View goes through the
-    % 3D chain up to activation (view_activations), then decide runs:
+    % decides on the 2D map; this one on the 3D maps: each View's own raw
+    % series on the faces it shares goes through the 3D chain up to
+    % activation (view_activations), then decide runs:
     %   1 Late filter: a face-View pair is left out when its value is more
     %     than OutlierMs later than the area-weighted median of that View
     %     within the area of the 2D 5 x 5 unbinned window (r = 5 p /
@@ -28,7 +27,7 @@ classdef rabbit_mesh3d_loo
     %     band edges it lands here
     %   4 Three or more Views: the existing loop
     %     (rabbit_multiview_projection.leave_one_out_values)
-    % Arrays are indexed by ROI row; records name Views View1..View4.
+    % Arrays are indexed by ROI row; records name Views View1..View4
 
     properties (Constant)
         CONSENSUS_MM = 2;       % disc of the spatial consensus (start)
@@ -43,15 +42,10 @@ classdef rabbit_mesh3d_loo
 
         function A3 = view_activations(op0, F0, rd_or_raw, idx, geo, G, chain_fn, progress, opts)
             %% Each View's own 3D activation on the faces shared by two or more Views (n_faces x nv, NaN elsewhere)
-            % op0: operator without leave-one-out. F0, rd_or_raw, idx, geo:
-            % as rabbit_mesh3d.project_raw_view. chain_fn(Y, faces, v):
-            % the 3D chain up to activation on View v's own series Y
-            % (numel(faces) x T, NaN rows where the View has no data), with
-            % the seed signal of the op0 blend and the final map's zero
-            % rule; returns numel(faces) x 1 ms. progress(frac, msg) ->
-            % false cancels (error analyse_om:Mesh3d:Cancelled). opts:
-            % DilateMm (the recipe's spatial kernel radii plus the late
-            % filter's disc), ViewNames
+            % chain_fn(Y, faces, v): the 3D chain on View v's series Y (NaN rows
+            % without data), op0 blend's seed and zero rule; returns ms per face;
+            % progress returning false cancels (analyse_om:Mesh3d:Cancelled);
+            % opts: DilateMm (spatial kernel radii plus the late disc), ViewNames
             if nargin < 8, progress = []; end
             if nargin < 9, opts = struct(); end
             o = rabbit_mesh3d_loo.options(opts, op0);
@@ -83,14 +77,9 @@ classdef rabbit_mesh3d_loo
 
         function [use, rec] = decide(op0, A3, A_blend0, G, px, opts)
             %% The Views each face keeps (n_faces x nv), decided on the 3D activation
-            % A3: each View's own activation (view_activations). A_blend0:
-            % the activation of the op0 blend (n_faces x 1, same zero). px:
-            % rabbit_mesh3d.pixel_sizes (pp: smoothing class, unbinned).
-            % opts: DisagreeMs, OutlierFilter, OutlierMs, OutlierSide,
-            % Window ([lo hi] ms or []), ConsensusMm, ConsensusMaxMm,
-            % MinConsensus, Fallback ('loop' | 'none'), ViewNames
-            % (ROI row order). rec.undecided: faces kept with both Views
-            % although they disagree (low confidence)
+            % A3: view_activations; A_blend0: op0 blend's activation (same zero);
+            % px: rabbit_mesh3d.pixel_sizes. opts: see options; Window [lo hi] ms
+            % or []. rec.undecided: both Views kept although they disagree
             if nargin < 6, opts = struct(); end
             o = rabbit_mesh3d_loo.options(opts, op0);
             n_faces = size(op0.weights, 1);
@@ -286,10 +275,9 @@ classdef rabbit_mesh3d_loo
 
         function [cmp, warn] = compare_modes(op2d, use3d, op0, view_names)
             %% Face-View pairs the 3D decision left out and the 2D one kept, and the other way, per View
-            % Counted on faces where the dropped View's op0 weight is at
-            % least MIN_DROP_WEIGHT; share over the faces with two or
-            % more Views that View carries that weight on. warn: '' or the
-            % sentence for the stage note
+            % Only where the dropped View's op0 weight >= MIN_DROP_WEIGHT; share
+            % over that View's multi-View faces with that weight; warn: '' or
+            % the sentence for the stage note
             if nargin < 4, view_names = {}; end
             nv = size(op0.weights, 2);
             use0 = op0.used & op0.assigned;
@@ -464,14 +452,10 @@ classdef rabbit_mesh3d_loo
 
         function [ma, mb, r, p] = consensus_pair(C, N, area, has, A_blend0, f, use0, va, vb, o)
             %% Consensus of both Views of each two-View face f, on a disc grown until each side has enough faces
-            % Side of View v: faces (same side, not f) that op0 does not use
-            % v on. The radius r starts at o.ConsensusMm and grows to the
-            % distance of the o.MinConsensus-th face of the sparser side, at
-            % most o.ConsensusMaxMm; the same r for both sides. p: the two
-            % medians interpolated to f along the line between the two
-            % sides' (area-weighted) centres, so a wave crossing the band
-            % does not count against either View. ma, mb, r, p: NaN when a
-            % side has too few faces
+            % Side of View v: faces that op0 does not use v on. One r for both
+            % sides, from ConsensusMm up to ConsensusMaxMm. p: the medians
+            % interpolated to f between the sides' centres, so a crossing wave
+            % counts against neither View. NaN when a side has too few faces
             n = numel(f);
             ma = nan(n, 1);
             mb = nan(n, 1);

@@ -20,18 +20,11 @@ function probe_binning_keeps_rois
 %       does not make (drawellipse ignores a Position), is left out
 %   N6  Undo puts the binning back to 1, a second Undo (the binned image
 %       again) to 2, and a third to 1 with the first ROI
-%   F1-F4 on a fresh load with one ROI: binning, the spatial filter and the
-%       temporal filter (no normalisation), and the spatial filter under
-%       global normalisation each keep the ROI on the preview (valid, on the
-%       image axes, shown) and redraw its curve: the trace is the mean of the
-%       processed stack over the ROI's pixels, and a line in the intensity
-%       axes shows that trace
-%   F5  binning under time average and under reference normalisation:
-%       the view stays in that normalisation and the image is drawn again at
-%       the binned size from it; the ROI stays; under reference
-%       normalisation (the reference recording binned too) its curve is the
-%       binned data's, under time average (no curves there) its trace is
-%       the mean of the binned stack
+%   F1-F4 binning, spatial and temporal filter, and spatial filter under global
+%       normalisation keep the ROI on the preview and redraw its curve from
+%       the processed stack
+%   F5  binning under time average or reference normalisation keeps that
+%       normalisation, redraws the binned image and keeps the ROI and its trace
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
 %   matlab -batch "addpath('<repo>/tests'); probe_binning_keeps_rois"
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');   % the app must stay hidden
@@ -150,7 +143,7 @@ steps = {'F1 binning (2x2)', 'bin', 1; 'F2 spatial filter (Gaussian 3x3, sigma 0
     'F5a binning under time average', 'bin', 6; 'F5b binning under reference normalisation', 'bin', 7};
 for s = 1:size(steps, 1)
     delete(a);
-    a = analyse_optical_mapping;                                % a fresh app for each step
+    a = analyse_optical_mapping;   % a fresh app for each step
     headless_push('uigetfile', rec);
     headless_push('inputdlg', {'500'});
     headless_push('uiconfirm', 'Continue');
@@ -160,15 +153,15 @@ for s = 1:size(steps, 1)
     feval(a.signalregion.ButtonPushedFcn, a.signalregion, []);
     switch steps{s, 3}
         case 2
-            a.globalnormalise.Value = 1;                        % global normalisation shown
+            a.globalnormalise.Value = 1;
             feval(a.globalnormalise.ValueChangedFcn, a.globalnormalise, []);
         case 6
-            a.localnormalise.Value = 1;                         % time average needs the local normalisation
+            a.localnormalise.Value = 1;   % time average needs local normalisation
             feval(a.localnormalise.ValueChangedFcn, a.localnormalise, []);
             a.timeaverage.Value = 1;
             feval(a.timeaverage.ValueChangedFcn, a.timeaverage, []);
         case 7
-            a.reference_stack = 900 + 100 * rand(20, 20, 200);  % a reference recording of the same size
+            a.reference_stack = 900 + 100 * rand(20, 20, 200);   % reference recording of the same size
             a.spikes = false;
             a.display.renorm(5) = 1;
             a.ReferencenormalisationButton.Value = 1;
@@ -196,7 +189,7 @@ for s = 1:size(steps, 1)
     record(sprintf('%s keeps the ROI on the preview and redraws its curve from the processed data', steps{s, 1}), ...
         isempty(threw) && ok, sprintf('%s | %s', threw, detail));
 end
-delete(a);                                                  % the last app
+delete(a);
 
 fprintf('\nPROBE_BINNING_KEEPS_ROIS RESULT: %d passed, %d failed\n', pass, fail);
 if fail > 0
@@ -213,20 +206,18 @@ end
 end
 
 function [ok, detail] = roi_and_curve(a)
-% The first ROI is a valid graphic on the image axes and shown; its trace
-% is the mean of the shown normalisation's stack over the ROI's pixels; a
-% line in the intensity axes has that trace as its data
+% First ROI shown on the image axes; its trace and a visible intensity line are the stack's ROI mean
 ok = false;
 h = a.display.ROI_handle;
 if isempty(h) || ~isvalid(h{1})
     detail = sprintf('%d ROI handle(s), the first valid: %d', numel(h), ~isempty(h) && isvalid(h{1}));
     return;
 end
-on_image = isequal(h{1}.Parent, a.display.image_handle.Parent) && strcmp(h{1}.Visible, 'on');   % the preview's axes (private in the app)
-n = a.display.normalisation;                                    % the normalisation shown
+on_image = isequal(h{1}.Parent, a.display.image_handle.Parent) && strcmp(h{1}.Visible, 'on');   % preview axes are private in the app
+n = a.display.normalisation;
 stack = a.processed_data.image_stack{n};
-m = a.display.ROI_mask{1};                                      % 1 inside the ROI, NaN outside
-ref = squeeze(mean(stack .* m, [1 2], 'omitnan'));              % the trace the processed data gives
+m = a.display.ROI_mask{1};   % 1 inside the ROI, NaN outside
+ref = squeeze(mean(stack .* m, [1 2], 'omitnan'));
 sig = [];
 if ~isempty(a.processed_data.signals) && size(a.processed_data.signals, 2) >= n + 1
     sig = a.processed_data.signals{1, n + 1};
@@ -234,7 +225,7 @@ end
 tol = 1e-9 * max(1, max(abs(ref)));
 trace_ok = numel(sig) == numel(ref) && max(abs(sig(:) - ref(:))) <= tol;
 curve_ok = false;
-sax = findall(a.opticalmappingUIFigure, 'Type', 'axes');       % the intensity axes: the app's private signal axes, 'Time (s)'
+sax = findall(a.opticalmappingUIFigure, 'Type', 'axes');   % the intensity axes are private: find them by 'Time (s)'
 sax = sax(arrayfun(@(x) strcmp(x.XLabel.String, 'Time (s)'), sax));
 lines = findobj(sax, 'Type', 'line');
 for k = 1:numel(lines)
@@ -249,10 +240,7 @@ detail = sprintf(['ROI on the image and shown %d; trace = mean of the processed 
 end
 
 function [ok, detail] = binned_view(a, norm)
-% Binning under time average (6) or reference normalisation (7): the view
-% stays in it, the image is that normalisation's binned frame, the ROI
-% stays; under 7 its curve is the binned data's, under 6 (no curves shown
-% there) its unnormalised trace is the mean of the binned stack
+% Under 7 the curve is checked; under 6 (no curves shown) the unnormalised trace
 ok = false;
 n = a.display.normalisation;
 img = a.display.image_handle.CData;
@@ -260,7 +248,7 @@ stack = a.processed_data.image_stack{n};
 if ndims(stack) == 3
     frame = stack(:, :, a.display.current_frame);
 else
-    frame = stack;                                              % time average: one image
+    frame = stack;   % time average: one image
 end
 image_ok = n == norm && isequal(size(img), [10 10]) && isequal(size(frame), [10 10]) && ...
     max(abs(double(img(:)) - double(frame(:)))) < 1e-12;

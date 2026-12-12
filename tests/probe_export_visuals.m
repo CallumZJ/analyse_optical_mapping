@@ -757,7 +757,7 @@ b = findobj(fig, 'Tag', ['ReconstructionPanelSave_' role]);
 info = findobj(fig, 'Tag', ['ReconstructionPanelInfo_' role]);
 mi = findobj(ax.ContextMenu, 'Tag', 'om_export_image');
 mc = findobj(ax.ContextMenu, 'Tag', 'om_export_csv');
-% The maps of values per face (projected, cv, apd_map) save CSV as well
+% Per-face maps (projected, cv, apd_map) also save CSV
 has_csv = ismember(role, {'projected', 'cv', 'apd_map'});
 if has_csv
     tip = 'Save this panel as PNG, JPG or PDF, or its values per face as CSV...';

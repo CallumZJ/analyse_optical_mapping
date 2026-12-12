@@ -87,7 +87,7 @@ classdef probe_contextual_help < matlab.unittest.TestCase
                     'Nearest Neighbour', [x3 ' pixels around it, unsmoothed.']}   % NN method
                 tc.verifyTrue(contains(body, w{1}), sprintf('rhythm-and-cv must say "%s"', w{1}));
             end
-            % the advice and causes the messages audit removed
+            % Advice and causes the topic must not give
             for w = {'flat-activation patches', 'look at the red patches', 'quote the median and IQR', ...
                     'noise-sensitive, and Bayly is preferred', 'reads low where the surface tilts away', ...
                     'uncertain on steep faces and with the pose', 'same Jacobian', 'half the surface', ...
@@ -326,10 +326,8 @@ classdef probe_contextual_help < matlab.unittest.TestCase
         end
 
         function t17_recon_vs_reprojectfion_distinguishes_both(tc)
-            % [T17] reconstruction-vs-reprojection body names the method
-            %        ('WEIFR', spelt out), ends its account with the
-            %        sentence on RHYTHM, mentions 'surface' and says that
-            %        isolated late pixels are left out before blending.
+            % [T17] reconstruction-vs-reprojection body: WEIFR spelt out,
+            %        the RHYTHM sentence, 'surface', late pixels left out
             cat = reconstruction_help_content();
             idx = strcmp({cat.topics.id}, 'reconstruction-vs-reprojection');
             body = strjoin(cat.topics(idx).body, ' ');

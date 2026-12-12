@@ -242,9 +242,8 @@ end
 
 
 function fig = viewer_at_size(tab, fig, sz)
-% The window drawn again at sz, as a source switch does: the panels sit in
-% the 'Maps' tab, and headless (no figure windows) a uitab keeps the size
-% it was made with, so a resize alone would leave them measured at that size
+% Redraw the window at sz, as a source switch does: headless, a uitab keeps
+% the size it was made with, so a resize alone would not reach the panels
 fig.Position = [20 20 sz];
 vis = getappdata(fig, 'reconstruction_vis');
 vis.target_figure = fig;

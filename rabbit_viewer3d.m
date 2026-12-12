@@ -2,9 +2,9 @@ classdef rabbit_viewer3d
     %% The 3D viewer's parts: cut style, Align with 2D, the AP tab, the source sets and their labels
     % Collin Snitchler
     % 07.12.2026
-    % Purpose: drawing and maths the Visualise window needs for the 3D
-    %          processed set. The window
-    %          (rabbit_reconstruction_tab) places the controls and calls:
+    % Purpose: drawing and maths of the Visualise window for the 3D processed
+    %          set; the window (rabbit_reconstruction_tab) places the controls
+    %          and calls:
     %   src_set = rabbit_viewer3d.source_set(run_dir, name)   files and labels of one set
     %   h   = rabbit_viewer3d.cut_style(ax, verts, faces_kept, G_or_normals, opts)
     %   A   = rabbit_viewer3d.align_model(run_dir)        Align with 2D (cached per run)
@@ -235,11 +235,9 @@ classdef rabbit_viewer3d
 
         function h = cut_style(ax, verts, faces_kept, G_or_normals, opts)
             %% Black line along the atria cut and a dark-grey inside, for a mesh panel after the cut
-            % faces_kept: k x 3 vertex indices. G_or_normals: [] (winding
-            % normals, one global sign), vertex normals (nV x 3) or a struct
-            % with vertex_normals. Inside moved inwards by 0.002 x the box
-            % diagonal, rim outwards by half that (no z-fighting); both are
-            % hidden from findobj and take no clicks
+            % G_or_normals: [] (winding normals), vertex normals or a struct with
+            % vertex_normals. Inside moved in by 0.002 x the box diagonal, rim out
+            % by half that (no z-fighting); both hidden and take no clicks
             if nargin < 5 || isempty(opts), opts = struct(); end
             off_frac = rabbit_viewer3d.field_or(opts, 'inside_offset', 0.002);
             colour = rabbit_viewer3d.field_or(opts, 'inside_colour', rabbit_viewer3d.INSIDE_GREY);
@@ -287,9 +285,8 @@ classdef rabbit_viewer3d
 
         function N = vertex_normals(verts, F)
             %% Area-weighted winding normals at the vertices, one global sign (outward)
-            % The sign: the area-weighted normals point away from the centre
-            % of the used vertices on the whole (signed volume > 0), so
-            % every face keeps its winding and only the sign of all is set
+            % One sign for all (signed volume > 0 about the used vertices' centre),
+            % so every face keeps its winding
             p1 = verts(F(:, 1), :); p2 = verts(F(:, 2), :); p3 = verts(F(:, 3), :);
             n = cross(p2 - p1, p3 - p1, 2);   % twice the area, winding direction
             c0 = mean(verts(unique(F(:)), :), 1);
@@ -306,10 +303,9 @@ classdef rabbit_viewer3d
 
         function A = align_model(run_dir)
             %% Per-View images of every map panel and layer on the app's binned canvas (cached per run)
-            % A.ok false with A.why (a tooltip sentence) when om2d.mat or
-            % align_3d.mat is missing. Layers: '2d' the app's maps, 'cross'
-            % and '3d' face values back-projected through the operator
-            % (the projection operator) then NaN-mean over each b x b block
+            % A.ok false with A.why (tooltip sentence) without om2d.mat or
+            % align_3d.mat. Layers: '2d' the app's maps; 'cross' and '3d' face
+            % values back-projected, then NaN-mean over each b x b block
             persistent cache
             L = rabbit_viewer3d.LABELS;
             s3 = rabbit_viewer3d.source_set(run_dir, '3d');
@@ -574,9 +570,8 @@ classdef rabbit_viewer3d
 
         function align_refresh(fig)
             %% Recolour the overlays as their panels: colour map, range, relative zero, video frame, View, mask
-            % Called by the window after any change of range, colours,
-            % zero or frame while aligned. Reads the View popup and the
-            % "Only where 2D has data" checkbox when they exist
+            % Called after any change of range, colours, zero or frame; reads the
+            % View popup and "Only where 2D has data" when they exist
             if ~isappdata(fig, 'viewer3d_align'), return; end
             st = getappdata(fig, 'viewer3d_align');
             A = st.A;
@@ -2072,11 +2067,9 @@ classdef rabbit_viewer3d
 
         function V = versions_model(S, virtual_dir)
             %% The three versions' activation and APD maps on the app's binned canvas, and where each View is
-            % Raw to 2D: the run's 2D maps (om2d.mat) on its kept pixels.
-            % Raw to 3D: the 3D maps imaged into each View's image plane
-            % (align_3d.mat, as Align with 2D). 3D to 2D: the linked
-            % virtual run's 2D maps on its kept pixels. A version without
-            % maps is empty, with the reason in why
+            % Raw to 2D: om2d.mat on its kept pixels; Raw to 3D: the 3D maps in each
+            % View's image plane (align_3d.mat); 3D to 2D: the linked virtual
+            % run's 2D maps. A version without maps is empty, the reason in why
             L = rabbit_viewer3d.LABELS;
             hw = S.hw;
             V = struct('names', {{L.real, L.raw3d, L.virtual}}, 'tags', {{'raw2d', 'raw3d', 'virtual'}}, ...
@@ -2140,14 +2133,11 @@ classdef rabbit_viewer3d
 
         function V = versions_order(V)
             %% Show the Views as View1..View4 from left to right: each View's block of canvas columns moved, its pixels kept
-            % Canvases made before 10 Dec 2026 hold them View1, View2,
-            % View4, View3 (rabbit_rhythm_reproject.canvas_slots); newer
-            % ones are already in order. A block runs from the View's first
-            % column to the column before the next View's; the first block
-            % starts at column 1, the last ends at the canvas edge.
-            % V.perm: canvas column of each shown column; V.shift: the
-            % column shift of each View; V.view_cols_shown: [view, first,
-            % last] as shown
+            % Canvases made before 10 Dec 2026 hold View1, View2, View4, View3
+            % (rabbit_rhythm_reproject.canvas_slots). A block runs from its View's
+            % first column to the next View's; the first from column 1, the last to
+            % the edge. V.perm: canvas column per shown column; V.shift per View;
+            % V.view_cols_shown: [view first last] as shown
             n = V.hw(2);
             V.perm = 1:n;
             V.shift = zeros(0, 2);
@@ -2542,11 +2532,9 @@ classdef rabbit_viewer3d
 
         function cu = make_curve(S, tag, t, v, seed_v, beat_or_seed_ms, zero, name, colour, style)
             %% One curve with its activation (beat time, ms) and its APD marks
-            % seed_v empty: beat_or_seed_ms is the curve's own activation (a
-            % picked face: the map's). Else the mean trace's activation by
-            % the map's method, cross-correlation as a delay from the seed
-            % (beat time beat_or_seed_ms). Beat times already hold the index
-            % shift, so apd_trace gets a shift of 0
+            % seed_v empty: beat_or_seed_ms is the curve's own activation; else
+            % the map's method (xcorr as a delay from the seed at beat_or_seed_ms);
+            % beat times hold the index shift, so apd_trace gets a shift of 0
             cu = struct('tag', tag, 't', t, 'v', v, 'beat_ms', NaN, 'zero', zero, 'shift', 0, ...
                 'name', name, 'colour', colour, 'style', style, ...
                 'm', struct('rest', NaN, 'amp', NaN, 'amp_level', NaN, 't_act', NaN, 't_end', NaN), ...

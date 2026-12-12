@@ -2,12 +2,10 @@ function probe_cv_arrows_display
 %% Probe: CV arrows on the CV map as before, over other maps only by choice; limits stay on the CV map; Show CV map; Save image as the screen
 % Collin Snitchler
 % 02.12.2026
-% The owner: after New zero the CV arrows stayed over the activation map;
-% Save image drew arrows very different from the screen; "the only way the
-% CV arrows should be overlaid onto the activation map is if the user
-% chooses to do so, and the user should be able to go back to the original
-% CV map if desired. Setting the limit shouldn't change it to the
-% activation map." On a short synthetic recording with a CV map (Bayly):
+% CV arrows go over the activation map only when the user chooses; the CV
+% map can always be shown again; a colour limit does not switch maps; Save
+% image draws the arrows as on screen. On a short synthetic recording with a
+% CV map (Bayly):
 %   A1  the CV map is drawn with its arrows (Show CV arrows ticked), every
 %       10th pixel as rabbit_cv_map.arrows gives them for the CV map's own
 %       range, scale 0, magenta; "CV arrows on the activation map"

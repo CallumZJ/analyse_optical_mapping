@@ -2,43 +2,30 @@ function probe_mesh3d_stage
 %% Probe: the 3D processing stage (rabbit_mesh3d_stage) on a synthetic run
 % Collin Snitchler
 % 07.12.2026
-% A sphere seen by four Views (View2 flipped left-right, View4 up-down,
-% View1 with a vertical shift), a FITS recording with a planted
-% activation field and three beats (the second deleted), the WEIFR
-% cross-check projection made by run(), and the 2D recipe in the form
-% rabbit_om_recipe.snapshot records it (om_recipe.v2: a clip moved to
-% the source, keep area, binning, Gaussian, Butterworth, Average beats,
-% activation and APD maps, CV map). Every engine package is the repo's.
-%   S1 every file of the set in mesh3d/, the manifest's fields, no
-%      temporary folder left; the activation follows the planted field
-%   S2 skipped (no recipe, geometry changed, file changed, mesh scale off
-%      by > 30 %, cancel) leave the cross-check alone and say why; after
-%      Load workspace the frames are read from the file
-%   S3 cache: an unchanged run hits every part; colour limits change only
-%      the manifest; a CV change remakes only 'cv'; a new ENGINE_VERSION
-%      remakes everything
+% A sphere seen by four Views (View2 flipped left-right, View4 up-down, View1
+% shifted), a FITS recording with a planted activation field and three beats
+% (the second deleted), the WEIFR cross-check and an om_recipe.v2 2D recipe
+%   S1 the set in mesh3d/, manifest fields, no temporary folder; activation follows the field
+%   S1e per-View near-simultaneous record; S1f undecided faces are class 4;
+%       S1g not_in_3d and the seed's area
+%   S2 skipped runs (no recipe, geometry or file changed, mesh scale off > 30 %,
+%      cancel) leave the cross-check alone and say why; Load workspace reads the file
+%   S3 cache: unchanged run hits every part; colour limits change only the
+%      manifest; CV change remakes only 'cv'; new ENGINE_VERSION remakes all;
+%      S3c outliers by zone (View seam, rim); S3e colour limits merged
 %   S4 never throws
-%   S5 op0 = rabbit_multiview_projection.build with the cross-check's
-%      cameras and settings, leave-one-out off, the keep area's Views
-%   S6 align_3d: a face back-projected lands on its own pixels on the
-%      canvas, for a flipped View and a shifted View; the 3D canvas map
-%      has the 2D canvas's size and covers its tissue
-%   S7 records by View number: a late patch planted in ROI row 1 (View2)
-%   Round 1 review checks: S1e per-View near-simultaneous record; S1f
-%   undecided faces are low confidence (class 4); S1g not_in_3d and the
-%   seed's area; S3c outliers counted by zone (View seam, rim); S3e
-%   colour limits merged from the recipe and the run (typed APD = user,
-%   the app's auto activation = auto); S8 the late filter follows
-%   OutlierFilter and OutlierWindowMs; S9 mid-point: each View zeroed as
-%   the blend (the seed outside the overlap)
-%   Round 2 review checks: S10 the leave-one-out's beat window keeps a
-%   View just below 0 when there is no New zero; S11 the CV outlier mask
-%   goes to cv_direction_3d.mat, not into the manifest
-%   Round 3 review checks: S12 cross-correlation: zero_offset_ms is the
-%   2D map's, and the APD origin follows it (activation unchanged)
-%   Close-out: S13 the CV auto range is the 2D rule (0 to p99) without
-%   the faces nearly at once or removed as outliers; S14 the *_auto flags
-% Outputs go to OM_PROBE_OUT when set (kept), else a temporary folder.
+%   S5 op0 = build with the cross-check's cameras and settings, leave-one-out off
+%   S6 align_3d: a back-projected face lands on its own canvas pixels (flipped
+%      and shifted View); the 3D canvas map matches the 2D canvas
+%   S7 records by View number: a late patch in ROI row 1 (View2)
+%   S8 the late filter follows OutlierFilter and OutlierWindowMs
+%   S9 mid-point: each View zeroed as the blend
+%   S10 the LOO beat window keeps a View just below 0 without New zero
+%   S11 the CV outlier mask goes to cv_direction_3d.mat, not the manifest
+%   S12 cross-correlation: zero_offset_ms is the 2D map's; APD origin follows it
+%   S13 CV auto range is the 2D rule (0 to p99) without near-simultaneous or
+%       outlier faces; S14 the *_auto flags
+% Outputs go to OM_PROBE_OUT when set (kept), else a temporary folder
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_mesh3d_stage"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
@@ -102,7 +89,7 @@ fprintf('   pixel check: %s\n', strjoin(arrayfun(@(p) sprintf('%s %.3f/%.3f mm',
 fprintf('   series %dx%d, confidence classes %s, timing total %.1f s\n', size(s3.V_act, 1), size(s3.V_act, 2), ...
     mat2str(accumarray(double(A.face_class(:)), 1, [5 1])'), man.timing.total_s);
 
-%% S1e-g round 1 review checks on the made set
+%% S1e-g on the made set
 sp = man.activation_spread;
 vn = cellstr(sp.views);
 record('S1e near-simultaneous record per View (not one surface record)', ~isequal(vn, {''}) && ...
@@ -119,10 +106,9 @@ record('S1g not_in_3d leaves out the maps made in 3D; the seed''s area in mm^2',
     a_px > 0.5 && a_px < 3, sprintf('not_in_3d: %s; seed %d px, %.3f mm^2 (%.2f pixel areas each)', ...
     strjoin(nin(:)', '; '), man.seed.n_px, man.seed.area_mm2, a_px));
 
-%% S10-11 round 2 review checks
-% S10: a two-View face with one View 0.3 ms below 0, window [0 130], no
-% New zero: no drop (2D never drops a pixel of its min-subtracted map
-% as early); the same face with the 2D window as it is: dropped (5)
+%% S10-11
+% S10: a View 0.3 ms below 0 is kept without New zero (2D never drops a pixel
+% of its min-subtracted map as early); with the 2D window as is, dropped (5)
 [hit10, d10] = rabbit_mesh3d_stage.cache_get(rabbit_mesh3d_stage.cache_dir(ctx.run_dir), 'operator', ...
     rec.keys.operator);
 [w3, rule3] = rabbit_mesh3d_stage.loo_window([0 130], 0);
@@ -154,7 +140,7 @@ if hit10
 end
 record('S10 3D leave-one-out: no View dropped as early just below 0 without a New zero', ok10, det10);
 lo_rule = rabbit_mesh3d_stage.field(man.loo.rec, 'window_rule', '');
-% S11: the manifest's CV record has no per-face mask; it is in cv_direction_3d.mat
+% S11: the per-face CV mask is in cv_direction_3d.mat, not the manifest
 cvd = load(fullfile(final, 'cv_direction_3d.mat'));
 mf = dir(fullfile(final, 'mesh3d_manifest.json'));
 no_mask = ~isfield(man.cv.rec.outliers, 'removed');
@@ -166,23 +152,22 @@ record('S11 manifest: CV outlier mask in cv_direction_3d.mat, not in the record'
     '(record %d); manifest %d bytes; LOO window %s, rule "%s"'], tf(~no_mask), numel(cvd.outlier_removed), ...
     nnz(cvd.outlier_removed), man.cv.rec.outliers.n_removed, mf.bytes, mat2str(man.loo.rec.window_ms(:)'), lo_rule));
 
-%% S13-14 close-out checks
-% S13: the CV auto range is the 2D rule [0, p99] over the faces not
-% nearly at once (spread test) and not removed as outliers: a fast flagged
-% tail does not set it, and fast unflagged faces can take it above 1.5 m/s
+%% S13-14
+% S13: a fast flagged tail does not set the CV auto range; fast unflagged
+% faces can take it above 1.5 m/s
 L1 = man.display_limits.cv;
 ok13a = isfield(cvd, 'near_simultaneous_spread') && numel(cvd.near_simultaneous_spread) == numel(cvd.speed) && ...
     nnz(cvd.near_simultaneous_spread) == man.activation_spread.n_flagged_spread && L1.limits(1) == 0 && ...
     startsWith(L1.source, 'auto: as 2D');
 nf = 1000;
 ar = ones(nf, 1);
-sp13 = 0.5 + 2.5 * (0:nf - 1)' / (nf - 1);       % 0.5-3 m/s, none nearly at once
+sp13 = 0.5 + 2.5 * (0:nf - 1)' / (nf - 1);   % 0.5-3 m/s, none nearly at once
 dct = struct('speed', sp13, 'near_simultaneous_spread', false(nf, 1), 'outlier_removed', false(nf, 1));
 La = rabbit_mesh3d_stage.cv_auto_limits(dct, ar);
-dct.speed(1:100) = 40;                           % a fast tail, flagged nearly at once
+dct.speed(1:100) = 40;   % fast tail, flagged nearly at once
 dct.near_simultaneous_spread(1:100) = true;
 Lb = rabbit_mesh3d_stage.cv_auto_limits(dct, ar);
-dct.outlier_removed(101:110) = true;             % removed outliers do not count either
+dct.outlier_removed(101:110) = true;   % removed outliers do not count either
 dct.speed(101:110) = 99;
 Lc = rabbit_mesh3d_stage.cv_auto_limits(dct, ar);
 ref = rabbit_mesh3d_stage.wprctile(sp13(111:end), ar(111:end), 99);
@@ -192,8 +177,7 @@ record('S13 CV auto range: 0 to p99 without the faces nearly at once or removed 
     sprintf('made set %s (%s), %d of %d faces flagged by spread; synthetic [0 %.3f] / tail flagged [0 %.3f] / outliers [0 %.3f]', ...
     mat2str(L1.limits(:)', 4), L1.source, nnz(cvd.near_simultaneous_spread), numel(cvd.speed), La.limits(2), ...
     Lb.limits(2), Lc.limits(2)));
-% S14: *_auto flags win; a run range without a flag is the recipe's auto
-% pair when the recipe records the same pair as auto, else typed
+% S14: *_auto flags win; an unflagged range equal to the recipe's auto pair stays auto
 snap14 = ctx.recipe;
 snap14.limits = struct('activation', [0 49.75], 'apd', [], 'cv', [], 'activation_auto', true, 'apd_auto', true, ...
     'cv_auto', true);
@@ -211,18 +195,15 @@ record('S14 *_auto flags: the recipe''s auto pair stays auto, a typed pair or a 
     L14a.activation.source, L14b.activation.source, L14c.activation.source));
 
 %% S5 op0 = rabbit_multiview_projection.build with the cross-check's settings, leave-one-out off
-% The reference: build on the canvas's tissue split into the ROI rows'
-% operator frames, with the cross-check operator's cameras and resolved
-% settings (TissueMasks and PixelWeights empty, LeaveOneOut off). The
-% cross-check operator itself is not the reference: its leave-one-out
-% changes S and the weights round the faces it drops.
+% Reference rebuilt on the canvas tissue: the cross-check operator's own
+% leave-one-out changes S and the weights round the faces it drops
 C = load(fullfile(ctx.run_dir, 'stages', 'reprojection3d', 'cache', 'operator.mat'));
 op0 = C.data.op0;
 opx = sc.r.weifr_operator;
 r0 = sc.r;
 g0 = struct('bounds', r0.bounds, 'flip_rows', r0.flip_rows, 'view_flips', {r0.view_flips});
 tv = rabbit_mesh3d.source_split_flip(double(isfinite(sc.canvas)), g0);
-views = cellfun(@(x) x ./ x, tv, 'UniformOutput', false);    % 1 on tissue, NaN off it
+views = cellfun(@(x) x ./ x, tv, 'UniformOutput', false);   % 1 on tissue, NaN off it
 o = opx.params;
 o.LeaveOneOut = false;
 o.TissueMasks = {};
@@ -239,7 +220,7 @@ al = load(fullfile(final, 'align_3d.mat'));
 geo_b = sc.r.bounds;
 ok6 = true;
 det6 = {};
-for v = [2 1]                                    % row 2: flipped lr; row 1: shifted (dy)
+for v = [2 1]   % row 2 flipped lr, row 1 shifted
     row = al.rows(v);
     S = cover_of(op0, v);
     [~, fbest] = max(full(sum(S, 2)) .* op0.candidate(:, v));
@@ -295,7 +276,7 @@ record('S3c a CV change remakes only ''cv''; outliers counted by zone (View seam
     isnumeric(z4.view_seam) && isscalar(z4.view_seam) && isnumeric(z4.rim) && isscalar(z4.rim), ...
     sprintf('%s; zones open edge %g, View seam %g, interior %g, rim %g', cache_text(rec4), z4.open_edge, ...
     z4.view_seam, z4.interior, z4.rim));
-c6 = c4;                                         % the CV as S3c: every part from the cache
+c6 = c4;   % the CV as S3c: every part from the cache
 c6.display_limits = struct('activation', [0 49.75], 'cv', [], 'activation_auto', true);
 c6.recipe.limits = struct('activation', [], 'apd', [0 235], 'cv', [], 'activation_auto', true, ...
     'apd_auto', false, 'cv_auto', true);
@@ -386,7 +367,7 @@ record('S8 the late filter: the run''s window (pacing cycle); off when OutlierFi
     'filter off: filter %s, window %s'], tf(man.loo.rec.outlier_filter), mat2str(w1(:)'), ...
     man.loo.rec.window_source, tf(m8.loo.rec.outlier_filter), mat2str(m8.loo.rec.window_ms(:)')));
 
-%% S9 mid-point: each View is zeroed as the blend (the seed lies outside the overlap)
+%% S9 mid-point: each View is zeroed as the blend (seed outside the overlap)
 c = ctx;
 c.engine_version = 'probe_s9';
 c.recipe.maps.activation.step.method = 'mid-point';
@@ -404,8 +385,7 @@ else
 end
 
 %% S12 cross-correlation: the time origin is the 2D map's (activation and APD)
-% Two runs whose 2D offsets differ by 2.5 ms: the activation is the
-% same, every APD moves by -2.5 ms, and the files carry the 2D offset.
+% 2D offsets 2.5 ms apart: same activation, every APD moves by -2.5 ms
 z12 = [50, 52.5];
 a12 = cell(1, 2); p12 = cell(1, 2); zs = nan(2, 3); src12 = {'', ''}; st12 = {'', ''};
 for q = 1:2
@@ -488,8 +468,8 @@ w = 64;
 fpx = 200;
 T = 400;
 fps = 1000;
-clip0 = 10;                                      % a clip of frames 11..T, moved to the source
-beats = [20 150 280];                            % loaded-frame numbers; beat 2 deleted
+clip0 = 10;   % clip of frames 11..T, moved to the source
+beats = [20 150 280];   % loaded-frame numbers; beat 2 deleted
 win = 110;
 act = @(X) 50 + 0.4 * X(:, 1) + 0.3 * X(:, 2) + 0.2 * X(:, 3);   % ms
 [pts, faces] = icosphere(3);
@@ -513,8 +493,7 @@ for k = 1:4
     fprintf(fid, '%d %.15g %.15g %.15g %.15g %.15g %.15g %.15g 1 %s\n\n', k, rotm_to_quat(cams(k).R), tt, names{k});
 end
 fclose(fid);
-% ROI rows: View2 View3 View1 View4 (the paced run's order); row 2 is
-% flipped left-right, row 4 up-down, row 1 shifted 2 px down
+% ROI rows View2 View3 View1 View4 (the paced run's order)
 view_flips = {'none', 'lr', 'none', 'ud'};
 shifts = [0 2; 0 0; 0 0; 0 0];
 views = cell(1, 4);
@@ -526,7 +505,7 @@ for k = 1:4
     views{k} = img;
 end
 bounds = [1 1 w w; 1 w+1 w 2*w; 1 2*w+1 w 3*w; 1 3*w+1 w 4*w];
-canvas = [views{:}];                             % rotation 0, square Views: the canvas is the source frame
+canvas = [views{:}];   % rotation 0, square Views: the canvas is the source frame
 json = fullfile(run_dir, 'roi.json');
 rabbit_stack_io.save_roi_json(json, struct('schema_version', 1, 'region_bounds_src', bounds, 'regions', 4, ...
     'rotation', 0, 'rabbit_panoramic', true, 'source_dims', struct('height', w, 'width', 4 * w), ...
@@ -551,8 +530,7 @@ raw = double(int16(round(raw)));
 rec_file = fullfile(root, 'recording.fits');
 fitswrite(int16(raw), rec_file);
 info = dir(rec_file);
-% A late patch (S7): delay ms on the upper half of ROI row `row` (the
-% top of the sphere, seen by three or four Views), frame 1 unchanged
+% Late patch (S7) on the upper half of ROI row `row`, frame 1 unchanged
 noise = raw - 1000;
 for q = 1:numel(ri)
     noise(ri(q), ci(q), :) = squeeze(noise(ri(q), ci(q), :))' - ap(A(ri(q), ci(q)), 0);
@@ -569,7 +547,7 @@ end
     end
 sc.plant = @plant;
 
-% The recipe (om_recipe.v2), as rabbit_om_recipe.snapshot writes it
+% Recipe as rabbit_om_recipe.snapshot writes it
 rows = {'View2', 'View3', 'View1', 'View4'};
 rv = [2 3 1 4];
 src_hw = [w 4 * w];
@@ -580,10 +558,10 @@ vrec = @(px) struct('row', num2cell(1:4), 'view', rows, 'n_src_px', cellfun(@num
     'sha', cellfun(@(x) rabbit_cv_map.map_hash(double(x(:)')), px, 'UniformOutput', false), 'src_idx', px);
 b = 2;
 c0 = round(w / 2);
-% Seed: binned pixel (c0/2, c0/2) of row 1 = the b x b block at (c0-1..c0)
+% Seed: binned pixel (c0/2, c0/2) of row 1, the b x b block at c0-1..c0
 Ms = false(src_hw); Ms(c0 - 1:c0, c0 - 1:c0) = true;
 Mr = false(src_hw); Mr(c0 - 4:c0 + 3, c0 - 4:c0 + 3) = true;
-% Pixel sizes (um per unbinned pixel, View1..View4): the operator's own z / fx
+% Pixel sizes (um per unbinned pixel, View1..View4) from the operator's z / fx
 op = r.weifr_operator;
 p_view = nan(1, 4);
 for v = 1:4
@@ -691,7 +669,6 @@ c.r.weifr_operator = rmfield(c.r.weifr_operator, 'cams');
 end
 
 function t = param_diff(a, b)
-% The operator settings that differ (names)
 f = union(fieldnames(a), fieldnames(b));
 d = {};
 for k = 1:numel(f)
@@ -702,9 +679,7 @@ if isempty(t), t = 'none'; end
 end
 
 function [ok, det] = class4_check(A, run_dir)
-% Class 4 on every undecided face and wherever the Views kept differ by
-% more than DisagreeMs in their own 3D activation (the projection cache's
-% view_spread); the spread must be recorded on the faces with two Views
+% Class 4 on undecided faces and where the Views differ by more than DisagreeMs
 P = load(fullfile(run_dir, 'stages', 'reprojection3d', 'cache', 'projection.mat'));
 sp = P.data.view_spread(:);
 lim = P.data.op.params.DisagreeMs;
@@ -720,7 +695,6 @@ det = sprintf(['spread recorded on %d of %d multi-View faces (median %.2f ms, ma
 end
 
 function S = cover_of(op, v)
-% A face's pixels in View row v: the operator's coverage (Sraw, or the rows of S)
 if isfield(op, 'Sraw'), S = op.Sraw{v}; else, S = spones(op.S{v}); end
 end
 
@@ -770,7 +744,7 @@ if x, t = 'yes'; else, t = 'no'; end
 end
 
 function img = shift_rows(img, dy)
-% Map row j sees camera row j - dy (the per-View shift is added to the camera's projection)
+% Map row j sees camera row j - dy
 img = circshift(img, dy, 1);
 img(1:dy, :) = NaN;
 end

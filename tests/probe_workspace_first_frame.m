@@ -2,12 +2,9 @@ function probe_workspace_first_frame
 %% Probe: a workspace keeps the first frame as loaded (the projection check's OM image)
 % Collin Snitchler
 % 03.12.2026
-% Checks (headless, synthetic recording whose heart is a bright disc; a
-% keep area leaves NaN outside it in the stack, as Confirm area does):
-%   W1 Save workspace, then Load workspace: first_processed_frame is the
-%      frame from before saving, with no NaN
-%   W2 a workspace saved without it (older workspaces): Load workspace
-%      takes the first frame from the stack it holds, as before
+% Headless; the heart is a bright disc and a keep area leaves NaN outside it, as Confirm area does
+%   W1 Save then Load workspace: first_processed_frame is the frame from before saving, no NaN
+%   W2 an older workspace without it: Load workspace takes the stack's first frame
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo);
@@ -29,7 +26,7 @@ fail = 0;
 root = tempname; mkdir(root);
 cleanup = onCleanup(@() rmdir(root, 's')); %#ok<NASGU>
 [c, r] = meshgrid(1:60, 1:40);
-disc = hypot(c - 30, r - 20) < 14;                       % the heart
+disc = hypot(c - 30, r - 20) < 14;   % the heart
 stack = repmat(100 + 900 * double(disc), 1, 1, 12) + rand(40, 60, 12); %#ok<NASGU>
 rec = fullfile(root, 'synthetic_recording.mat');
 save(rec, 'stack');
@@ -40,7 +37,7 @@ headless_push('inputdlg', {'500'});
 headless_push('uiconfirm', 'Continue');
 feval(a.LoadfileMenu.MenuSelectedFcn, a.LoadfileMenu, []);
 f0 = double(a.first_processed_frame);
-keep = double(c < 35); keep(keep == 0) = NaN;           % a keep area: NaN outside it
+keep = double(c < 35); keep(keep == 0) = NaN;   % keep area: NaN outside it
 a.processed_data.image_stack{1} = a.processed_data.image_stack{1} .* keep;
 a.SavetoEditField.Value = [root filesep];
 feval(a.saveworkspace.MenuSelectedFcn, a.saveworkspace, []);

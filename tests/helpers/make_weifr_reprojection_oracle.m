@@ -2,16 +2,10 @@ function make_weifr_reprojection_oracle(out_folder)
 %% Write the WEIFR oracle that probe_reprojection_reference (E6R5-E6R8) compares with
 % Collin Snitchler
 % 02.12.2026
-% Runs probe_reprojection_reference in its baseline mode on the measured
-% fixture (OM_TEST_REPROJECTION_GOLDEN_ROOT): the probe's generated mesh
-% and map are projected with WEIFR and its record (counts, array hashes,
-% projected_output, .cdf payload and .ply hashes) is written to
-% out_folder/weifr_oracle.json, with the provenance: the projection
-% ('weifr'), the commit, whether the tree had changes, the date, the
-% fixture run and WEIFR's settings. A folder that already holds files is
-% refused, so an oracle is never overwritten. Set
-% OM_REPROJECTION_ORACLE_WEIFR to out_folder for the probe afterwards.
-% Make it from the code whose output is to be the reference.
+% Runs probe_reprojection_reference in baseline mode on the measured fixture
+% (OM_TEST_REPROJECTION_GOLDEN_ROOT) and writes WEIFR's record and provenance
+% to out_folder/weifr_oracle.json. A folder with files is refused, so an
+% oracle is never overwritten. Then set OM_REPROJECTION_ORACLE_WEIFR to out_folder
 % Usage (from the app folder):
 %   matlab -batch "addpath('tests', 'tests/helpers'); make_weifr_reprojection_oracle('<folder>')" -noFigureWindows
 out_folder = char(out_folder);

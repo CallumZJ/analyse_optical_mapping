@@ -105,16 +105,12 @@ classdef rabbit_sfm_build
     %              with 0xC0000409 and no message otherwise (found by the
     %              study). With the rig every image registers (main
     %              recording 200 vs 196-199, SFOV 160 vs 143).
-    %   Mesh       a fused point is dropped when it projects outside the
-    %              score masks of at least 2 views; a view counts as
-    %              outside when the point is inside its masks in less than
-    %              90 % of that view's images it lands in
-    %              (mesh.silhouette_filter_min_views,
-    %              rabbit_mesh_cleanup.view_vote_filter; recipe field mesh).
-    %              Why the vote: on the main recording view 4's masks end
-    %              short of the base, and over all images together that one
-    %              view dropped the upper ventricle's points, which cut
-    %              notches into the mesh where the OM views have data. The membrane
+    %   Mesh       a fused point is dropped when outside the score masks of
+    %              at least 2 Views (outside: inside in less than 90 % of
+    %              that View's images; mesh.silhouette_filter_min_views,
+    %              rabbit_mesh_cleanup.view_vote_filter). A vote because one
+    %              View's masks end short of the base, and alone it cut
+    %              notches where the OM Views have data. The membrane
     %              fit has no silhouette cap (mesh.silhouette_cap, off): on
     %              the main recording the cap's own check switched it on by
     %              chance, and the capped mesh lost about 13 % of the
@@ -348,18 +344,10 @@ classdef rabbit_sfm_build
                     % supports and whether the cap went on depended on GPU
                     % matching. true = the check decides,
                     % which recipes written before this setting mean.
-                    % silhouette_filter_min_views: a point is dropped only
-                    % when at least this many views are outside (a view is
-                    % outside when the point is inside its masks in less
-                    % than silhouette_filter_min_inside of its images). 0 =
-                    % the rule over all images together, which recipes
-                    % written before this setting mean.
-                    % sealed_membrane: the membrane fit cuts nothing and the
-                    % mesh stays closed; the projection cuts it above the
-                    % OM data (rabbit_rhythm_reproject.atria_trim), so that
-                    % is the only cut. false = the fit cuts the surface
-                    % without cloud support, which recipes written before
-                    % this setting mean.
+                    % silhouette_filter_min_views: Views outside to drop a point;
+                    % 0 = all images together (recipes without the field)
+                    % sealed_membrane: the fit cuts nothing, only the projection's
+                    % atria_trim does; false = the fit cuts unsupported surface
                     R.mesh = struct('silhouette_filter_min_inside', 0.9, 'silhouette_filter_min_views', 2, ...
                         'silhouette_frames', 4, ...
                         'field_band_px', 32, 'single_open_edge', true, 'silhouette_cap', false, ...
@@ -1578,9 +1566,8 @@ classdef rabbit_sfm_build
             %       once; when it does not hold (known_turns_hold) it is
             %       kept as work/final_known_turns and the orientation
             %       builds run as without it.
-            %   cal (optional): [] or rabbit_calibration.calibration_turns
-            %       of the run's calibration; an outer view left to auto
-            %       takes the calibration's turn where it decides one.
+            %   cal (optional): [] or rabbit_calibration.calibration_turns;
+            %       an outer View left to auto takes the calibration's turn
             % Writes work/ (orient_turn0, orient_turn180, final), then
             % model/, images/ and score_masks/ (registered images only),
             % model_summary.json and om_tile_transform.json. Returns r.ok,
@@ -1598,7 +1585,7 @@ classdef rabbit_sfm_build
             [req, req_src] = rabbit_sfm_build.orientation_request(Rr);
             O = struct('outer_rows', outer, 'requested', {req_src}, 'candidates', [], ...
                 'turns', req, 'reasons', {{'', ''}}, 'known', [], 'reused_build', [], 'calibration', []);
-            % --- the calibration's turns, for outer views left to auto ---
+            % The calibration's turns, for outer Views left to auto
             if ~isempty(cal)
                 O.calibration = cal;
                 for j = 1:2
@@ -1946,12 +1933,9 @@ classdef rabbit_sfm_build
                 end
                 few = m.n_models > 0 && m.n_images < min_images;
                 tr.accepted = tr.accepted && ~few;
-                % A model seen from the far side (the depth-reversed twin a
-                % near-orthographic camera cannot tell from the right one;
-                % fraction below 1 - the guard) is mirrored back and bundle
-                % adjusted, instead of left for the next seed: which twin the
-                % mapper lands in depends on GPU matching and is not
-                % repeatable (sparse_repeatability_fix.md)
+                % A depth-reversed twin (near-orthographic cameras cannot tell it
+                % apart) is mirrored back and bundle adjusted, not left for the
+                % next seed: which twin the mapper lands in depends on GPU matching
                 if logical(G.use) && ~tr.accepted && ~few && m.n_models > 0 && ...
                         isfinite(m.near_side_fraction) && m.near_side_fraction <= 1 - G.min_near_side_fraction
                     [m2, r, note] = rabbit_sfm_build.mirror_recover(ctx, r, m, out);
@@ -1981,15 +1965,9 @@ classdef rabbit_sfm_build
 
         function [m2, r, note] = mirror_recover(ctx, r, m, out)
             %% The depth-reversed twin of a mapper model, bundle adjusted
-            % Under a near-orthographic camera (long focal length, small
-            % field) a model and its mirror image reproject the images
-            % equally well. The twin: X' = 2c - X (c the median point); each
-            % camera R' = diag(-1,-1,1) R, t'(xy) = t(xy) + 2 R(xy) c,
-            % t'(z) = t(z). Only models whose rigs have one sensor each
-            % (the mapper pass without the rig); others are left alone.
-            % COLMAP's bundle adjuster then refines it with the mapper's
-            % fixed intrinsics. m2: largest_model of the result ([] when
-            % not made); note: one line for the stage log.
+            % Near-orthographic cameras reproject a model and its mirror equally
+            % well. Twin: X' = 2c - X (c the median point), R' = diag(-1,-1,1) R,
+            % t'(xy) = t(xy) + 2 R(xy) c; one-sensor rigs only
             m2 = [];
             src = m.model_dir;
             base = [out '_mirror'];
@@ -2035,7 +2013,7 @@ classdef rabbit_sfm_build
                     return;
                 end
             end
-            % points: X' = 2c - X
+            % Points: X' = 2c - X
             [ph, pl] = rabbit_sfm_build.split_header(fullfile(src, 'points3D.txt'));
             X = zeros(numel(pl), 3);
             for k = 1:numel(pl)
@@ -2050,7 +2028,7 @@ classdef rabbit_sfm_build
                 pl{k} = strjoin(a, ' ');
             end
             rabbit_sfm_build.write_lines(fullfile(dst, 'points3D.txt'), [ph, pl]);
-            % images: two lines each; the pose on the first
+            % Images: two lines each, the pose on the first
             [ih, il] = rabbit_sfm_build.split_header(fullfile(src, 'images.txt'), true);
             pose = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:2:numel(il)
@@ -2062,7 +2040,7 @@ classdef rabbit_sfm_build
                 pose(a{1}) = [qn(:); tn(:)];
             end
             rabbit_sfm_build.write_lines(fullfile(dst, 'images.txt'), [ih, il]);
-            % frames (COLMAP 4): rig_from_world of the one-sensor frames
+            % Frames (COLMAP 4): rig_from_world of the one-sensor frames
             if exist(fullfile(src, 'frames.txt'), 'file') == 2
                 [fh, fl] = rabbit_sfm_build.split_header(fullfile(src, 'frames.txt'));
                 for k = 1:numel(fl)
@@ -2126,8 +2104,7 @@ classdef rabbit_sfm_build
 
         function [hdr, body] = split_header(path, keep_empty)
             %% Comment lines and data lines of a COLMAP text file
-            % keep_empty: keep empty data lines (an image with no points
-            % has an empty second line in images.txt)
+            % keep_empty: an image with no points has an empty second line in images.txt
             if nargin < 2, keep_empty = false; end
             L = splitlines(fileread(path))';
             if ~isempty(L) && isempty(L{end}), L(end) = []; end

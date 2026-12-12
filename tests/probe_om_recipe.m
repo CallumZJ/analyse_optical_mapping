@@ -2,34 +2,29 @@ function probe_om_recipe
 %% Probe: the 2D steps recorded for the 3D processing (rabbit_om_recipe)
 % Collin Snitchler
 % 07.12.2026
-% The app records every 2D step in processed_data.om_recipe, with Undo
-% kept exactly as the app's. This probe presses the buttons a user presses
-% on a small synthetic recording (20 x 20 pixels, 1200 frames at 500 fps,
-% 8 beats) and checks the recipe:
+% Presses the app's buttons on a synthetic recording (20 x 20 pixels, 1200
+% frames at 500 fps, 8 beats) and checks processed_data.om_recipe:
 %   R1  Undo lineage: Temporal filter, Undo (no step), Undo (the step back);
 %       Gaussian, Invert, Undo: the steps before the Gaussian, not inverted;
 %       Undo across Average beats is marked, and stays marked when averaged again;
 %       Define regions (regions) starts the steps again
 %   R2  write / read: the same keys and source pixels after the round trip
-%   R3  source pixels of a binned canvas mask equal the canvas values on
-%       the loaded frame (a real paced recording, when OM_PROBE_CANVAS
-%       names its real_canvas.mat); a partial load and a clip moved to the
-%       source; a recording inverted at load records the maximum used, and
-%       the 3D side reads the file again as loaded (max - x)
+%   R3  source pixels of a binned canvas mask equal the canvas values on the
+%       loaded frame (real paced recording via OM_PROBE_CANVAS); a partial load
+%       and a clip moved to the source; inverted at load: maximum recorded and
+%       the 3D side reads the file as loaded (max - x)
 %   R4  check: each refusal sentence; notes for the video normalisation
-%   R5  the steps in order at full precision, the beats, an activation map
-%       (cross-correlation) and an APD map (df/dt, then a Gaussian map
-%       filter): two maps, different series keys; results_2d
+%   R5  steps at full precision, the beats, an activation map (cross-correlation)
+%       and an APD map (df/dt + Gaussian map filter) with different series keys; results_2d
 %   R6  Save workspace / Load workspace (a second app) keep both recipes
 %   R7  keys change only for the parts that depend on what changed
 %   R8  rows and Views
-% Usage: OM_APP_HEADLESS=1 and MATLAB_PREFDIR set to a throw-away folder;
-%   OM_PROBE_OUT: a folder for the outputs (else a temporary one, removed);
-%   OM_PROBE_CANVAS: a real_canvas.mat (canvas, frame1) of the paced
-%   recording (else R3's first part is skipped):
+% Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR a throw-away folder; OM_PROBE_OUT
+%   output folder (else temporary); OM_PROBE_CANVAS real_canvas.mat (canvas,
+%   frame1) of the paced recording (else R3a is skipped):
 %   matlab -batch "addpath('<repo>/tests'); probe_om_recipe"
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');   % the app must stay hidden
-repo_dir = fileparts(fileparts(mfilename('fullpath')));   % the repository folder (this file is in tests/)
+repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
 addpath(fullfile(repo_dir, 'tests', 'helpers', 'headless'));   % dialog stand-ins
 pass = 0; fail = 0;
@@ -60,7 +55,7 @@ stack = 1000 + stack + 40 * randn(size(stack));
 rec = fullfile(root, 'synthetic_recording.mat');
 save(rec, 'stack');
 
-a = analyse_optical_mapping;                                % the app (hidden)
+a = analyse_optical_mapping;                                % hidden
 app_cleanup = onCleanup(@() delete(a));
 
 %% R1 Undo lineage
@@ -103,7 +98,7 @@ s5 = proc_names(a.processed_data.om_recipe.steps);
 record('R1c Gaussian, Invert, Undo: the steps before the Gaussian, not inverted', ...
     isequal(s4, {'temporal_filter', 'spatial_filter', 'invert'}) && isequal(s5, {'temporal_filter'}) && ...
     isequal(a.processed_data.image_stack{1}, filtered), sprintf('%s | %s', strjoin(s4, ','), strjoin(s5, ',')));
-a.invertdata.Value = false;                                 % the stack is not inverted any more
+a.invertdata.Value = false;                                 % stack no longer inverted
 a.display.inversion = false;
 
 %% R5 (first part) the steps at full precision and Average beats
@@ -117,7 +112,7 @@ record('R5a Gaussian, Average beats: the steps and the beats', ...
     isequal(s6, {'temporal_filter', 'spatial_filter', 'average_beats'}) && beats_ok, strjoin(s6, ','));
 press(a.undolast);                                          % back across Average beats
 L1 = a.processed_data.om_recipe;
-average();                                                  % and again (the beats are the same)
+average();                                                  % again, same beats
 L2 = a.processed_data.om_recipe;
 record('R1d Undo across Average beats is marked, and stays marked after averaging again', L1.undo_crossed_average && ...
     isequal(proc_names(L1.steps), {'temporal_filter', 'spatial_filter'}) && L2.undo_crossed_average && ...
@@ -141,7 +136,7 @@ try
     headless_push('uigetfile', fullfile(root, ws(end).name));
     feval(a2.loadworkspace.MenuSelectedFcn, a2.loadworkspace, []);
 catch ME
-    threw = ME.message;                                     % the app's own load error (see the note)
+    threw = ME.message;                                     % app's own load error (see the NOTE)
 end
 try
     same = isequaln(a2.processed_data.om_recipe, want) && isequaln(a2.processed_data.om_recipe_previous, want_prev);
@@ -228,7 +223,7 @@ else
 end
 keep_r = a.processed_data.om_recipe;
 r = keep_r;
-r.source.first_loaded = 51;                                 % frames 51..1250 of the file loaded
+r.source.first_loaded = 51;                                 % frames 51..1250 of the file
 r.source.n_loaded = 100;
 st0 = r.steps(1);
 mk = @(name, p) setfield(setfield(st0, 'step', name), 'params', p);
@@ -336,9 +331,9 @@ record('R1e regions: no steps, no Undo record, the rows named by View', isempty(
     isempty(rg.maps.entries), sprintf('%d steps', numel(rg.steps)));
 
 %% R3c a recording inverted at load (check_inversion): the maximum used is recorded and read back
-stack_inv = 3000 - stack;                                   % the corner pixel is near the maximum: the app inverts back
+stack_inv = 3000 - stack;                                   % corner pixel near the maximum: the app inverts back
 rec_inv = fullfile(root, 'synthetic_recording_inverted.mat');
-s_inv = struct('stack', stack_inv);                        % saved as 'stack', as the first recording
+s_inv = struct('stack', stack_inv);                        % saved as 'stack'
 save(rec_inv, '-struct', 's_inv');
 headless_push('uigetfile', rec_inv);
 headless_push('inputdlg', {num2str(fps)});
@@ -346,14 +341,14 @@ headless_push('uiconfirm', 'Continue');
 threw = '';
 ok_load = false; ok_read = false; detail = '';
 try
-    a3 = analyse_optical_mapping;                           % a fresh app (the first one has been through Load workspace)
+    a3 = analyse_optical_mapping;                           % fresh app (the first went through Load workspace)
     c3 = onCleanup(@() delete(a3));
     feval(a3.LoadfileMenu.MenuSelectedFcn, a3.LoadfileMenu, []);
     src = a3.processed_data.om_recipe.source;
     pmax = max(stack_inv(:));
     ok_load = src.polarity_flipped && src.polarity_max == pmax && isequal(a3.data.image_stack, pmax - stack_inv) && ...
         isempty(a3.processed_data.om_recipe.capture_errors);
-    % the same frames in a FITS file, read again through the 3D side (rows flipped there as at load)
+    % Same frames in a FITS file, read through the 3D side (rows flipped as at load)
     nf = 50;
     fits_file = fullfile(root, 'synthetic_recording_inverted.fits');
     if exist(fits_file, 'file') == 2, delete(fits_file); end

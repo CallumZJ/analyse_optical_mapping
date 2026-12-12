@@ -7,9 +7,8 @@ Collin Snitchler
     python -I om_python_check.py [--checkout <pyCamSet checkout>]
 
 Imports the packages the rabbit_pycamset_*.py scripts use, and pyCamSet
-(from --checkout when given, as the calibration job does).
-The last line printed is "OM_PYTHON_CHECK {json}"; the exit code is 0 when
-everything imported, 1 otherwise.
+(from --checkout when given, as the calibration job does). Last line:
+"OM_PYTHON_CHECK {json}"; exit code 0 when everything imported, else 1.
 '''
 from __future__ import annotations
 
@@ -49,7 +48,7 @@ def main(argv=None) -> int:
     for name, what in MODULES:
         try:
             mod = importlib.import_module(name)
-        except Exception as exc:   # any import failure (missing DLL, wrong version) is reported, not raised
+        except Exception as exc:   # missing DLL, wrong version, ...: reported, not raised
             info['failed'].append(f'{name} ({what}): {type(exc).__name__}: {exc}')
             print(f'FAILED {name}: {exc}', flush=True)
             continue

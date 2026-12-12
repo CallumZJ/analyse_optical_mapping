@@ -11,8 +11,7 @@ function probe_segmentation_window
 %       and is the same frame the normalisation of the whole recording
 %       gave (saturation 5)
 %   W2  outlines are drawn, and are drawn again after Threshold
-%   W3  the window finished starting (its last control, Clear frame,
-%       exists) and has no checkbox
+%   W3  the window finished starting (Clear frame exists) and has no checkbox
 %   W4  the keep area is one frame's size (height x width) while the
 %       window is open, not a copy of the whole recording; Confirm area
 %       leaves it so (NaN outside), and the stack keeps its size
@@ -21,45 +20,29 @@ function probe_segmentation_window
 %   W6  another start-up error: the alert gives its message, no window left
 %   W7  the window itself closes when its start-up fails, and the error
 %       reaches the caller
-% The image shown (02.12.2026: Single frame, Z-stack or Full stack), on the
-% window opened on its own with a recording that counts its reads; the
-% choice also sets what the outlines are found on (app.I0):
-%   W8  the default is Single frame: the same pixels, I0 and mask as before
-%       the choice existed
-%   W9  Z-stack is each pixel's mean over all frames, shown normalised as
-%       frame 1 is and segmented as segment(prepare_frame(raw mean)) (to
-%       float error), read a chunk at a time (no read larger than a chunk,
-%       every frame read once, no min / max over the whole stack)
-%   W10 Full stack shows frame 1 normalised as before (one frame held, no
-%       copy of the recording) and segments frame 1
-%   W11 Full stack when the recording cannot be read (out of memory, or
-%       another error): an alert, the choice, image and mask as they were,
-%       and the window still works
-%   W12 switching keeps the sliders, threshold, smoothing and saturation;
-%       the mask and outlines too while frame 1 stays the source
-%   W13 on a recording whose mean and frame 1 differ, Z-stack finds the
-%       mean's area, and Confirm area records the choice with the mask
-% The full stack, on a recording whose bright area moves:
-%   W14 the buttons and arrow keys go frame by frame ("Frame k / N"), one
-%       frame read each, kept to 1..N
-%   W15 the arrow keys do nothing while a polygon is drawn or a slider has
-%       the keyboard
-%   W16 Save frame keeps threshold, smoothing, edits, mask and outlines;
-%       going back to the frame shows them exactly
-%   W17 an unsaved frame shows the last saved segmentation replayed on it,
-%       marked not saved, and nothing is stored for it
-%   W18 Return values to default: the values and the frame on screen as at
-%       opening; saved frames unchanged
-%   W19 Save frame again replaces the record; Clear frame asks, Cancel
-%       keeps it, Clear forgets it
-%   W20 Confirm area: the pixels in at least half of the saved frames, after
-%       asking about unsaved changes, with the records; with no saved frame
-%       the frame shown
-%   W21 a recording NaN outside an earlier area: the Z-stack and full stack
-%       images are finite and as their formulas
-%   W22 segmenting again a recording NaN outside an earlier area: the mask
-%       is the whole earlier area (no band lost at its edge) and nothing
-%       outside it
+% Image shown (Single frame, Z-stack, Full stack), which also sets what the
+% outlines are found on (app.I0), on a recording that counts its reads:
+%   W8  default Single frame: the same pixels, I0 and mask as before
+%   W9  Z-stack: each pixel's mean, shown as frame 1 is, segmented as
+%       segment(prepare_frame(raw mean)), read a chunk at a time
+%   W10 Full stack: frame 1 normalised as before, one frame held
+%   W11 Full stack when the recording cannot be read: an alert, choice,
+%       image and mask as they were, the window still works
+%   W12 switching keeps the user's settings; mask and outlines too while
+%       frame 1 stays the source
+%   W13 Z-stack finds the mean's area; Confirm area records the choice
+% Full stack on a recording whose bright area moves:
+%   W14 buttons and arrow keys go frame by frame, one read each, kept to 1..N
+%   W15 arrow keys do nothing while drawing or while a slider has the keyboard
+%   W16 Save frame keeps settings, edits, mask and outlines exactly
+%   W17 an unsaved frame shows the last saved segmentation, marked not saved
+%   W18 Return values to default resets the values and frame on screen only
+%   W19 Save frame again replaces; Clear frame asks, Cancel keeps, Clear forgets
+%   W20 Confirm area: pixels in at least half the saved frames (asks about
+%       unsaved changes); with none saved, the frame shown
+%   W21 NaN outside an earlier area: Z-stack and full stack images finite
+%   W22 segmenting again inside an earlier area: the whole area, nothing
+%       outside, no band lost at its edge
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
 %   matlab -noFigureWindows -batch "addpath('<repo>/tests'); probe_segmentation_window"
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
@@ -193,13 +176,13 @@ lowest = min(stack, [], 3);
 lm = max(stack, [], 3) - lowest;
 lm(lm == 0) = NaN;
 range_mean = mean(lm(:), 'omitnan');
-f1_today = (stack(:, :, 1) - lowest) ./ range_mean;              % frame 1 as the window made it before the choice
-old = stack - lowest;                                            % and as it made it before 01.12.2026
+f1_today = (stack(:, :, 1) - lowest) ./ range_mean;              % frame 1 as Single frame shows it
+old = stack - lowest;                                            % and as the whole-recording normalisation gave it
 old = old ./ mean(lm(:), 'omitnan');
 f1_old = old(:, :, 1);
 clear old
-I0_f1 = rabbit_segmentation_core.prepare_frame(stack(:, :, 1));  % the outlines' image today: raw frame 1, over its maximum
-I0_z = rabbit_segmentation_core.prepare_frame(mean(stack, 3));   % and the Z-stack's: the raw mean
+I0_f1 = rabbit_segmentation_core.prepare_frame(stack(:, :, 1));  % the outlines' image: raw frame 1 over its maximum
+I0_z = rabbit_segmentation_core.prepare_frame(mean(stack, 3));   % the Z-stack's: the raw mean
 c = s.image_handle.CData;
 mask_ok = isequal(s.I0, I0_f1) && isequal(s.I_thr, rabbit_segmentation_core.segment(I0_f1, 0.83, 4)) && ...
     strcmp(s.segmented_from, 'frame 1');
@@ -259,7 +242,7 @@ record('W11 Full stack when the recording cannot be read: an alert, choice, imag
     'The image shown is unchanged.']) && kept2 && works, ...
     sprintf('out of memory: %s, kept %d; error: %s, kept %d; works %d', joined(al1), kept1, joined(al2), kept2, works));
 
-% W10: Full stack, frame 1 (segmented from frame 1, as the window always did)
+% W10: Full stack, frame 1, segmented from frame 1
 choose(dd, 'full');
 c = s.image_handle.CData;
 want3 = 3 * (f1_old ./ max(f1_old(:)));
@@ -273,8 +256,7 @@ record('W10 Full stack shows frame 1 normalised as before, holds one frame, segm
 user_full = user_settings_of(s);
 full_state = settings_of(s);
 
-% W12: back to Single frame; the user's settings never changed, and the
-% mask and outlines stay as they are when the image they come from does not
+% W12: back to Single frame; mask and outlines stay while their image does
 choose(dd, 'single');
 user_single = user_settings_of(s);
 back = isequal(s.image_handle.CData, 3 * (f1_today ./ max(f1_today(:)))) && isequal(size(s.stack), [H W]);
@@ -401,7 +383,7 @@ record('W16 Save frame keeps threshold, smoothing, edits, mask and outlines; goi
     s3.current_frame == 2 && stored && back2, sprintf('stored %d (threshold %g, %d edits); back on frame 2 as saved %d', ...
     stored, rec2.threshold, numel(rec2.edits), back2));
 
-% W17: an unsaved frame shows the last saved frame's segmentation replayed on it, marked not saved
+% W17: an unsaved frame shows the last saved segmentation, marked not saved
 key(fig3, 'rightarrow');
 example = s3.current_frame == 3 && isequal(s3.I_thr, edited3(3, 0.5, 4)) && ~s3.frame_records(3).saved && ...
     strcmp(s3.FrameLabel.Tooltip, 'example from frame 2, not saved') && s3.threshold_slider.Value == 0.5;
@@ -516,9 +498,8 @@ record('W21 NaN outside an earlier area: the Z-stack and full stack images are f
 delete(sN);
 
 %% W22: segmenting again a recording already masked (NaN outside the earlier area)
-% Bright tissue everywhere inside columns 11-60, NaN in columns 1-10: the
-% mask must be exactly the numbers. Left NaN, the blur took about 8 px
-% (sigma 4) off the inside edge.
+% Tissue in columns 11-60, NaN in 1-10: the mask must be exactly the numbers
+% (left NaN, the sigma 4 blur would take about 8 px off the inside edge)
 stackB = 500 + 20 * rand(H, W, T);
 stackB(:, 1:10, :) = NaN;
 mainB = seg_main_double();

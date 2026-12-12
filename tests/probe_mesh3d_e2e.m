@@ -1,12 +1,11 @@
 function probe_mesh3d_e2e
-%% Probe (long): 3D processing end to end on a real recording (PLAN sec. 9, WP-H)
+%% Probe (long): 3D processing end to end on a real recording (PLAN sec. 9)
 % Collin Snitchler
 % 07.12.2026
 % The app replays the recording's 2D steps headless (load, regions, keep
 % area, ROI, invert, binning, Gaussian, Butterworth, Average beats,
-% cross-correlation activation map, CV map, APD map), so the recipe is the
-% app's own. Then the Reconstruction tab's Redo projection runs on a copy
-% of the run, through the app's own button:
+% cross-correlation activation, CV and APD maps), so the recipe is the
+% app's own; then Redo projection runs on a copy of the run:
 %   P1 Redo with the recipe: 3D made; the numbers of PLAN sec. 9 measured
 %   P2 Redo without a recipe: 3D skipped; the cross-check outputs equal P1's
 %   P3 Redo unchanged: every 3D part from the cache
@@ -177,7 +176,6 @@ write_text(fullfile(cfg.out, 'e2e_measures.json'), jsonencode(plain(M), 'PrettyP
 summary(results, cfg.profile);
 end
 
-
 %% The 2D replay (as the work folder's om_process.m, plus CV and APD maps)
 
 function app = replay_2d(cfg)
@@ -257,17 +255,15 @@ app.apdpercentage.Value = 80;
 feval(app.generatemap.ButtonPushedFcn, app.generatemap, []);
 end
 
-
 function seen(app, after)
-% The app must stay hidden (OM_APP_HEADLESS): the headless dialogs answer only for a hidden figure.
-% If a step made it visible, it is hidden again and the step named (a finding, not a fix).
+% Headless dialogs answer only for a hidden figure: a step that shows the
+% app is named and the app hidden again
 if strcmp(char(app.opticalmappingUIFigure.Visible), 'on')
     fprintf('NOTE the app window became visible after %s; hidden again for the headless dialogs\n', after);
     setappdata(groot, 'e2e_visible_after', [getappdata(groot, 'e2e_visible_after'), {after}]);
     app.opticalmappingUIFigure.Visible = 'off';
 end
 end
-
 
 function viewing(app)
 app.nonormalise.Value = true;
@@ -278,19 +274,16 @@ app.localnormalise.Value = true;
 feval(app.localnormalise.ValueChangedFcn, app.localnormalise, []);
 end
 
-
 function bin2(app)
 app.BinSpinner.Value = 2;
 feval(app.binning.ButtonPushedFcn, app.binning, []);
 end
-
 
 function roi_rect(app, pos)
 app.signalregiontype.Value = 'Rectangle';
 headless_push('drawrectangle', pos);
 feval(app.signalregion.ButtonPushedFcn, app.signalregion, []);
 end
-
 
 function drive_dialogs(app)
 % Region dialog (4 views, Left, rabbit panoramic), then the ROI editor (Load ROI JSON, Regions Selected)
@@ -332,7 +325,6 @@ catch ME
     delete(findall(groot, 'Type', 'figure', 'Name', 'Define regions'));
 end
 end
-
 
 function drive_beat_window()
 % Beat averaging window: OK (beats first to last), Double frame-rate, Average
@@ -376,12 +368,10 @@ catch ME
 end
 end
 
-
 function press(fig, text)
 b = findall(fig, 'Type', 'uibutton', 'Text', text);
 feval(b.ButtonPushedFcn, b, []);
 end
-
 
 %% Redo projection through the app's button, timed, RAM sampled
 
@@ -408,7 +398,6 @@ P.private_extra_gb = (max(ws(2, :)) - ws0(2)) / 2^30;
 P.results_text = app.recon.ReconstructionResultsText.Value;
 end
 
-
 function b = working_set()
 % [working set; private bytes] of this process (NaN where not available)
 b = [NaN; NaN];
@@ -419,7 +408,6 @@ try
 catch
 end
 end
-
 
 %% Measures of PLAN sec. 9 on the made set
 
@@ -494,8 +482,8 @@ S.act_vs_cross = compare(act3, actx, far & both_act);
 S.act_vs_cross_all = compare(act3, actx, both_act);
 S.apd_vs_cross = compare(apd3, apdx, far & both_apd);
 % E3 on the L8 set (faces with 2D data, rim left out, as the manifest's
-% checks.activation). Sinus uses median |diff| as its narrow activation
-% spread keeps corr low. The robust set (L11) is reported only
+% checks.activation); sinus uses median |diff| as its narrow activation
+% spread keeps corr low; the trimmed set (L11) is reported only
 d3 = act3 - actx;
 m3r = far & both_act & isfinite(d3);
 slip = m3r & abs(d3 - median(d3(m3r))) > 5;
@@ -697,7 +685,6 @@ end
 M.S = S;
 end
 
-
 function v = fired_views(sp)
 % The Views whose activation IQR is below their limit in an activation_spread record (sorted names)
 v = {};
@@ -709,7 +696,6 @@ if isscalar(lim), lim = repmat(lim, size(iq)); end
 if numel(names) ~= numel(iq) || numel(lim) ~= numel(iq), return; end
 v = sort(names(isfinite(iq) & isfinite(lim) & iq < lim))';
 end
-
 
 function lp = loo_plant(op0, G, px, act3)
 % decide() on the real mesh with every View's own activation set to the 3D
@@ -745,7 +731,6 @@ lp = struct('n_drop_noplant', lp.n_drop_noplant, 'cover', lp_cover, 'random', lp
     'View; random: centres anywhere in two-View zones; seam: centres where both sides have enough faces within ' ...
     'the consensus disc (decide''s own, grown up to its maximum)']);
 end
-
 
 function lp = plant_once(cand0, use0, C, A0, act3, op0, G, px, o, npatch)
 % Plant +20 ms patches in one View around centres drawn from cand0 and decide
@@ -783,7 +768,6 @@ lp = struct('n_patches', numel(centres), 'n_patch_faces', nnz(patch), 'n_decidab
     'n_fallback', nnz(fb), 'n_too_few', nnz(few), 'share', nnz(dropped_right) / max(1, nnz(dec)));
 end
 
-
 function v = local_pick(x, mask, map)
 % Prototype values on this run's faces (map: prototype face per face, NaN none)
 x = double(x);
@@ -792,7 +776,6 @@ v = nan(numel(map), 1);
 ok = isfinite(map);
 v(ok) = x(map(ok));
 end
-
 
 function [A, ok6] = align_checks(al, op0, o2, act3)
 % S6 (B(:,f) nonzero on exactly Sraw(f,:)), and per View IoU / edge registration on the binned canvas
@@ -854,7 +837,6 @@ A.views = A.views(o);
 A.s6_text = strjoin(s6, ', ');
 end
 
-
 function sh = shutter_check(al, op0, o2, snap)
 % Per two-View face: the 2D activation of each View at that face (its Sraw pixels)
 % and the mean sensor row of those pixels; offset against row difference
@@ -914,7 +896,6 @@ sh.text = sprintf('%d two-View faces: slope %.2f ms per 100 sensor rows, r = %.2
 sh.note = 'sign: first View of the pair minus the second (ROI row order); sensor row = region row of the operator-frame pixel (row flips not undone)';
 end
 
-
 %% Screenshots
 
 function [shots, results] = screenshots(tab, cfg, run_dir, results)
@@ -932,8 +913,8 @@ st = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
 src = getappdata(fig, 'reconstruction_source_set');
 results = add(results, 'H1 viewer opens on the 3D set with rim and inside', strcmp(src, '3d') && n_rim > 0 && n_in > 0, ...
     sprintf('set %s, rims %d, insides %d, status "%s"', char(src), n_rim, n_in, char(get(st, 'String'))));
-% The 3D CV bar and caption say "apparent", scoped as the 3D per-View
-% record fires (expected: paced 'some', View3/View4; sinus 'all')
+% The 3D CV bar and caption say "apparent" as the 3D per-View record fires
+% (expected: paced 'some', View3/View4; sinus 'all')
 cv3_path = fullfile(run_dir, 'outputs', 'reprojection', 'mesh3d', 'cv_3d.ply');
 fires3 = rabbit_reconstruction_tab.cv_simultaneous_at(cv3_path);
 want_bar = rabbit_reconstruction_tab.viewer_cv_bar(cv3_path);
@@ -1063,7 +1044,6 @@ select_tab(tg, maps);
 delete(fig);
 end
 
-
 function [ok, det] = align_fill_check(fig)
 % All Views while aligned (real rabbit_viewer3d): the box of the finite
 % pixels of any layer over the activation panel's area; every panel label
@@ -1100,14 +1080,12 @@ ok = share >= 0.40 && lab_in && bar_in;
 det = sprintf('tissue fill %.0f %%; %s', 100 * share, d2);
 end
 
-
 function p = snap_png(fig, d, name)
 drawnow;
 fr = getframe(fig);
 p = fullfile(d, name);
 imwrite(fr.cdata, p);
 end
-
 
 function fig = at_size(tab, fig, sz)
 % Drawn again at sz (headless, a uitab keeps the size it was made with)
@@ -1119,7 +1097,6 @@ assert(ok, err);
 drawnow;
 end
 
-
 function select_tab(tg, t)
 old = tg.SelectedTab;
 tg.SelectedTab = t;
@@ -1128,14 +1105,12 @@ if ~isempty(fcn), fcn(tg, struct('OldValue', old, 'NewValue', t)); end
 drawnow;
 end
 
-
 %% Files, records and the result lines
 
 function L = list_archives(run_dir)
 d = dir(fullfile(run_dir, 'outputs', 'reprojection_*'));
 L = {d([d.isdir]).name};
 end
-
 
 function s = compare_cross(a, b)
 % The cross-check files of two projections: bytes, else content (.mat loaded, .json without times)
@@ -1180,7 +1155,6 @@ for k = 1:numel(fa)
 end
 end
 
-
 function [same, how] = same_json(pa, pb)
 % Equal apart from times, run folders and the archive name
 ja = fileread(pa);
@@ -1202,13 +1176,11 @@ if ~same
 end
 end
 
-
 function b = file_bytes(p)
 fid = fopen(p, 'r');
 b = fread(fid, Inf, '*uint8');
 fclose(fid);
 end
-
 
 function h = cache_hits(man)
 c = field(man, 'cache', struct());
@@ -1218,13 +1190,11 @@ h.all = ~isempty(f) && all(contains(v, 'hit') | contains(v, 'same as') | startsW
 h.text = strjoin(strcat(f, '=', v)', ', ');
 end
 
-
 function t = timing_text(tm)
 if ~isstruct(tm), t = ''; return; end
 f = fieldnames(tm);
 t = strjoin(cellfun(@(x) sprintf('%s %.1f', x, tm.(x)), f, 'UniformOutput', false), ', ');
 end
-
 
 function t = num_or_dash(x, fmt)
 % A number as text; '-' when it is missing (empty, NaN or not numeric)
@@ -1234,7 +1204,6 @@ else
     t = sprintf(fmt, x);
 end
 end
-
 
 function c = compare(a, b, m)
 a = double(a(:)); b = double(b(:));
@@ -1247,7 +1216,6 @@ c.median_abs_diff = median(abs(a(m) - b(m)));
 c.p90_abs_diff = prctile(abs(a(m) - b(m)), 90);
 end
 
-
 function m = wmedian(v, w)
 v = double(v(:)); w = double(w(:));
 k = isfinite(v) & w > 0;
@@ -1258,7 +1226,6 @@ m = v(find(c >= 0.5, 1));
 if isempty(m), m = NaN; end
 end
 
-
 function v = read_cdf(path)
 fid = fopen(path, 'r');
 for k = 1:8, fgetl(fid); end
@@ -1266,18 +1233,15 @@ v = double(fread(fid, Inf, 'float32'));
 fclose(fid);
 end
 
-
 function s = read_json(p)
 s = [];
 if isfile(p), s = jsondecode(fileread(p)); end
 end
 
-
 function v = field(s, name, default)
 v = default;
 if isstruct(s) && isfield(s, name) && ~isempty(s.(name)), v = s.(name); end
 end
-
 
 function t = dialogs_text()
 d = getappdata(groot, 'om_headless_dialogs');
@@ -1285,7 +1249,6 @@ t = {};
 if isempty(d), return; end
 t = strcat({d.kind}, ' | ', {d.title}, ' -> ', cellfun(@char, {d.answer}, 'UniformOutput', false));
 end
-
 
 function s = plain(s)
 % Only what jsonencode takes
@@ -1303,13 +1266,11 @@ elseif isnumeric(s) && ~isreal(s)
 end
 end
 
-
 function write_text(p, t)
 fid = fopen(p, 'w');
 fwrite(fid, t, 'char');
 fclose(fid);
 end
-
 
 function summary(results, name)
 n_pass = nnz([results.ok]);
@@ -1323,12 +1284,10 @@ end
 fprintf('PROBE_DONE probe_mesh3d_e2e %s %d/%d\n', name, n_pass, n_fail);
 end
 
-
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', char(detail));
 fprintf('%s %s | %s\n', pass_word(ok), id, char(detail));
 end
-
 
 function s = pass_word(ok)
 s = 'PASS';

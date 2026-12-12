@@ -2,36 +2,26 @@ classdef rabbit_om_recipe
     %% The 2D processing steps of a recording, recorded for the 3D processing
     % Collin Snitchler
     % 07.12.2026
-    % Purpose: every 2D processing choice is recorded in order, at full
-    %          precision, in processed_data.om_recipe. The 3D processing
-    %          (rabbit_mesh3d_stage) redoes the same steps on the heart's
-    %          surface, so there are no separate 3D settings.
+    % Purpose: every 2D processing choice, in order and at full precision, in
+    %          processed_data.om_recipe; rabbit_mesh3d_stage redoes the same
+    %          steps on the heart's surface, so there are no 3D settings
     %
-    % Undo works as in the app. Every processing function that sets
-    % processed_data.previous_stack calls save_previous, then add; the
-    % others (invert, artefact frames, normalisation) only call add. Undo
-    % swaps the current steps with the stored ones (om_recipe_previous), as
-    % it swaps the stacks, so a second Undo brings the step back. The maps
-    % (Generate map, map filters, New zero, Undo filtering) are kept in a
-    % register beside the steps. A stack Undo does not change the map shown,
-    % so each map keeps a copy of the steps in force when it was made.
+    % Undo as in the app: functions that set previous_stack call
+    % save_previous then add (invert, artefact frames, normalisation only
+    % add); Undo swaps the steps with om_recipe_previous as it swaps the
+    % stacks. Maps (Generate map, map filters, New zero, Undo filtering) are
+    % kept in a register, each with the steps in force when it was made
     %
-    % Recipe (processed_data.om_recipe):
-    %   schema, source (the file as loaded), geometry (Define regions),
-    %   steps (struct array: step, params, binning_before, binning,
-    %   canvas_hw, fps, n_frames, on_average), beats (Average beats),
-    %   undo_crossed_average, lineage_broken, maps (the register), cv (the
-    %   last CV map's record), capture_errors.
-    % Snapshot (schema om_recipe.v2): pure data, written by write() as
-    %   om_recipe.json and om_recipe_masks.mat (source pixel lists).
-    %   Source pixels are linear indices into one frame of
-    %   app.data.image_stack (the frame as loaded: FITS rows flipped), per
-    %   ROI row (row j = region_bounds_src(j, :)).
-    % Steps that change the data (PROCESSING_STEPS) are the 3D chain;
-    %   the others (normalisation, map_limits, generate_map, new_zero,
-    %   map_filter, map_filter_mode, undo_filtering_map, cv_map) are records.
-    % Rows and Views: arrays indexed by ROI row go through row_of_view and
-    %   view_of_row (View1 = the leftmost region of the recording frame).
+    % Recipe: schema, source (file as loaded), geometry (Define regions),
+    %   steps (step, params, binning_before, binning, canvas_hw, fps,
+    %   n_frames, on_average), beats, undo_crossed_average, lineage_broken,
+    %   maps (register), cv (last CV map), capture_errors
+    % Snapshot (om_recipe.v2): written by write() as om_recipe.json and
+    %   om_recipe_masks.mat; source pixels are linear indices into one loaded
+    %   frame (FITS rows flipped) per ROI row (row j = region_bounds_src(j, :))
+    % PROCESSING_STEPS are the 3D chain; the other steps are records
+    % Arrays indexed by ROI row go through row_of_view and view_of_row
+    %   (View1 = leftmost region of the recording frame)
 
     properties (Constant)
         SCHEMA = 'om_recipe.v2';
@@ -57,9 +47,8 @@ classdef rabbit_om_recipe
 
         function reset(app, info)
             %% At file load: a new recipe for the recording as loaded
-            % info: range ([] = all frames, else [first last] file frames),
-            % range_type, rows_flipped, polarity_flipped and polarity_max
-            % (check_inversion: the data were loaded as polarity_max - x)
+            % info: range ([] = all, else [first last]), range_type, rows_flipped,
+            % polarity_flipped, polarity_max (data loaded as polarity_max - x)
             try
                 r = rabbit_om_recipe.empty_recipe();
                 r.source = rabbit_om_recipe.source_of(app, info);
@@ -78,9 +67,7 @@ classdef rabbit_om_recipe
         function regions(app, geo)
             %% Define regions applied: the steps start again, the geometry is stored
             % geo: region_bounds_src (Nx4, ROI rows), region_bounds, rotation,
-            % regions, canvas_hw_unbinned. canvas_order: the column rank of
-            % the region in each canvas slot, from region_bounds (in slot
-            % order; rabbit_rhythm_reproject.canvas_slots)
+            % regions, canvas_hw_unbinned; canvas_order: column rank of the region per canvas slot
             try
                 r = rabbit_om_recipe.current(app);
                 g = struct('region_bounds_src', double(geo.region_bounds_src), 'region_bounds', double(geo.region_bounds), ...
@@ -136,10 +123,7 @@ classdef rabbit_om_recipe
 
         function add(app, step, params)
             %% One step done (params: full precision; strings lower case)
-            % generate_map and cv_map take the context the app has at that
-            % moment (see map_params, cv_params); the maps' register follows
-            % generate_map, new_zero, map_filter, map_filter_mode and
-            % undo_filtering_map
+            % generate_map and cv_map read the app's context (map_params, cv_params)
             if nargin < 3 || isempty(params), params = struct(); end
             try
                 r = rabbit_om_recipe.current(app);
@@ -185,10 +169,6 @@ classdef rabbit_om_recipe
 
         function set_beats(app, b)
             %% From beat_averaging: the beats it averaged (the Average beats step)
-            % b: first_beat, last_beat, ap_length, deleted_beats, n_doublings,
-            % window_length, starts_final (doubled axis), kept,
-            % beat_locations, fps_before, fps_after, detect_roi, align_roi,
-            % detect_signal, detect_time, detect_normalisation
             try
                 r = rabbit_om_recipe.current(app);
                 r.beats = b;
@@ -819,9 +799,9 @@ classdef rabbit_om_recipe
         end
 
         function p = map_params(app, ctx)
-            %% Generate map's record, from the app's controls and the context of the map just made
-            % ctx: source ('maps', 'traces', 'beat_by_beat'), and for
-            % 'maps' activation_times, time, index_shift, act_min_ms
+            %% Generate map's record, from the app's controls and the map just made
+            % ctx: source ('maps', 'traces', 'beat_by_beat'); for 'maps' also
+            % activation_times, time, index_shift, act_min_ms
             src = 'maps';
             if isfield(ctx, 'source'), src = char(ctx.source); end
             p = struct('id', 0, 'source', src, 'map_type', 'activation time', 'map_type_code', 1, 'method', '', ...
@@ -1282,9 +1262,8 @@ classdef rabbit_om_recipe
 
         function t = canon(x)
             %% Canonical text of a value, the same before and after a JSON round trip
-            % Numbers %.17g in row-major order (shape not kept), logical as
-            % numbers, NaN and empty as null, cells and arrays flattened,
-            % struct fields sorted (KEY_SKIP left out)
+            % Numbers %.17g row-major (shape not kept), NaN and empty as null,
+            % cells flattened, struct fields sorted (KEY_SKIP left out)
             if isempty(x)
                 t = 'n';
             elseif isstruct(x)

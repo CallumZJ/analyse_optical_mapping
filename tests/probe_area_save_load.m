@@ -2,23 +2,21 @@ function probe_area_save_load
 %% Probe: Save area keeps how the area was made; Load area gives the stack Confirm area gives
 % Collin Snitchler
 % 02.12.2026
-% The owner (Q10): Load area put 0 outside the area where Confirm area puts
-% NaN, and the steps that skip NaN then counted those zeros (global
-% normalisation, the signals of ROIs on the edge, the baseline of edge
-% boxes, pixel info). On a short synthetic recording loaded with File >
-% Load file:
+% Load area must put NaN outside the area, as Confirm area does: the steps
+% that skip NaN would count zeros (global normalisation, the signals of ROIs
+% on the edge, the baseline of edge boxes, pixel info). On a short synthetic
+% recording loaded with File > Load file:
 %   A1  an area saved as polygons, loaded with Load area and confirmed:
 %       the area is NaN outside and 1 inside, and the stack is NaN outside
 %       and equal, bit for bit, to the stack times that area (as Confirm
 %       area gives it)
 %   A2  an area stored as a 0/1 mask (an older file): the same
-% The owner (Q8): Save area also saves how the area was made.
 %   A3  Save area writes keep_area_poly (the polygons), the segmentation
 %       record and the full stack's saved frames, as they are, and the
-%       canvas order of the Views (10 Dec 2026)
+%       canvas order of the Views
 %   A4  Load area restores the record and the saved frames, and says so in
-%       the history; the record here is an older one, with apply ticked
-%       (saved before the checkbox was removed): it loads, apply dropped
+%       the history; the record here is an older one, with apply ticked:
+%       it loads, apply dropped
 %   A5  an older file (only keep_area_poly) still loads; the record and
 %       the saved frames are left as they were
 %   A6  a workspace whose record has apply ticked loads; nothing reads
