@@ -2,25 +2,17 @@ function probe_mesh3d_parity
 %% Probe: 3D chain vs the 2D app on a flat field, one option at a time
 % Collin Snitchler
 % 07.12.2026
-% A synthetic recording (one View, 32 x 32 pixels, 8 action potentials, a
-% curved wave front) is processed by the hidden app over a matrix of 2D
-% choices; each case records the app's recipe (rabbit_om_recipe) and its
-% activation and APD maps. The 3D chain then redoes the recorded steps
-% (the stage's own helpers: steps_of, frames_plan, beats_of, map_step,
-% make_activation, make_apd, and rabbit_mesh3d) on a flat mesh seen head
-% on: each pixel is a 1 x 1 mm square of two triangles, so p = 1 mm and the
-% projection is the identity. 3D at the pixel (mean of its two faces)
-% against 2D, away from the edge of the field (the 2D filters' rim):
-% activation median |diff| <= 0.5 ms, APD median |diff| <= 1 ms, per case.
-% Cases (activation method/percent, then the APD map's own method/percent and
-% RMP): none; Gaussian 3 s0.5; box 3; median 3; Butterworth; FIR;
-% remove bias (polynomial); binning 2; peak; cross-correlation; mid-point;
-% APD from df/dt 50 %; RMP Pre/post and Min; a deleted beat; a map filter after Average beats;
-% Gaussian then Undo. Not in the matrix (said in the output): artefact
-% frames (need a BioPAC pacing signal), remove bias slow/window (need
-% msbackadj).
-% Needs OM_APP_HEADLESS=1 and MATLAB_PREFDIR; OM_PROBE_OUT (optional) for
-% the table and the recording.
+% A synthetic recording (one View, 32 x 32 px, 8 APs, a curved front) goes
+% through the hidden app per case; the 3D chain redoes the recorded steps on a
+% flat mesh of 1 x 1 mm pixel squares (two triangles each), so the projection
+% is the identity. Away from the 2D filters' rim, per case: activation median
+% |diff| <= 0.5 ms, APD median |diff| <= 1 ms
+% Cases: none; Gaussian 3 s0.5; box 3; median 3; Butterworth; FIR; remove bias
+% (polynomial); binning 2; peak; cross-correlation; mid-point; APD from df/dt
+% 50 %; RMP Pre/post and Min; a deleted beat; a map filter after Average beats;
+% Gaussian then Undo. Not covered: artefact frames (need BioPAC pacing),
+% remove bias slow/window (need msbackadj)
+% Needs OM_APP_HEADLESS=1 and MATLAB_PREFDIR; OM_PROBE_OUT (optional) keeps the table and recording
 % Usage: matlab -noFigureWindows -batch "addpath('<repo>/tests'); probe_mesh3d_parity"
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -55,6 +47,7 @@ rec = fullfile(root, 'parity_recording.mat');
 save(rec, 'stack');
 
 %% The cases
+% Last column: activation method and percent, RMP, the APD map's own method and percent
 C = {
     'none',            {},                                           {'1', 50, '1', '1', 100}
     'gaussian 3 s0.5', {{'spatial', '2', '3', 0.5}},                 {'1', 50, '1', '1', 100}
@@ -157,7 +150,7 @@ a.maptype.Value = '1';
 a.mapmethod.Value = mp{1};
 a.mappercentage.Value = mp{2};
 press(a.generatemap);
-if ~isempty(mapf)                                  % Map filter (on the averaged stack), then the map again
+if ~isempty(mapf)   % map filter on the averaged stack, then the map again
     a.spatialFilterType_maps.Value = mapf{2};
     a.spatialkernelsize_maps.Value = mapf{3};
     a.gaussiansigma_maps.Value = mapf{4};
@@ -207,7 +200,7 @@ end
 %% Compare on the 2D map's grid (binned: the 3D pixels' block mean), away from the edge
 act3b = block_mean(act3, b, size(act2));
 apd3b = block_mean(apd3, b, size(apd2));
-rim = ceil(6 / b);                                 % 2D filters' rim, 6 unbinned px
+rim = ceil(6 / b);   % 2D filters' rim, 6 unbinned px
 m = false(size(act2));
 m(1 + rim:end - rim, 1 + rim:end - rim) = true;
 d_act = abs(act3b - act2);
@@ -234,7 +227,7 @@ end
 
 
 function fp = seed_footprint(step, b, H, W)
-% The seed's b x b block of unbinned pixels, each pixel's two faces (pixel-equal weights)
+% The seed's b x b block of unbinned pixels, two faces each
 rc = double(step.params.seed_rc_binned);
 rr = (rc(1) - 1) * b + (1:b);
 cc = (rc(2) - 1) * b + (1:b);
@@ -249,7 +242,7 @@ function [pts, faces, pof] = flat_mesh(H, W)
 % Pixel (r, c) = the square [c-1, c] x [r-1, r] mm in the plane z = 0, two triangles
 [X, Y] = meshgrid(0:W, 0:H);
 pts = [X(:), Y(:), zeros(numel(X), 1)];
-vid = @(r, c) c * (H + 1) + r + 1;                 % Vertex at row r, column c (0-based)
+vid = @(r, c) c * (H + 1) + r + 1;   % vertex at row r, column c (0-based)
 faces = zeros(2 * H * W, 3);
 pof = zeros(2 * H * W, 1);
 for c = 1:W

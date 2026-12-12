@@ -10,10 +10,9 @@ function probe_visualise_once
 %      viewer figure's CreateFcn) opens nothing, and the button is off then
 %   V3 the button follows the gate again afterwards
 %   V4 the automatic visualise brings the open viewer forward
-%   V5 after a file changes (e.g. a new projection) the open viewer is no
-%      longer reused
+%   V5 after a file changes (e.g. a new projection) the open viewer is not reused
 %   V6 a different run opens its own viewer; the first stays open
-% The real mouse double-click is not covered here.
+% The real mouse double-click is not covered
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -84,15 +83,15 @@ st4 = strjoin(cellstr(a.recon.VisualiseStatusText.Value), ' ');
 check('V4 automatic visualise reuses the open viewer', isscalar(after) && isequal(after, before) && ...
     contains(st4, 'visualised in figure'), sprintf('viewers=%d status=%s', numel(after), st4));
 
-% V5: a changed file no longer matches the open viewer (checked at the
-% lookup: Visualise itself refuses a file changed after the run recorded it)
+% V5: a changed file no longer matches the open viewer (checked at the lookup;
+% Visualise itself refuses a file changed after the run recorded it)
 a.recon.ReconstructionVisualiseButtonPushed();   % run A is already open: fills the path fields
 vis = struct('fused_ply', a.recon.VisualiseFusedField.Value, ...
     'rebuilt_ply', a.recon.VisualiseRebuiltField.Value, ...
     'projected_ply', a.recon.VisualiseProjectedField.Value);
 sig_before = a.recon.reconstruction_viewer_signature(vis);
 found_before = a.recon.reconstruction_find_viewer(id_a, sig_before);
-pause(1.1);   % a later file time than the open viewer's
+pause(1.1);   % later file time than the open viewer's
 write_text_utf8(fullfile(dir_a, 'outputs', 'reprojection', 'activation_projected.ply'), ...
     mesh_with_scalar_ply([20 0 0; 21 0 0; 20 1 0], [1 2 3], [12; 13; 14]));
 sig_after = a.recon.reconstruction_viewer_signature(vis);

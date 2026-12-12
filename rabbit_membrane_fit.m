@@ -40,10 +40,9 @@ function [V, F, report] = rabbit_membrane_fit(points, cams, opts)
 %      disc of its area; at least twice the support distance) is joined to the open edge: the
 %      supported faces on the shortest connections (at most twice the support distance longer)
 %      are cut too. A region further away is cut and leaves a hole, which M8 reports;
-%      no unsupported surface above cut_area_mm2 is ever kept. seal 1 (an addition, not in the
-%      original; default 0): nothing is cut and the closed surface is returned; the record
-%      says how much of it has no cloud point within support_mm (the projection then cuts the
-%      mesh above the OM data). Why: a narrow strip of sparse
+%      no unsupported surface above cut_area_mm2 is ever kept. seal 1 (not in the original;
+%      default 0): nothing is cut, the record gives the surface with no cloud point within
+%      support_mm (the projection cuts above the OM data). Why: a narrow strip of sparse
 %      support (on the reference rabbit data, points the silhouette filter keeps in the field
 %      band) split the open base into two regions, and cutting both left a hole. Spanning the
 %      far regions instead kept up to 11 reference mm2 of surface with no cloud support, so far
@@ -766,9 +765,8 @@ end
 
 
 function [V, F, record] = sealed_record(X, F, points, cfg)
-% seal: nothing is cut. The record gives the surface with no point within support_mm of a face
-% centroid, as cut_unsupported finds it: its connected regions, their area and the area of the
-% regions larger than cut_area_mm2 (those cut_unsupported would cut).
+% seal: nothing is cut; the unsupported regions as cut_unsupported finds them, their area and
+% the area of those larger than cut_area_mm2 (those it would cut)
 unit = cfg.world_units_per_mm;
 mm2 = unit * unit;
 centroids = (X(F(:, 1), :) + X(F(:, 2), :) + X(F(:, 3), :)) / 3;
@@ -788,7 +786,6 @@ record = struct('sealed', true, 'unsupported_regions', numel(region_areas), ...
     'area_unit', 'reference mm^2 (world_units_per_mm squared)', ...
     'note', 'sealed: nothing is cut; the projection cuts the mesh above the OM data');
 end
-
 
 function rec = open_edge_record()
 % The cut record of one_open_edge: regions joined to the open edge (their area and the

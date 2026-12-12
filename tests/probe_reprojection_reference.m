@@ -15,15 +15,10 @@ function probe_reprojection_reference
 %      RHYTHM's 1-based pixel centres (half-pixel fix). Counts are
 %      unchanged; probe_rhythm_pure P6 and P12 check the values against
 %      an expectation worked out without the adapter.
-% 02.12.2026: the projection is WEIFR only; the reimplementation the
-% repository oracle's baseline arrays were recorded with is removed.
-% E6R5-E6R8 compare with a WEIFR oracle instead: the folder in
-% OM_REPROJECTION_ORACLE_WEIFR, written by make_weifr_reprojection_oracle
-% (tests/helpers) on the fixture, whose provenance must say WEIFR. Without
-% it (or with an oracle recorded with another method) they are reported
-% NOT RUN with the reason, and not counted as passed. E6R1-E6R4 and E6R9
-% use the repository oracle as before. With OM_REPROJECTION_REFERENCE_MODE
-% 'baseline' the probe writes the WEIFR oracle instead of comparing.
+% E6R5-E6R8 compare with the WEIFR oracle in OM_REPROJECTION_ORACLE_WEIFR
+% (make_weifr_reprojection_oracle; provenance must say WEIFR), else they are
+% NOT RUN with the reason; E6R1-E6R4 and E6R9 use the repository oracle.
+% OM_REPROJECTION_REFERENCE_MODE 'baseline' writes the WEIFR oracle instead
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo_dir);
 oracle_path = fullfile(repo_dir, 'tests', 'fixtures', 'reprojection_reference', 'oracle.json');
@@ -101,7 +96,7 @@ record('E6R4 generated oracle inputs are pinned without repository fixture bytes
 views = cellstr(o.oracle.view_cameras);
 out_dir = tempname;
 cleanup = onCleanup(@() cleanup_output(out_dir)); %#ok<NASGU>
-% WEIFR, the only projection (see the note of 02.12.2026 above)
+% WEIFR, the only projection
 r = rabbit_rhythm_reproject.run(map, local_roi, ...
     'ColmapDir', fullfile(external_run, 'inputs', 'sparse'), ...
     'MeshFile', local_mesh, 'ViewCameras', views, 'UnitScale', 1000, ...
@@ -123,7 +118,7 @@ end
 cdf_actual = read_bytes(r.cdf_path);
 nl = find(cdf_actual == uint8(10));
 [ply_ok, ply_hash, ply_bytes] = file_digest(r.ply_path);
-% This run's record: the fields the WEIFR oracle stores and E6R5-E6R8 compare
+% The fields the WEIFR oracle stores and E6R5-E6R8 compare
 cur = struct('face_count', r.stats.nFaces, 'assigned_count', r.stats.nAssigned, ...
     'mask_count', nnz(r.mask), 'legacy_zero_count', nnz(r.dataProj == 0), ...
     'vertex_array_sha256', hash_array(r.mesh.pts, 'float64'), ...
@@ -227,8 +222,7 @@ end
 end
 
 function write_weifr_oracle(folder, cur, r, o, repo_dir)
-% weifr_oracle.json in an empty folder: this run's record as the baseline,
-% with the provenance (WEIFR, the commit, the fixture run, the settings)
+% weifr_oracle.json in an empty folder: this run's record and its provenance
 folder = char(folder);
 assert(~isempty(folder), 'Set OM_REPROJECTION_ORACLE_WEIFR to an empty folder for the oracle.');
 if isfolder(folder) && numel(dir(folder)) > 2

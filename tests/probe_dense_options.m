@@ -157,7 +157,7 @@ if isempty(getenv('OM_DENSE_SKIP_GUI'))
     r = app.recon;
     r.ReconstructionSparseSourceDropDown.Value = 'built';
     r.reconstruction_sparse_source_changed();
-    % pre-selected: "APDe-MVS + COLMAP" and the APDe-MVS cloud
+    % Pre-selected: APDe-MVS + COLMAP and the APDe-MVS cloud
     built_def = strcmp(r.ReconstructionDenseDropDown.Value, 'both') && ...
         strcmp(char(r.ReconstructionCloudSourceDropDown.Enable), 'on') && ...
         strcmp(r.ReconstructionCloudSourceDropDown.Value, 'apd') && numel(r.ReconstructionStageList.Items) == 10;

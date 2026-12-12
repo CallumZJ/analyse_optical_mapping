@@ -25,7 +25,7 @@ function probe_mesh3d_cv
 %       both Views, weighted by area x cos (the 2D rule's pixel area)
 % The face geometry is made here with the fields of rabbit_mesh3d.geometry
 % (centroids, normals, area, has_data, open_edge, dist_open_edge), so the
-% probe does not need rabbit_mesh3d. No dataset needed.
+% probe needs neither rabbit_mesh3d nor a dataset
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_mesh3d_cv" -noFigureWindows
 repo = fileparts(fileparts(mfilename('fullpath')));
 addpath(repo);
@@ -302,7 +302,7 @@ function [G, S, Z, E] = make_mesh(kind, h, L, R)
 % S, Z: each face's surface coordinates (arc length around, along the axis);
 % E.es, E.ez: the unit tangents along S and Z at each face. The fields of
 % rabbit_mesh3d.geometry: centroids, normals (one sign: outward), area,
-% has_data, open_edge, dist_open_edge.
+% has_data, open_edge, dist_open_edge
 n = round(L / h) + 1;
 [sg, zg] = meshgrid(linspace(-L / 2, L / 2, n));
 if strcmp(kind, 'plane')

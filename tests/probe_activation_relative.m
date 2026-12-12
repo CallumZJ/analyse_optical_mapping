@@ -2,11 +2,10 @@ function probe_activation_relative
 %% Probe: Visualise's "Zero at lower limit" activation option
 % Collin Snitchler
 % 03.12.2026
-% "Zero at lower limit", ON by default (D50; it replaced "Relative to
-% earliest (1st percentile)"): each drawn time less the lower end of the
-% colour range in use (typed, recorded or auto); the Range box keeps the
-% times as projected. Display only. Driven through the app's Redo
-% projection, headless, on a copy of a completed run (as probe_cv_range).
+% On by default: each drawn time less the lower end of the colour range in
+% use (typed, recorded or auto); the Range box keeps the times as projected.
+% Display only. Driven through the app's Redo projection, headless, on a
+% copy of a completed run (as probe_cv_range)
 %   E1  the checkbox is under the activation panel, ticked; the drawn values
 %       are the projected ones less the range's lower end; the colour range
 %       starts at 0; the colour bar says "activation (ms, 0 = lower limit)"

@@ -4,26 +4,20 @@ classdef rig_assembly_tab < handle
 % Collin Snitchler
 % 03.12.2026
 %
-% The rig published with the paper is an Autodesk Inventor assembly in
-% which every bought part (posts, rails, mirrors, camera, ...) is a
-% stand-in: a plain block with the part's outer size, because the vendors'
-% CAD models may not be shared. On this tab a user names the vendor models
-% they have downloaded (a bought part left empty keeps its stand-in) and
-% presses "Copy and re-assemble". That makes a NEW folder holding
-%   inventor\  a copy of the assembly with the vendor models in place,
-%   step\      the same assembly as a STEP file (if a STEP file is given),
-%   guide\     a copy of the assembly guide whose first page lists which
-%              bought parts are vendor models (if a guide is given),
-% and shows their paths, each with a Copy path button. The published files
-% are never changed.
+% In the published Inventor rig every bought part is a stand-in block of
+% its outer size, as vendor CAD models may not be shared. The user names the
+% vendor models they downloaded (empty keeps the stand-in); "Copy and
+% re-assemble" makes a NEW folder holding
+%   inventor\  the assembly with the vendor models in place,
+%   step\      the same as a STEP file (if a STEP file is given),
+%   guide\     the assembly guide, its first page listing the vendor models
+%              (if a guide is given).
+% The published files are never changed.
 %
-% The work is done by the package's own swap_vendor_parts.py, run in the
-% background with the Python chosen on the tab. It needs Windows, Autodesk
-% Inventor (run hidden; an Inventor that is already open is not touched)
-% and Python with pywin32 and pymupdf. rabbit_reconstruction_ui makes this
-% tab, to the right of Reconstruction/Reprojection. Paths are remembered in
-% the MATLAB preferences (group analyse_optical_mapping_assembly), never in
-% the repository.
+% The package's swap_vendor_parts.py does the work in the background. It
+% needs Windows, Autodesk Inventor (run hidden; an open Inventor is not
+% touched) and Python with pywin32 and pymupdf. Paths are remembered in the
+% MATLAB preferences (group analyse_optical_mapping_assembly).
 %
 % Words used here:
 %   bought part   one row of vendor_parts.csv (and of the table)
@@ -35,7 +29,6 @@ classdef rig_assembly_tab < handle
 % tab_group: the app's TabGroup (rig_assembly_tab(tab_group))
 %
 % Test: tests/probe_rig_assembly_tab.m
-
 
     %% Components
     properties (Access = public)
@@ -81,7 +74,6 @@ classdef rig_assembly_tab < handle
         CANCEL_WAIT_MS = 30000  % after Cancel, how long the script gets to close Inventor before it is stopped
         PYTHON_CHECK_S = 60     % Check Python gives up after this long
     end
-
 
     methods (Access = public)
 
@@ -224,8 +216,7 @@ classdef rig_assembly_tab < handle
                 'then Copy and re-assemble.'], numel(obj.parts)), false);
         end
 
-
-        %% Callbacks
+%% Callbacks
         function CopyAndReassembleButtonPushed(obj)
             % Check the inputs, then run swap_vendor_parts.py in the background
             if ~isempty(obj.swap_process)
@@ -331,10 +322,9 @@ classdef rig_assembly_tab < handle
         end
     end
 
-
     methods (Access = private)
 
-        %% Layout helpers
+        %% Layout
         function edit_field = path_row(obj, row, label_text, key, file_filter, tip)
             % A label, an edit field and a Browse button for a file
             edit_field = obj.labelled_field(row, label_text, tip);
@@ -544,10 +534,9 @@ classdef rig_assembly_tab < handle
         end
 
         function stop_swap(obj)
-            % Stop the timer and end the script (Cancel, or the app closing). The script watches for the
-            % file swap_cancel and then closes the hidden Inventor it started. Inventor is started through
-            % COM, so it is not in the script's process tree: if the script has not ended after
-            % CANCEL_WAIT_MS, it is stopped by force, and so is the Inventor whose PID it wrote down.
+            % Stop the timer and end the script (Cancel, or the app closing); the script closes its Inventor
+            % on swap_cancel. Inventor runs through COM, outside the script's process tree, so after
+            % CANCEL_WAIT_MS both are killed (the Inventor by the PID the script wrote)
             if ~isempty(obj.swap_timer) && isvalid(obj.swap_timer)
                 stop(obj.swap_timer);
                 delete(obj.swap_timer);
@@ -569,7 +558,7 @@ classdef rig_assembly_tab < handle
                     end
                 end
             catch
-                % the process object is gone: the script has already ended
+                % The process object is gone: the script has already ended
             end
         end
 
@@ -622,7 +611,7 @@ classdef rig_assembly_tab < handle
             try
                 setpref(rig_assembly_tab.pref_group(), key, value);
             catch
-                % the preferences folder is not writable: the path is simply not remembered
+                % Preferences folder not writable: the path is not remembered
             end
         end
 
@@ -633,7 +622,7 @@ classdef rig_assembly_tab < handle
                     value = getpref(rig_assembly_tab.pref_group(), key);
                 end
             catch
-                % unreadable preferences: use the default
+                % Unreadable preferences: use the default
             end
         end
 
@@ -645,7 +634,7 @@ classdef rig_assembly_tab < handle
                 try
                     python = rabbit_reconstruction_tab.last_used_tool_path('pycamset_python');
                 catch
-                    % the Reconstruction tab's Python is not set: leave the field empty
+                    % The Reconstruction tab's Python is not set: leave the field empty
                 end
             end
             obj.PythonEditField.Value = python;
@@ -656,10 +645,9 @@ classdef rig_assembly_tab < handle
         end
     end
 
-
     methods (Static)
 
-        %% Texts and small helpers
+        %% Texts
         function text = intro_text(inventor_version)
             if isempty(inventor_version)
                 inventor_version = '(the version in the package''s README)';

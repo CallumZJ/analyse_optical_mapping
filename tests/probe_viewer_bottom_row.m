@@ -2,18 +2,15 @@ function probe_viewer_bottom_row
 %% Probe: Visualise's bottom row is OM video | activation | APD | CV, each with its own controls
 % Collin Snitchler
 % 03.12.2026
-% D50: the OM video moved to the left of the activation map, and an APD
-% panel (the APD map projected onto the mesh) sits right of the activation.
 % Driven through the app's Redo projection, headless, on a copy of a
-% completed run.
+% completed run
 %   B1 a run without an APD projection opens; its APD panel says what to do
 %   B2 with an APD map projected: eight panels, the top row sparse, COLMAP,
 %      APDe-MVS, mesh; the bottom row left to right video, activation, APD,
 %      CV, all in one row
 %   B3 the APD panel: title and colour bar "APD80 (ms)", a Range box that
 %      sets its colours, its caption with the faces shown, the range in its
-%      (i) words;
-%      Save panel... names it <run id>_apd80
+%      (i) words; Save panel... names it <run id>_apd80
 %   B4 at 1280 x 800, 1500 x 900 and 1920 x 1080: every bottom panel's Save
 %      panel... and (i) inside its cell; every control under a bottom panel
 %      inside that panel's cell, none over another, none squeezed below 60 %
@@ -196,11 +193,9 @@ end
 fprintf('PROBE_OK probe_viewer_bottom_row %d/0\n', n_pass);
 end
 
-
 function fig = viewer_at_size(tab, fig, sz)
-% The window drawn again at sz, as a source switch does: the panels sit in
-% the 'Maps' tab, and headless (no figure windows) a uitab keeps the size
-% it was made with, so a resize alone would leave them measured at that size
+% Drawn again at sz, as a source switch does: headless, a uitab keeps the
+% size it was made with, so a resize alone is not enough
 fig.Position = [20 20 sz];
 vis = getappdata(fig, 'reconstruction_vis');
 vis.target_figure = fig;
@@ -208,7 +203,6 @@ vis.target_figure = fig;
 assert(ok, err);
 drawnow;
 end
-
 
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);

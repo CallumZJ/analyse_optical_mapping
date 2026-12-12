@@ -1,12 +1,10 @@
 function probe_atria_trim
-
 %% Probe: the mesh is cut above the OM data before the projection
 % Collin Snitchler
 % 03.12.2026
-% Checks (rabbit_rhythm_reproject.atria_trim on a synthetic heart: a sphere
-% of radius 20 mm opened at the top, z > 14 mm, seen by four views of a
-% turning heart, 8 frames each; the OM views have data only below
-% z = 5 mm, the "atria" above it have none):
+% rabbit_rhythm_reproject.atria_trim on a synthetic heart: a 20 mm sphere
+% open above z = 14 mm, four Views of a turning heart, 8 frames each, OM
+% data only below z = 5 mm (the "atria" above have none)
 %   T1 the surface above the data with no data in any view is cut; what is
 %      left reaches at most about two faces above z = 5 mm
 %   T2 no face over OM data is cut, and the projection on the cut mesh

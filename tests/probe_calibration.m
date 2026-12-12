@@ -15,8 +15,8 @@ function probe_calibration()
 %      world, drifted camera, wrong focal length, wrong target size
 %   A  apply_to_model: scaled and read back, or left alone with the reason;
 %      a gross misfit (over 10 degrees or 5 % baseline spread) fails it
-%   K  the outer views' turns from the calibration's cameras: the roll
-%      against the neighbouring view, any world, the 60 / 120 degree edges
+%   K  the outer Views' turns from the calibration's cameras: the roll
+%      against the neighbouring View, any world, the 60 / 120 degree edges
 %   P  pixel size on a sphere of known radius
 %   C  tiles from a FITS file and a view1-view4 cut folder land where they should
 %   J  the job: a stand-in Python that fails, that is cancelled, that finishes
@@ -213,8 +213,8 @@ for k = 1:4, cal_big.cameras(k).centre_mm = cal_big.cameras(k).centre_mm * 30 / 
 mb = rabbit_calibration.compare_rig(C, A, cal_big, tc);
 check('M7', abs(mb.scale_mm_per_unit / scale - 30 / 27) < 1e-9, ...
     'the scale follows the stated size, which is why it must be measured');
-% the gross misfit limits: 2.6 degrees and 2.1 % only lose the mm; 6 % or
-% 11 degrees fail the step, with the numbers
+% Gross misfit limits: 2.6 degrees and 2.1 % only lose the mm; 6 % or
+% 11 degrees fail the step
 mg = mj; mg.baseline_spread_percent = 6;
 ma = mj; ma.angle_difference_deg(3) = 11;
 g1 = rabbit_calibration.gross_misfit(mj, 'cal_x');
@@ -224,7 +224,7 @@ check('M8', isempty(g1) && contains(g2, 'calibration cal_x') && contains(g2, '6.
     ~contains(g2, 'degrees') && contains(g3, '11.0 degrees (limit 10)') && ~contains(g3, '%'), ...
     sprintf('%s | %s', g2, g3));
 
-%% the outer views' turns from the calibration's cameras
+%% Outer Views' turns from the calibration's cameras
 Rt = known_recipe(prefixes, f);
 Rt.orientation = struct('outer_flip_lr', true);
 tdir = fullfile(root, 'cal_turns');
@@ -235,7 +235,7 @@ write_json(fullfile(tdir, 'verdict.json'), struct('status', 'PASSED', 'metric_al
         T = rabbit_calibration.calibration_turns(tdir, Rk);
     end
     function q = rolled(q, tile, deg)
-        % the camera turned about its own optical axis
+        % Camera turned about its own optical axis
         q.cameras(tile).R_world_to_cam = rotz_deg(deg) * q.cameras(tile).R_world_to_cam;
     end
 T0 = turns_of(cal_good, Rt);
@@ -244,7 +244,7 @@ check('K1', isequal(T0.turns, [0 0]) && all(abs(T0.roll_deg) < 1e-6) && all(abs(
 T4 = turns_of(rolled(cal_good, 4, 180), Rt);
 check('K2', isequal(T4.turns, [0 180]) && abs(abs(T4.roll_deg(2)) - 180) < 1e-6 && contains(T4.why{2}, 'roll'), ...
     sprintf('view4 rolled 180: turns %s (%s)', mat2str(T4.turns), T4.why{2}));
-% the same rig in a turned world gives the same turns and rolls
+% Same rig in a turned world: same turns and rolls
 W = roty_deg(23) * rotx_deg(-41);
 qw = rolled(cal_good, 4, 180);
 for k = 1:4, qw.cameras(k).R_world_to_cam = qw.cameras(k).R_world_to_cam * W; end
@@ -255,8 +255,8 @@ T50 = turns_of(rolled(rolled(cal_good, 1, 50), 4, 130), Rt);
 T90 = turns_of(rolled(rolled(cal_good, 1, 90), 4, 180), Rt);
 check('K4', isequal(T50.turns, [0 180]) && isnan(T90.turns(1)) && T90.turns(2) == 180 && ...
     contains(T90.why{1}, 'does not decide') && contains(T90.why{1}, '90.0'), T90.why{1});
-% a calibration that failed its checks, or a recipe that does not flip the
-% outer views as the calibration does, decides nothing
+% A failed calibration, or a recipe that does not flip the outer Views as
+% the calibration does, decides nothing
 write_json(fullfile(tdir, 'verdict.json'), struct('status', 'FAILED', 'metric_allowed', false));
 Tf = turns_of(cal_good, Rt);
 write_json(fullfile(tdir, 'verdict.json'), struct('status', 'PASSED', 'metric_allowed', true));
@@ -323,8 +323,8 @@ check('A6', ~r.ok && contains(r.err, 'scaled model') && isfile(marker) && ~isfol
 r = rabbit_calibration.apply_to_model(R, stage, cdir, 'colmap', run_cmd, reader, @log_note);
 check('A7', r.ok && r.applied && numel(r.commands_run) == 1 && contains(r.commands_run{1}, 'model_transformer') && ...
     ~isfile(marker) && ~isfolder(fullfile(stage, 'model_units')), 'the command is recorded, and the old model goes only at the end');
-% a gross misfit: one view's mirror turned 20 degrees fails the step, the
-% record and the message name the numbers, and the model is not scaled
+% Gross misfit: one View's mirror turned 20 degrees fails the step and the
+% model is not scaled
 images20 = known_model(truth, scale, prefixes, 8);
 for id20 = 3:4:32
     im20 = images20(id20);

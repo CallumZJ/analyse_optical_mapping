@@ -9,10 +9,9 @@ function probe_projection_om_image
 %      2x2 binning, the image is the first loaded frame binned the same way:
 %      the whole disc, not only the keep area
 %   O2 without binning it is the first loaded frame itself
-%   O3 after a workspace load (the first frame taken from the segmented,
-%      2x2 binned stack, so NaN outside the keep area): the image is frame 1
-%      of the four-view FITS recording laid out as Regions does, binned -
-%      the whole heart. The loaded app is stood in for by its fields.
+%   O3 after a workspace load (first frame from the segmented, binned stack,
+%      NaN outside the keep area): frame 1 of the four-View FITS recording laid
+%      out as Regions does, binned (the whole heart); the app's fields stand in
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -65,12 +64,12 @@ check('O1 after a keep area and binning: the first frame binned, the whole heart
     max(abs(img(:) - want(:)))));
 
 %% O3: a workspace load
-rb = [1 1 40 30 40 30; 1 31 40 60 40 30; 1 61 40 90 40 30; 1 91 40 120 40 30];   % four 40x30 views
+rb = [1 1 40 30 40 30; 1 31 40 60 40 30; 1 61 40 90 40 30; 1 91 40 120 40 30];   % four 40x30 Views
 [cc, rr] = meshgrid(1:120, 1:40);
-D = 100 + 900 * double(hypot(mod(cc - 1, 30) + 1 - 15, rr - 20) < 10);         % a bright disc in each view
+D = 100 + 900 * double(hypot(mod(cc - 1, 30) + 1 - 15, rr - 20) < 10);         % a bright disc in each View
 fits = fullfile(root, 'synthetic_recording.fits');
 fitswrite(flipud(D), fits);                                                    % the app reads FITS upside down
-P = nan(30, 160); start = 1;                                                   % the views panel, as apply_regions lays it
+P = nan(30, 160); start = 1;                                                   % Views panel, as apply_regions lays it
 for k = 1:4
     C = D(rb(k, 1):rb(k, 3), rb(k, 2):rb(k, 4));
     if k == 1, T = rot90(C); elseif k == 3, T = fliplr(rot90(fliplr(C))); else, T = fliplr(rot90(fliplr(flipud(C)))); end %#ok<FLUDLR> as apply_regions writes it
@@ -78,7 +77,7 @@ for k = 1:4
 end
 keep = double(P > 0); keep(:, 1:80) = NaN;                                     % a keep area over View3 and View4 only
 binned = imresize(P .* keep, [15 80], 'bilinear');
-ws = struct();                                                                 % what a loaded workspace leaves
+ws = struct();                                                                 % as a loaded workspace leaves it
 ws.data = struct('regions', 4, 'region_bounds', rb, 'rotation', 1);
 ws.file_info = struct('path', [root filesep], 'file', 'synthetic_recording.fits');
 ws.processed_data = struct('image_stack', {{repmat(binned, 1, 1, 3)}}, 'binning', 2);

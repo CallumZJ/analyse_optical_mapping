@@ -33,7 +33,7 @@ def say(text: str) -> None:
 
 
 def git(*args: str, cwd: Path | None = None) -> str:
-    # check=True: a failed git command stops the fetch with its own message
+    # A failed git command stops the fetch with its own message
     out = subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True,
                          encoding='utf-8', errors='replace')
     return out.stdout.strip()
@@ -50,7 +50,7 @@ def fetch_with_git(dest: Path, repo: str, ref: str) -> str:
     elif git('status', '--porcelain', cwd=dest):
         raise RuntimeError(f'{dest} has local changes; commit or remove them, or set OM_PYCAMSET_SOURCE to use it as it is.')
     say(f'Checking out {ref}')
-    # fetching the ref by URL works for a commit and for a branch, whatever the clone's own remote is
+    # Fetching by URL works for a commit or a branch, whatever the clone's remote
     git('fetch', '--quiet', repo, ref, cwd=dest)
     git('checkout', '--quiet', '--detach', 'FETCH_HEAD', cwd=dest)
     return git('rev-parse', 'HEAD', cwd=dest)
@@ -66,7 +66,7 @@ def archive_url(repo: str, ref: str) -> str:
 
 
 def long_path(p: Path) -> Path:
-    # Windows: the extended-length form, as an archive's paths can pass the 260-character limit
+    # Windows extended-length form: archive paths can pass 260 characters
     prefix = '\\\\?\\'
     if sys.platform == 'win32' and not str(p).startswith(prefix):
         return Path(prefix + str(p.resolve()))
@@ -93,8 +93,8 @@ def fetch_archive(dest: Path, repo: str, ref: str) -> str:
         with tarfile.open(tar_path, 'r:gz') as tf:
             # GitHub's archives carry the commit in the pax header comment
             commit = (tf.pax_headers or {}).get('comment', '').strip()
-            # files and folders only, each kept inside out (no absolute paths, no "..");
-            # written one by one, so that the extended-length form holds on Windows
+            # Files and folders only, kept inside out; written one by one so the
+            # extended-length form holds on Windows
             for m in tf.getmembers():
                 parts = [p for p in m.name.replace('\\', '/').split('/') if p not in ('', '.')]
                 if m.name.startswith('/') or '..' in parts or (parts and ':' in parts[0]):
@@ -134,7 +134,7 @@ def main(argv=None) -> int:
             if dest.exists() and not (dest / '.git').exists() and not (dest / MARKER).is_file():
                 raise RuntimeError(f'{dest} exists and was not made by this setup; remove it, or set OM_PYCAMSET_SOURCE to use it.')
             if (dest / MARKER).is_file():
-                # an archive tree from an earlier run without git: replaced by a clone
+                # An archive tree from an earlier run without git: replaced by a clone
                 shutil.rmtree(long_path(dest))
             result['commit'] = fetch_with_git(dest, a.repo, a.ref)
             result['how'] = 'git'

@@ -2,13 +2,12 @@ classdef om_python_setup
     %% File > Set up Python tools (calibration and reconstruction)...
     % Collin Snitchler
     % 27.11.2026
-    % Sets up, or lets the user choose, the Python and pyCamSet checkout the
-    % rig calibration uses (tool paths pycamset_python, pycamset_checkout).
-    % Set up runs setup/setup_python.ps1 (Windows) or setup_python.sh
-    % (macOS, Linux) as a separate process with a log; its last line,
-    % OM_PYTHON_SETUP_RESULT {json}, gives the paths.
-    % Tests: getappdata(groot, 'om_python_setup_hooks') may hold script and
-    % check, used instead of the setup script and the import check.
+    % Sets up, or lets the user choose, the Python and pyCamSet checkout of
+    % the rig calibration (tool paths pycamset_python, pycamset_checkout).
+    % Set up runs setup/setup_python.ps1 (Windows) or setup_python.sh as a
+    % separate process with a log; its last line, OM_PYTHON_SETUP_RESULT
+    % {json}, gives the paths. Tests: getappdata(groot,
+    % 'om_python_setup_hooks') may hold script and check to stand in
 
     properties (Constant)
         MENU_TEXT = ['Set up Python tools (calibration and reconstruction)' char(8230)]
@@ -29,7 +28,7 @@ classdef om_python_setup
                 'Tooltip', {'Install or choose the Python, the conda environment and the packages that the rig calibration (pyCamSet) needs.'}, ...
                 'MenuSelectedFcn', @(~, ~) om_python_setup.from_app(app));
             try
-                % a menu lists its children last-made first: in the order shown
+                % Children are listed last-made first
                 kids = flipud(file_menu.Children);
                 kids(kids == menu) = [];
                 k = find(kids == findall(file_menu, 'Tag', 'CurrentAppScreenshotMenu'), 1);
@@ -38,7 +37,7 @@ classdef om_python_setup
                     file_menu.Children = flipud(kids);
                 end
             catch
-                % left at the end of the menu
+                % Left at the end of the menu
             end
         end
 
@@ -53,9 +52,7 @@ classdef om_python_setup
 
         function outcome = start(fig, tab, dlg)
             %% Ask what to do, then do it
-            % tab: the dataset's rabbit_reconstruction_tab ([] for none); dlg:
-            % an open calibration window whose two fields are filled ([] for
-            % none). outcome: choice, ok, python, checkout, log, message.
+            % tab, dlg: the dataset's tab and an open calibration window to fill ([] for none)
             if nargin < 2, tab = []; end
             if nargin < 3, dlg = []; end
             outcome = om_python_setup.no_outcome(om_python_setup.NOT_NOW);
@@ -104,8 +101,7 @@ classdef om_python_setup
 
         function why = pycamset_problem(python, checkout, log_file)
             %% Why the pyCamSet Python and checkout cannot run the calibration ('' if they look usable)
-            % Paths only, and the calibration log when given: an import
-            % error there means the Python lacks a package.
+            % Paths only, plus the calibration log when given (an import error: a missing package)
             if nargin < 3, log_file = ''; end
             python = strtrim(char(python));
             checkout = strtrim(char(checkout));
@@ -132,7 +128,6 @@ classdef om_python_setup
 
         function lines = apply(tab, dlg, python, checkout)
             %% Fill the pyCamSet Python and checkout: preferences, dataset, calibration window
-            % lines: what was set, for the message.
             rabbit_reconstruction_tab.remember_tool_path('pycamset_python', python);
             rabbit_reconstruction_tab.remember_tool_path('pycamset_checkout', checkout);
             lines = {'Set for the rig calibration (remembered on this computer):', ...
@@ -144,7 +139,7 @@ classdef om_python_setup
                     lines{end + 1} = 'Also set for the dataset that is open.';
                 end
             catch
-                % the preferences are set; the dataset takes them when it is opened again
+                % Preferences are set; the dataset takes them when opened again
             end
             try
                 if ~isempty(dlg) && isvalid(dlg) && ~isempty(dlg.PythonField) && isvalid(dlg.PythonField)
@@ -152,13 +147,13 @@ classdef om_python_setup
                     dlg.CheckoutField.Value = checkout;
                 end
             catch
-                % no calibration window open
+                % No calibration window open
             end
         end
 
         function outcome = run_setup(fig, args)
             %% Run the setup script with a progress window; read its result line
-            % args: extra script arguments (cell of char), e.g. {'-Locked'}.
+            % args: extra script arguments, e.g. {'-Locked'}
             if nargin < 2, args = {}; end
             outcome = om_python_setup.no_outcome(om_python_setup.SET_UP);
             here = fileparts(mfilename('fullpath'));
@@ -277,7 +272,7 @@ classdef om_python_setup
                     break;
                 end
                 polls = polls + 1;
-                % every few seconds: a process that died without its exit file
+                % Every few seconds: a process that died without its exit file
                 if mod(polls, 10) == 0 && ~om_python_setup.is_alive(pid) && exist(job.exit_file, 'file') ~= 2
                     pause(1);
                     if exist(job.exit_file, 'file') ~= 2
@@ -300,7 +295,7 @@ classdef om_python_setup
         end
 
         function [job, err] = new_job(kind)
-            %% The log and helper files of one run, in prefdir (else tempdir)
+            %% Log and job files of one run, in prefdir (else tempdir)
             err = '';
             stamp = char(datetime('now', 'Format', 'yyyyMMdd-HHmmss'));
             folder = fullfile(prefdir, 'om_python_setup');
@@ -346,8 +341,7 @@ classdef om_python_setup
                         '[Console]::Out.WriteLine($p.Id)\r\n'], q(job.launcher)));
                     [s, out] = system(sprintf('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%s"', job.starter));
                 else
-                    % sh runs the program and writes the exit code; set -m
-                    % gives it a process group of its own, for Cancel
+                    % set -m gives sh its own process group, for Cancel
                     q = @(s) ['''' strrep(s, '''', '''\''''') ''''];
                     parts = cellfun(q, cmd, 'UniformOutput', false);
                     om_python_setup.write_text(job.launcher, sprintf(['#!/bin/sh\n%s > %s 2>&1\n' ...
@@ -386,7 +380,7 @@ classdef om_python_setup
             if ispc
                 system(sprintf('taskkill /PID %d /T /F >nul 2>&1', pid));
             else
-                % the launcher leads its own process group (set -m): signal the group
+                % The launcher leads its own process group (set -m)
                 system(sprintf('kill -TERM -- -%d 2>/dev/null', pid));
                 pause(1);
                 system(sprintf('kill -KILL -- -%d 2>/dev/null', pid));
@@ -436,7 +430,7 @@ classdef om_python_setup
         end
 
         function remove_job_files(job)
-            %% The helper files of a run (the log is kept)
+            %% Delete a run's job files (the log is kept)
             names = {job.launcher, job.starter, job.exit_tmp, job.exit_file};
             for k = 1:numel(names)
                 if ~isempty(names{k}) && exist(names{k}, 'file') == 2

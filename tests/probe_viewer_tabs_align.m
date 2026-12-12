@@ -2,15 +2,12 @@ function probe_viewer_tabs_align
 %% Probe: the viewer's tabs, its source set (3D processed / cross-check) and Align with 2D
 % Collin Snitchler
 % 07.12.2026
-% The 3D processing in the viewer: its tabs, source set popup and Align with 2D controls.
-% The viewer is opened headless on a slim copy of a completed run, with a
-% synthetic 3D processed set written into outputs/reprojection/mesh3d
-% (values derived from the run's own projection, so known exactly).
-% rabbit_viewer3d and rabbit_mesh3d_stage are stubbed in a temporary
-% folder ahead of the real ones (OM_PROBE_REAL_VIEWER3D=1 uses the real
-% ones where they are there); the stubs log each call, so the checks here
-% are of the hooks, not of the drawing (probe_viewer3d and
-% probe_mesh3d_stage test those).
+% Opened headless on a slim copy of a completed run with a synthetic 3D
+% processed set in outputs/reprojection/mesh3d (from the run's own
+% projection, so known exactly). rabbit_viewer3d and rabbit_mesh3d_stage
+% are stubbed ahead of the real ones (OM_PROBE_REAL_VIEWER3D=1: the real
+% ones), so these check the hooks; probe_viewer3d and probe_mesh3d_stage
+% check the drawing
 %   T0 pure functions: set file names, the 3D folder test, vertex normals
 %      (one outward sign), face to vertex values
 %   T1 two tabs, Maps and "AP and APD<p>"; every panel, control and the
@@ -197,9 +194,9 @@ results = add(results, ['T5a 3D set by default: panels from mesh3d, CV "speed on
     csv_lines{1}(1:min(end, 60)), results_row));
 
 %% T5d the 3D wording, ranges, Results row and View medians
-% No View's IQR is below its limit, so the bar is not "apparent" (T5a).
-% 11.5 % of the area is flagged face by face; the short caption's tag is
-% "WARN 12 % apparent speed", with the why in (i), so it fits one line
+% No View's IQR is below its limit, so the bar is not "apparent" (T5a);
+% 11.5 % of the area flagged face by face gives the one-line tag
+% "WARN 12 % apparent speed", the why in (i)
 cap_cv = as_text(get(ax_cv.Subtitle, 'String'));
 lim_cv = clim(ax_cv);
 ax_apd = findobj(fig, 'Tag', 'panel_apd_map');
@@ -212,10 +209,9 @@ vm = tab.viewer_cv_view_medians(fig, pc, fd.cv, true(numel(fd.cv.values), 1));
 t5d = struct();
 t5d.share = contains(cap_cv, 'WARN 12 % apparent speed');
 [~, cav_cv] = tab.viewer_cv_caption(fig, pc);
-% The auto range is the 2D rule, 0 to the 99th percentile, without the
-% faces nearly at once by the spread test (half the flagged ones here);
-% the rest, flagged by speed alone at 9 m/s, stay in, so it passes
-% 1.5 m/s; the caption names the rule
+% Auto range: the 2D rule, 0 to the 99th percentile, without the faces
+% the spread test flags (half here); those flagged by speed alone (9 m/s)
+% stay in, so it passes 1.5 m/s; the caption names the rule
 rf_cv = getappdata(fig, 'reconstruction_range_full');   % the caption's full range line
 shown_cv = tab.viewer_faces_shown(fig, fd.cv) & isfinite(fd.cv.values(:)) & fd.cv.values(:) > 0;
 want_cv = [0, prctile(double(fd.cv.values(shown_cv & ~m3.spread)), 99)];
@@ -331,7 +327,7 @@ for sz = [1280 800; 1500 900; 1920 1080]'
                 num2str(round(p)), num2str(round(fp))); %#ok<AGROW>
         end
     end
-    % the status line, with a long text, fits its one line (the tooltip has it all)
+    % The status line fits one line with a long text (the tooltip has it all)
     sh = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
     long = repmat('The 2D steps have changed since these 3D maps were made. ', 1, 4);
     tab.viewer_align_status(fig, long);
@@ -558,10 +554,10 @@ results = add(results, ['T5f 3D per-View rule fires (every View below its limit)
     bar5f, title5f, cap5f, row5f));
 
 %% T5g the per-View rule on some Views only (the paced numbers) names them; the share in two parts
-% View3 and View4 fire and hold 40 % of the Views' area: the bar and
-% Results name them, the title keeps "CV", Results does not say "not CV";
-% the share line splits the spread test from the speed above 1.5 m/s.
-% Then View1 and View2 fire (60 % of the area): the whole panel apparent.
+% View3 and View4 fire (40 % of the area): bar and Results name them, the
+% title keeps "CV", Results does not say "not CV", the share line splits
+% the spread test from speed above 1.5 m/s; then View1 and View2 fire
+% (60 %): the whole panel apparent
 man = jsondecode(man_txt);
 man.activation_spread.iqr_ms = [10.05; 12.99; 5.88; 6.37];
 man.activation_spread.warn_below_ms = [8.31; 8.41; 6.84; 6.93];
@@ -616,7 +612,6 @@ results = add(results, ['T5g 3D per-View rule on View3, View4 only: bar and Resu
 summary(results);
 end
 
-
 function t = stage_hook_checks()
 % mesh3d_context and reprojection_mesh3d with a stub or the real stage
 t = struct('ok', false, 'detail', '');
@@ -659,7 +654,6 @@ t.detail = sprintf('fields %d, progress %d (%d calls), default %d, note %d, %s',
     default_prog, note_ok, hook_detail);
 end
 
-
 function m3 = write_mesh3d(run_dir, mesh, act_x)
 % A 3D processed set from the run's projection: activation = cross-check + 1 ms
 d = fullfile(run_dir, 'outputs', 'reprojection', 'mesh3d');
@@ -670,13 +664,12 @@ act = nan(n_faces, 1);
 act(assigned) = act_x(assigned) + 1;
 apd = 150 + 0.1 * act;
 cv = 0.4 + 0.01 * act;
-% about 11 % of the faces with a value flagged nearly at once, with
-% apparent speeds far above the rest
+% About 11 % of the faces with a value flagged nearly at once, far faster
 ia = find(assigned);
 near_simultaneous = false(n_faces, 1);
 near_simultaneous(ia(1:9:end)) = true;
 cv(near_simultaneous) = 9;
-% half of them by the spread test (the rest by fitted speed alone)
+% Half of them by the spread test, the rest by fitted speed alone
 near_simultaneous_spread = false(n_faces, 1);
 near_simultaneous_spread(ia(1:18:end)) = true;
 outlier_removed = false(n_faces, 1);
@@ -723,7 +716,6 @@ m3 = struct('act', act, 'assigned', assigned, 'keys', keys, 'flag', near_simulta
     'spread', near_simultaneous_spread);
 end
 
-
 function slim_copy(src, dst)
 % The dataset folder without the images and work files the viewer never reads
 skip = {fullfile('image_undistorter', 'dense', 'images'), fullfile('image_undistorter', 'dense', 'stereo'), ...
@@ -744,7 +736,6 @@ for k = 1:numel(L)
     end
 end
 end
-
 
 function write_viewer3d_stub(d)
 % rabbit_viewer3d with the signatures of the real class; every call is logged
@@ -841,7 +832,6 @@ lines = {
 write_lines(fullfile(d, 'rabbit_viewer3d.m'), lines);
 end
 
-
 function write_stage_stub(d)
 % rabbit_mesh3d_stage.run(ctx): made, or a thrown error when asked
 lines = {
@@ -860,24 +850,20 @@ lines = {
 write_lines(fullfile(d, 'rabbit_mesh3d_stage.m'), lines);
 end
 
-
 function write_lines(path, lines)
 fid = fopen(path, 'w');
 fprintf(fid, '%s\n', lines{:});
 fclose(fid);
 end
 
-
 function n = n_calls(name)
 n = nnz(strcmp(getappdata(groot, 'stub_viewer3d_log'), name));
 end
-
 
 function L = stub_log()
 L = getappdata(groot, 'stub_viewer3d_log');
 if isempty(L), L = {}; end
 end
-
 
 function select_tab(tg, t)
 % A user's tab change: the selection, then its callback
@@ -888,14 +874,12 @@ if ~isempty(fcn), fcn(tg, struct('OldValue', old, 'NewValue', t)); end
 drawnow;
 end
 
-
 function v = read_cdf(path)
 fid = fopen(path, 'rb');
 for k = 1:8, fgetl(fid); end
 v = double(fread(fid, Inf, 'float32'));
 fclose(fid);
 end
-
 
 function s = sha256_file(path)
 fid = fopen(path, 'r');
@@ -906,7 +890,6 @@ md.update(b);
 s = lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2)', 1, []));
 end
 
-
 function [V, F] = sphere_mesh(n)
 [x, y, z] = sphere(n);
 fv = surf2patch(x, y, z, 'triangles');
@@ -915,16 +898,14 @@ F = j(fv.faces);
 F = F(F(:, 1) ~= F(:, 2) & F(:, 2) ~= F(:, 3) & F(:, 1) ~= F(:, 3), :);
 end
 
-
 function s = file_of(p)
 [~, n, e] = fileparts(p);
 s = [n e];
 end
 
-
 function fig = viewer_at_size(tab, fig, sz)
-% The window drawn again at sz, as a source switch does: headless (no
-% figure windows) a uitab keeps the size it was made with
+% Drawn again at sz, as a source switch does: headless, a uitab keeps the
+% size it was made with
 fig.Position = [0 0 sz];
 vis = getappdata(fig, 'reconstruction_vis');
 vis.target_figure = fig;
@@ -933,19 +914,16 @@ assert(ok, err);
 drawnow;
 end
 
-
 function t = as_text(t)
 % A footer as one line of text (it may be lines in a cell)
 if iscell(t), t = strjoin(cellfun(@char, t(:)', 'UniformOutput', false), ' '); end
 t = char(t);
 end
 
-
 function s = last_part(t)
 parts = strsplit(as_text(t), char(183));
 s = strtrim(parts{max(1, end - 1)});
 end
-
 
 function remove_dir(p)
 if isfolder(p)
@@ -955,7 +933,6 @@ if isfolder(p)
     end
 end
 end
-
 
 function summary(results)
 n_pass = sum([results.ok]);
@@ -969,7 +946,6 @@ if n_pass ~= numel(results)
 end
 fprintf('PROBE_OK probe_viewer_tabs_align %d/0\n', n_pass);
 end
-
 
 function r = add(r, id, ok, detail)
 r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);

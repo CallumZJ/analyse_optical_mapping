@@ -2,12 +2,9 @@ function roi = drawpolygon(varargin)
 %% Headless stand-in for drawpolygon
 % Collin Snitchler
 % 02.12.2026
-% Test helper only (see uigetfile.m in this folder). A call with a
-% 'Position' goes straight to MATLAB's drawpolygon (the segmentation
-% window draws its outlines that way). A call without one would wait for
-% the mouse, so the polygon the user would draw is taken from
-% headless_push('drawpolygon', [x1 y1; x2 y2; ...]) instead; with nothing
-% queued it fails rather than wait.
+% Tests only (see uigetfile.m). A call with 'Position' goes to MATLAB's
+% drawpolygon; without one the polygon comes from
+% headless_push('drawpolygon', [x1 y1; ...]), and fails if none is queued
 real_draw = headless_real_function('drawpolygon');
 if ~isempty(headless_option(varargin(2:end), 'Position', [])) || ...
         ~isempty(headless_option(varargin, 'Position', []))

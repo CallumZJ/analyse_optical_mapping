@@ -1,21 +1,17 @@
 function probe_ui_load_gate_framecheck
-
 %% Probe: a failed Define regions gives the File menu back; the Run gate follows the map; a missing frame check is no error
 % Collin Snitchler
 % 03.12.2026
 % Checks (headless, synthetic recordings):
-%   U1 File > Load file, Define regions, and applying the regions runs out
-%      of memory: File and Settings are enabled again, Regions chosen and
-%      Match region 1 size are hidden, and the alert gives the memory that
-%      can still be allocated
-%   U2 Generate map with an ROI: without reconstruction_refresh, the
-%      Reconstruction tab's gate has the map and the Run tooltip no longer
-%      asks for an activation map
+%   U1 out of memory applying the regions: File and Settings enabled again,
+%      Regions chosen and Match region 1 size hidden, the alert gives the
+%      memory that can still be allocated
+%   U2 Generate map, without reconstruction_refresh: the gate has the map
+%      and the Run tooltip no longer asks for it
 %   U3 selecting the Reconstruction tab re-evaluates the Run tooltip
-%   U4 report_frame_check gives [] for a fresh manifest's placeholder
-%      (also after a JSON round trip) and for a manifest without
-%      result.reprojection, the record itself when there is one, and
-%      lasterror stays clean; so do the Results' projection lines
+%   U4 report_frame_check: [] for a placeholder (also after JSON) or no
+%      result.reprojection, else the record; lasterror stays clean, also
+%      for the Results' projection lines
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -153,7 +149,7 @@ end
 end
 
 function drive_regions(a)
-%% Answer the region dialog (OK), then replace the stack by one that runs out of memory and choose the regions
+%% Answer the region dialog, then swap in a stack that runs out of memory and choose the regions
 try
     switch getappdata(groot, 'u1_step')
         case 'dialog'

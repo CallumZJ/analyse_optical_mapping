@@ -1,15 +1,12 @@
 function probe_sparse_mirror_twin(model_dir, colmap_exe)
 %% The mirror twin of a depth-reversed sparse model (rabbit_sfm_build.mirror_recover)
-% Synthetic check (always): a model of points on a sphere's near cap seen by
-% four near-orthographic cameras; its twin has the same reprojection under
-% the orthographic limit and the reversed near-side fraction.
-% Real check (when model_dir and colmap_exe are given): a depth-reversed
-% COLMAP model (e.g. the failed sinus run 171a7708, seed 1) is converted,
-% mirrored and bundle adjusted; the near-side fraction must pass the guard
-% and the mean reprojection error must stay within 10 %.
+%   M1 (always) synthetic near-orthographic cameras: the twin reprojects the
+%      same with reversed depth
+%   M2 (with model_dir and colmap_exe) a depth-reversed COLMAP model is
+%      mirrored and bundle adjusted; its near-side fraction must pass the guard
 results = {};
 
-% --- synthetic: twin poses reproject the same (orthographic) ---
+%% Synthetic: twin poses reproject the same (orthographic)
 rng(1);
 c = [1 2 3];
 X = c + randn(200, 3);
@@ -29,7 +26,7 @@ for k = 1:4
 end
 results(end+1, :) = {'M1 twin pose: same image coordinates, reversed depth about the centre', ok_syn};
 
-% --- real model, optional ---
+%% Real model, optional
 if nargin >= 2 && ~isempty(model_dir)
     w = tempname; mkdir(w);
     txt = fullfile(w, 'txt'); tw = fullfile(w, 'twin'); ba = fullfile(w, 'ba');

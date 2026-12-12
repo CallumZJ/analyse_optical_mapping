@@ -85,7 +85,7 @@ classdef rabbit_calibration_scale
         function offer_after_cut(app)
             %% After the cut: calibrate the rig now from the calibration recording loaded with the data
             % Nothing is asked when no calibration recording was loaded.
-            % Otherwise errors are shown too, not left to the command window.
+            % Otherwise errors go to a uialert, not the command window
             if ~isfield(app.data, 'calibration_source') || isempty(app.data.calibration_source), return; end
             try
                 rabbit_calibration_scale.offer_after_cut_body(app);
@@ -95,7 +95,7 @@ classdef rabbit_calibration_scale
                         'cut: %s Calibrate with Calibrate... in the Reconstruction tab (step 2).'], ME.message), ...
                         'Rig calibration');
                 catch
-                    % a test double without a window
+                    % Test double without a window
                 end
             end
         end
@@ -109,7 +109,7 @@ classdef rabbit_calibration_scale
             try
                 app.recon.reconstruction_ensure_bound();
             catch
-                % bound() below says whether it worked
+                % Checked by bound() below
             end
             if ~rabbit_calibration_scale.bound(app)
                 uialert(fig, sprintf(['%s%s was loaded as the calibration recording, but the rig cannot be ' ...

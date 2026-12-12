@@ -108,7 +108,7 @@ t = rabbit_rhythm_reproject.mesh_outside_text(fo);
 % a view, its value and its %
 % are joined by non-breaking spaces, so a wrapped row never parts "V4 26 %"
 nb = char(160);
-% the limit only, no causes
+% The limit only, no causes
 want_t = sprintf(['mesh outside the OM outline V1%s7%s%% %s V2%s12%s%% %s V3%s13%s%% %s V4%s26%s%% (warn > 10 %%)'], ...
     nb, nb, char(183), nb, nb, char(183), nb, nb, char(183), nb, nb);
 m = manifest(root, struct('frame_check', struct('mesh_outside_om', fo)));

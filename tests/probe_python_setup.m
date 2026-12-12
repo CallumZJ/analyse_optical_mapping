@@ -22,8 +22,7 @@ function probe_python_setup
 %       offers "Set up Python tools..."; taking it fills the window's fields
 %   Y8  Check tools with no pyCamSet Python offers it once per session; with
 %       usable paths it does not
-% The probe changes MATLAB preferences, so it needs MATLAB_PREFDIR set to a
-% throw-away folder.
+% Needs MATLAB_PREFDIR set to a throw-away folder (preferences change)
 % Usage: matlab -noFigureWindows -batch "addpath('<repo>/tests'); probe_python_setup"
 pref_env = getenv('MATLAB_PREFDIR');
 assert(~isempty(pref_env) && strcmpi(canon(prefdir), canon(pref_env)), ...

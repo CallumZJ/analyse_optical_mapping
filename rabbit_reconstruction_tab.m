@@ -127,12 +127,11 @@ classdef rabbit_reconstruction_tab < handle
     %   Chapel Hill.
     %   APDe-MVS: Zeng, Wang & Guan 2025, Pattern Recognition 112593
     %   (apde-mvs). MIT, Copyright (c) 2025 Zhaojie Zeng.
-    %   Reprojection: WEIFR, WEIghted reprojection of optical mapping data
-    %   from Uniklinik FReiburg (rabbit_rhythm_reproject); Collin
-    %   Snitchler and Dr. Callum Zgierski-Johnston (2026), Uniklinik
-    %   Freiburg. Its lineage: RHYTHM, Gloschat et al.
-    %   2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et al.
-    %   2012, AJP-Heart, PMID 22821993 (laughner). No RHYTHM code is
+    %   Reprojection: WEIFR (WEIghted reprojection of optical mapping data
+    %   from Uniklinik FReiburg; rabbit_rhythm_reproject), Collin Snitchler
+    %   and Dr. Callum Zgierski-Johnston (2026). Lineage: RHYTHM, Gloschat
+    %   et al. 2018, Sci Rep 8:2921, PMID 29440763 (rhythm), and Laughner et
+    %   al. 2012, AJP-Heart, PMID 22821993 (laughner). No RHYTHM code is
     %   vendored; the adapted cone filter (rabbit_mesh_cleanup.conefilt)
     %   keeps its MIT notice (Efimov Lab GWU).
     %   Mesh cleanup: alphaShape (Edelsbrunner & Muecke 1994, alphashape);
@@ -225,11 +224,9 @@ classdef rabbit_reconstruction_tab < handle
     methods (Static)
         function s = file_signature(paths)
             %% A signature of files or folders for the tab's caches ('' if none exists)
-            % A file up to 4 MB: its size and the CRC-32 of its content (a
-            % manifest rewritten within the same second at the same size,
-            % PENDING to RUNNING, must not look unchanged). A larger file:
-            % its size and modification time in milliseconds. A folder: its
-            % files' names, sizes and times in milliseconds (not subfolders).
+            % File up to 4 MB: size and CRC-32 (a manifest rewritten within the
+            % same second at the same size must still differ); larger: size
+            % and time in ms; folder: its files' names, sizes and times
             parts = {};
             for k = 1:numel(paths)
                 p = paths{k};
@@ -497,8 +494,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function [times, total] = step_time_words(m, stages)
             %% Each step's time for the Steps list, and the run's total
-            % m: the run manifest. total stays '' until every step has
-            % passed or warned
+            % total stays '' until every step has passed or warned
             times = repmat({''}, 1, numel(stages));
             total = '';
             recs = {};
@@ -750,7 +746,7 @@ classdef rabbit_reconstruction_tab < handle
         function ms = SPREAD_WARN_MS()
             %% The activation spread (5-95 %, ms) above which Results and the caption warn
             % 80 ms: chosen for the rabbit data, not taken from a
-            % reference.
+            % reference
             ms = 80;
         end
 
@@ -799,7 +795,7 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = focal_sweep_words(sw, rmse, lo, hi)
-            %% "focal sweep 6000-16000 px: RMSE lowest at 6000 px; mm per pixel changes −1.16 % to +0.83 %"
+            %% "focal sweep 6000-16000 px: RMSE lowest at 6000 px; mm per pixel changes -1.16 % to +0.83 %"
             % The sweep is not an uncertainty interval: it does not bracket
             % the optimum, so the words say where the RMSE is lowest. sw:
             % the focal lengths tried (px); rmse: their reprojection errors
@@ -861,9 +857,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function t = weifr_outlier_lines(pm)
             %% "WEIFR left out 11 % of View2's activation pixels as late outliers (> 30 ms later than their neighbours)", one per view; {} without the record
-            % From reprojection_manifest.json weifr.outliers (written by
-            % rabbit_multiview_projection.outlier_filter). For the Results
-            % box and History.
+            % From reprojection_manifest.json weifr.outliers, for Results and History
             t = {};
             if ~isstruct(pm) || ~isfield(pm, 'weifr') || ~isstruct(pm.weifr) || ...
                     ~isfield(pm.weifr, 'outliers') || ~isstruct(pm.weifr.outliers)
@@ -968,7 +962,7 @@ classdef rabbit_reconstruction_tab < handle
         function t = viewer_cv_bar(source_path)
             %% The CV colour bar's label: image-plane speed (cross-check) or speed on the surface (3D)
             % 3D: "apparent ..., not CV" only when the rule covers the
-            % surface; when some Views fire, it names them (as the 2D alert).
+            % surface; when some Views fire, it names them (as the 2D alert)
             [scope, who] = rabbit_reconstruction_tab.cv_simultaneous_scope(source_path);
             if rabbit_reconstruction_tab.viewer_is_3d(source_path)
                 t = rabbit_viewer3d.LABELS.speed_surface;
@@ -1026,9 +1020,9 @@ classdef rabbit_reconstruction_tab < handle
         function s = simultaneous_3d(folder)
             %% The 3D set's near-simultaneous faces: share of the tested surface area (%), disc radius (mm), per-face flags
             % From mesh3d_manifest.json activation_spread and cv_direction_3d.mat.
-            % Without a recorded share: flagged area over the area of the faces
-            % with a speed, areas from activation_3d.ply. n_spread and n_speed
-            % (spread test, fitted speed > 1.5 mm/ms) overlap; NaN if unknown
+            % Without a recorded share: flagged area over the area of faces with a
+            % speed. n_spread and n_speed (spread test, fitted speed > 1.5 mm/ms)
+            % overlap; NaN if unknown
             s = struct('share_pct', NaN, 'r_mm', NaN, 'flag', [], 'n_tested', NaN, 'n_spread', NaN, 'n_speed', NaN);
             folder = char(folder);
             try
@@ -1177,9 +1171,8 @@ classdef rabbit_reconstruction_tab < handle
             % 'projected vertices' (Results), '2D map pixels' (the CV tab's
             % alert and History), 'faces shown' (the Visualise CV caption);
             % "values" without it.
-            % surface (optional):
-            % the tilt-corrected surface speeds of the same values (m/s;
-            % NaN none); without them (the 2D CV tab) the bracket is left out.
+            % surface (optional): tilt-corrected speeds of the same values (m/s);
+            % without them the bracket is left out
             if nargin < 3 || isempty(basis), basis = 'values'; end
             if nargin < 4, surface = []; end
             t = '';
@@ -1225,7 +1218,7 @@ classdef rabbit_reconstruction_tab < handle
             % Results) or 'short' (the Visualise captions).
             % lim: each view's limit in ms (rabbit_cv_map.simultaneous_limits,
             % its size / 3 mm/ms); a scalar, or none: one fixed limit
-            % (SIMULTANEOUS_IQR_MS, an older record).
+            % (SIMULTANEOUS_IQR_MS, an older record)
             if nargin < 3 || isempty(form), form = 'plain'; end
             if nargin < 4, lim = []; end
             t = '';
@@ -1291,9 +1284,8 @@ classdef rabbit_reconstruction_tab < handle
 
         function t = simultaneous_cv_row(m, med)
             %% The Results WARN CV row when the near-simultaneous rule fires; '' when it does not
-            % m: the CV projection's record (activation_spread); med: the
-            % CV row's median (m/s). Same views and limits as the CV alert,
-            % so the two cannot disagree.
+            % m: the CV projection's record (activation_spread); med: the CV
+            % row's median (m/s). Same views and limits as the CV alert
             t = '';
             [names, v, lim] = rabbit_reconstruction_tab.simultaneous_record_spread(m);
             if isempty(names) || numel(names) ~= numel(v), return; end
@@ -1312,8 +1304,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function t = simultaneous_2d_words(a)
             %% "2D maps: middle half of each view within 4-5 ms"
-            % The cause of the 3D spread is not known, so these are the
-            % measured words only, for the
+            % Measured words only (the 3D spread's cause is unknown), for the
             % activation caption when its spread warns. a: a recorded activation_spread (views,
             % iqr_ms; rabbit_cv_map.view_spreads); '' unless a view is
             % below its limit. Only those views are named when not all are.
@@ -1447,8 +1438,8 @@ classdef rabbit_reconstruction_tab < handle
             % coverage_usual: heart coverage per OM view on the reference
             % rabbit data, %; expected_warn: checks that warn on every run
             % of that data; a2_usual:
-            % the A2 share those runs reached, %. probe_results_box checks
-            % that Help still says the same.
+            % the A2 share those runs reached, %; probe_results_box checks
+            % Help agrees
             E = struct('coverage_usual', [85 95], 'expected_warn', {{'A2'}}, 'a2_usual', [62 64]);
         end
 
@@ -1493,10 +1484,9 @@ classdef rabbit_reconstruction_tab < handle
 
         function keep = viewer_data_cut(faces, has_value)
             %% Faces kept by the atria cut: those without data that reach the open edge are left out
-            % has_value: per vertex. A face has data when its three vertices
-            % have values; faces without data joined by edges to the mesh's
-            % open edge are the part the projection does not reach. Holes
-            % without data inside the data are kept.
+            % has_value: per vertex. A face has data when all three vertices do;
+            % faces without data joined to the open edge are what the projection
+            % does not reach. Holes inside the data are kept
             nf = size(faces, 1);
             keep = true(nf, 1);
             if nf == 0, return; end
@@ -1541,9 +1531,9 @@ classdef rabbit_reconstruction_tab < handle
                 px = [px(1:2), gp(3:4) ./ ax.Position(3:4)];
                 return;
             end
-            % A tab up to 60 px smaller than its group is taken as it is and
-            % the strip noted; else (a figure without a window keeps a tab at
-            % its first size) the group less the strip last noted
+            % A tab up to 60 px smaller than its group is taken as it is (strip
+            % noted); else (a windowless figure keeps a tab at its first size)
+            % the group less the strip last noted
             g = getpixelposition(host.Parent);
             d = g(3:4) - px(3:4);
             if all(d >= 0 & d <= 60)
@@ -1602,9 +1592,8 @@ classdef rabbit_reconstruction_tab < handle
 
         function keep = viewer_cv_auto_keep(folder, n_faces)
             %% 3D set: the faces the CV auto range may use (not nearly at once by the spread test, not removed as outliers); [] otherwise
-            % From cv_direction_3d.mat (near_simultaneous_spread,
-            % outlier_removed). [] for the cross-check, or a set made
-            % before the spread mask was saved (then all faces shown).
+            % From cv_direction_3d.mat; [] for the cross-check or a set without
+            % the spread mask (then all faces shown)
             keep = [];
             if ~rabbit_reconstruction_tab.viewer_is_3d(folder), return; end
             path = fullfile(char(folder), 'cv_direction_3d.mat');
@@ -1637,9 +1626,8 @@ classdef rabbit_reconstruction_tab < handle
 
         function N = viewer_vertex_normals(V, F)
             %% Vertex normals from the winding (area-weighted), one sign for the whole mesh (outward)
-            % The sign: the faces' normals point away from the mesh's middle
-            % on balance (a signed-volume test that also holds for an open
-            % shell); vertices of no face get [0 0 0].
+            % Sign: normals point away from the mesh's middle on balance (holds
+            % for an open shell too); vertices of no face get [0 0 0]
             n = cross(V(F(:, 2), :) - V(F(:, 1), :), V(F(:, 3), :) - V(F(:, 1), :), 2);
             C = (V(F(:, 1), :) + V(F(:, 2), :) + V(F(:, 3), :)) / 3;
             mid = mean(V(unique(F(:)), :), 1);
@@ -1666,10 +1654,9 @@ classdef rabbit_reconstruction_tab < handle
 
         function st = mesh3d_state(run_dir)
             %% The run's 3D processed set: made and linked to the present projection, or why not
-            % Made only when mesh3d_manifest.json says 'made' and its
-            % projection_id is the sha256 of the present reprojection_manifest.json
-            % (a run without that file passes). One rule for the Results row
-            % and the viewer: rabbit_viewer3d.mesh3d_state calls this
+            % Made only when mesh3d_manifest.json says 'made' and its projection_id
+            % is the sha256 of the present reprojection_manifest.json (a run
+            % without that file passes); rabbit_viewer3d.mesh3d_state calls this
             st = struct('made', false, 'why', '', 'manifest', struct(), 'dir', '', 'manifest_path', '');
             if isempty(run_dir), st.why = 'no run folder'; return; end
             st.dir = rabbit_reconstruction_tab.mesh3d_dir(run_dir);
@@ -1719,8 +1706,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function [i, ended] = viewer_frame_at(f0, elapsed_s, fps, n, loop)
             %% Video frame elapsed_s seconds after playing from frame f0 at fps
-            % Frames are skipped to keep to the clock. Past the last frame:
-            % on from the first with loop, else the last frame and ended.
+            % Frames are skipped to keep to the clock; past the end, loop or stop
             i = f0 + floor(max(0, elapsed_s) * fps);
             ended = false;
             if i > n
@@ -1885,7 +1871,7 @@ classdef rabbit_reconstruction_tab < handle
             %% Remember step 2's Reconstruction images and Regions file in the tab state
             % inputs: struct with images_dir and roi_json. Kept in
             % tab-state.json as state.step2_inputs, so they are there again
-            % after a restart. ok is false (err says why) if not written.
+            % after a restart; ok false (err says why) if not written
             obj.state.step2_inputs = inputs;
             [ok, err] = obj.write_state();
         end
@@ -2319,8 +2305,8 @@ classdef rabbit_reconstruction_tab < handle
             %          APDe-MVS steps out of the run), dense ('colmap' |
             %          'both': the dense clouds; with it the steps
             %          follow dense, and cloud_source is 'fused' for 'colmap'),
-            %          om_video ('map_and_video' | 'map_only': the answer to
-            %          the OM video question at Run, kept for Resume).
+            %          om_video ('map_and_video' | 'map_only': the OM video
+            %          answer at Run, kept for Resume).
             %   Returns ok=true + run_dir on success; ok=false + err on
             %   failure (overwrite, snapshot failure).
             %
@@ -3396,8 +3382,7 @@ classdef rabbit_reconstruction_tab < handle
 
         function [rec, res, warn] = reprojection_mesh3d(obj, run_dir, out_dir, roi_json, mesh_use, r, opts, make_video)
             %% 3D processing after the projection: the recorded 2D steps redone on the mesh
-            % rabbit_mesh3d_stage.run never throws; here too a problem is
-            % only a warning and a 'failed' record, the projection stands.
+            % A problem is only a warning and a 'failed' record; the projection stands
             res = [];
             warn = '';
             rec = struct('status', 'skipped', 'why', '', 'steps_text', '');
@@ -3415,18 +3400,16 @@ classdef rabbit_reconstruction_tab < handle
 
         function ctx = mesh3d_context(obj, run_dir, out_dir, roi_json, mesh_use, r, opts, make_video)
             %% The inputs of rabbit_mesh3d_stage.run from this projection and the app's options
-            % opts.om_recipe (snapshot), om_results_2d, om_raw (the loaded
-            % frames, or [] after Load workspace: the stage reads the file)
-            % and progress_3d (@(frac, msg) returning false to cancel) come
-            % from the app; without a recipe the stage says why it skips.
+            % From the app: opts.om_recipe, om_results_2d, om_raw ([] after Load
+            % workspace: the stage reads the file) and progress_3d (@(frac, msg),
+            % false to cancel)
             ctx = struct();
             ctx.run_dir = run_dir;
             ctx.proj_dir = out_dir;
             ctx.roi_json = roi_json;
             ctx.mesh_file = mesh_use;
             ctx.r = r;
-            % The projection's resolved parameters: the run's record when
-            % it keeps them, else the options this step gave it
+            % The run's resolved parameters when recorded, else this step's options
             if isfield(r, 'p') && isstruct(r.p)
                 ctx.p = r.p;
             else
@@ -3447,9 +3430,8 @@ classdef rabbit_reconstruction_tab < handle
 
         function lim = mesh3d_display_limits(obj, opts, recipe)
             %% The colour ranges the 3D stage keeps as the user's: the app's, less its automatic pairs, plus APD
-            % An automatic app range is not a choice: dropped, so the 3D maps
-            % take their own auto range. [] when the app gave none (the stage
-            % then reads the recipe's limits itself)
+            % An automatic app range is no choice, so the 3D maps take their own;
+            % [] when the app gave none (the stage reads the recipe's limits)
             lim = obj.reprojection_display_limits(opts);
             if ~isstruct(lim), return; end
             for f = {'activation', 'cv'}
@@ -3480,17 +3462,12 @@ classdef rabbit_reconstruction_tab < handle
         function [rec, res, warn] = reprojection_apd(obj, opts, roi_json, view_flips, frame_check, ...
                 cameras_bin, mesh_use, meta, shifts, no_mapping, fov, pose_view_cameras, flip_rows, out_dir, act_op)
             %% The APD map on the mesh, next to the activation map
-            % opts.apd_map: the Activation Map tab's APD map (ms,
-            % processed_data.apd_map; rabbit_apd_map), on the canvas of the
-            % activation map; opts.apd_record: its APD % and methods. It is
-            % projected as the activation map is (same cameras, regions,
-            % flips and edge setting) and through the activation's WEIFR
-            % operator act_op, so it takes the activation's views, to
-            % outputs/reprojection/apd_projected.cdf/.ply, apd_confidence.mat
-            % and apd_reprojection_manifest.json. No APD map: nothing is
-            % projected and no warning is given.
+            % opts.apd_map (ms, on the activation canvas) and opts.apd_record (APD
+            % %, methods), projected through the activation's WEIFR operator
+            % act_op to apd_projected.cdf/.ply, apd_confidence.mat and
+            % apd_reprojection_manifest.json; no APD map: nothing, no warning
             % rec: the record for the manifests; res: the projection ([]
-            % when none); warn: a warning for the step ('' when none).
+            % when none); warn: a warning for the step ('' when none)
             res = [];
             warn = '';
             rec = struct('status', 'not projected: no APD map was given', ...
@@ -4092,11 +4069,9 @@ classdef rabbit_reconstruction_tab < handle
 
         function r = run_report(obj, run_id)
             %% run_report_read, remembered for a few seconds per run and record
-            % Selecting a run asks for its report several times (headers,
-            % Steps, Results, the enablement); each read opens every PLY the
-            % report counts, about 25 s on a 4-view run (3 Dec 2026). The
-            % report is read again when the run's manifest or its projection
-            % folder changes, or after 20 s.
+            % Selecting a run asks for it several times and each read opens
+            % every PLY it counts (about 25 s on a 4-view run); read again when
+            % the manifest or projection folder changes, or after 20 s
             persistent cache
             if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
             run_dir = obj.run_dir_for(run_id);
@@ -4567,10 +4542,9 @@ classdef rabbit_reconstruction_tab < handle
         end
 
         function t = pose_next_words(obj, run_dir, m, fc)
-            %% "Next: OM pose ambiguous (frames 37, 67 fit as well, turned up to 18°); set ..." for an automatically chosen, uncertain OM pose
-            % Results and Details give this one text (Details turns "Next: "
-            % into "Next step: "). fc: the frame check record
-            % (report_frame_check); run_dir and m are unused.
+            %% "Next: OM pose ambiguous (frames 37, 67 fit as well, turned up to 18 deg); set ..." for an automatically chosen, uncertain OM pose
+            % One text for Results and Details; fc: the frame check record
+            % (report_frame_check); run_dir and m are unused
             fr = '';
             if isfield(fc, 'ambiguous_frames') && ~isempty(fc.ambiguous_frames)
                 fr = sprintf('frames %s fit as well', strjoin(arrayfun(@(f) sprintf('%d', f), ...
@@ -5223,9 +5197,8 @@ classdef rabbit_reconstruction_tab < handle
             % median <= d/2, p95 <= d and >= 98 % of the vertices within d;
             % FAIL median > d or < 90 % of the vertices within d); M4 and
             % M9 take theirs from the check's note.
-            % M8: the loops besides the open edge and their share of the boundary
-            % Any other check, or a record without these values, keeps its
-            % recorded note.
+            % M8: the loops besides the open edge and their share of the boundary.
+            % Any other check, or a record without these values, keeps its note
             m = struct();
             if isfield(gk, 'measured') && isstruct(gk.measured), m = gk.measured; end
             name = obj.check_name(code);
@@ -5291,9 +5264,8 @@ classdef rabbit_reconstruction_tab < handle
                         t = sprintf('M8 %s: %s', name, char(m.reason));
                     elseif all(isfield(m, {'n_loops', 'rim_loop', 'loop_perimeters', 'hole_fraction_by_perimeter'})) && ...
                             double(m.n_loops) > 1
-                        % The open edge is the loop boundary_gate recorded
-                        % (rim_loop); the others are holes, the three
-                        % longest named
+                        % The open edge is boundary_gate's rim_loop; the
+                        % others are holes, the three longest named
                         p = double(m.loop_perimeters(:));
                         rim = double(m.rim_loop);
                         other = sort(p(setdiff(1:numel(p), rim)), 'descend');
@@ -7787,8 +7759,7 @@ classdef rabbit_reconstruction_tab < handle
                         'a6_fail_edge', rabbit_mesh_alignment.A6_FAIL_EDGE, ...
                         'a6_pass_inside', rabbit_mesh_alignment.A6_PASS_INSIDE));
                 case 'reprojection'
-                    % Reprojection front end (WEIFR). No external command:
-                    % rabbit_rhythm_reproject
+                    % Reprojection front end (WEIFR): rabbit_rhythm_reproject
                     % runs in-process. Inputs: the undistorted-workspace
                     % cameras.bin (the cameras that image the undistorted
                     % frames the activation maps are extracted from), the
@@ -8362,13 +8333,11 @@ classdef rabbit_reconstruction_tab < handle
                         'recording of the reference rabbit data (tab default)']), ...
                         'caveat', 'fixed offset valid only for the reference frame; per-frame registration required', ...
                         'provenance', fov_provenance);
-                    % The mesh is cut above the OM data (atria_trim: the
-                    % surface with no OM data in any view above the
-                    % highest face with data); the projection, its records
-                    % and the viewer then use the cut mesh
+                    % Cut the mesh above the OM data (atria_trim); the
+                    % projection, its records and the viewer use the cut mesh
                     trim_warn = '';
-                    % The segmentation the registration lines the mesh up with: the app's keep area ([] when none is
-                    % drawn, as keep is then the whole canvas; the map's own pixels are used)
+                    % Registration lines the mesh up with the app's keep area ([] when
+                    % none is drawn: the map's own pixels are used)
                     tissue_mask = [];
                     results_2d = obj.vis_field(opts, 'om_results_2d', []);
                     if isstruct(results_2d) && isfield(results_2d, 'keep') && ~all(results_2d.keep(:))
@@ -8394,7 +8363,7 @@ classdef rabbit_reconstruction_tab < handle
                     try
                         % Optional OM frame stack (same canvas as the map),
                         % for a per-face video; the projection says when it
-                        % maps the activation map only.
+                        % maps the activation map only
                         frames = [];
                         fps = 1;
                         if isfield(opts, 'frames'), frames = opts.frames; end
@@ -8559,9 +8528,7 @@ classdef rabbit_reconstruction_tab < handle
                             artifacts(end+1) = obj.artifact(cv_res.cv_direction_path);
                         end
                     end
-                    % The APD map (opts.apd_map, the Activation Map tab's
-                    % Type APD), with the activation map's weights. It never
-                    % fails the step; without one nothing is said but the note
+                    % The APD map, with the activation map's weights; never fails the step
                     [apd_rec, apd_res, apd_warn] = obj.reprojection_apd(opts, roi_json, view_flips, ...
                         frame_check, cameras_bin, mesh_use, meta, shifts, no_mapping, fov, ...
                         pose_view_cameras, flip_rows, out_dir, act_op);
@@ -8572,10 +8539,8 @@ classdef rabbit_reconstruction_tab < handle
                         artifacts(end+1) = obj.artifact(apd_res.ply_path);
                         artifacts(end+1) = obj.artifact(apd_res.manifest_path);
                     end
-                    % 3D processing: the raw frames processed on the mesh
-                    % with the recorded 2D steps (rabbit_mesh3d_stage). It
-                    % never fails the step; the cross-check above is
-                    % unchanged. Its files go to outputs/reprojection/mesh3d
+                    % 3D processing (rabbit_mesh3d_stage): never fails the step and
+                    % leaves the cross-check; files in outputs/reprojection/mesh3d
                     [m3_rec, ~, m3_warn] = obj.reprojection_mesh3d(run_dir, out_dir, roi_json, mesh_use, r, opts, ...
                         ~isempty(frames));
                     if ~isempty(m3_warn), warnings{end+1} = m3_warn; end
@@ -10576,9 +10541,8 @@ classdef rabbit_reconstruction_tab < handle
             %   run_dir (optional): the new run's folder, whose inputs give
             %   the recorded FOV mapping and image discovery.
             %   pipeline (optional): struct written once as
-            %   manifest.pipeline (runs that build their sparse model, or
-            %   that record their OM video choice); it is never changed
-            %   afterwards.
+            %   manifest.pipeline (built runs, or runs that record their OM
+            %   video choice); never changed afterwards.
             if nargin < 4, run_dir = ''; end
             if nargin < 5, pipeline = []; end
             roi_json = '';
@@ -11707,8 +11671,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             [cls, res] = obj.classify_path(rebuilt, run_dir, dataset_root);
             if strcmp(cls, 'in_run')
                 rebuilt = res;
-                % The projection's mesh cut above the OM data, while it
-                % was cut from this mesh
+                % The projection's cut mesh, when cut from this mesh
                 trimmed = obj.viewer_trimmed_mesh(m, run_dir, dataset_root, rebuilt);
                 if ~isempty(trimmed), rebuilt = trimmed; end
                 return;
@@ -12334,10 +12297,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 return;
             end
             extra = obj.viewer_extra_panels(vis, panels);
-            % The source set: 3D processed by default when made for this
-            % projection, else the 2D projected cross-check. The atria cut
-            % comes from the 3D activation whichever set is shown, so the
-            % rim does not move on a switch
+            % Source set: 3D processed when made for this projection, else the
+            % cross-check. The atria cut always comes from the 3D activation,
+            % so the rim does not move on a switch
             m3 = rabbit_reconstruction_tab.mesh3d_state(panels(1).run_dir);
             set_name = char(obj.vis_field(vis, 'source_set', ''));
             if ~any(strcmp(set_name, {'3d', 'cross'}))
@@ -12357,11 +12319,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % The APD panel: typed (apd_limits), else auto
             opt.apd_limits = obj.viewer_limits(obj.vis_field(vis, 'apd_limits', []));
             if ~isempty(opt.apd_limits), opt.range_source.apd_map = 'typed'; end
-            % The 3D set: an APD range the app recorded (mesh3d_manifest.json
-            % display_limits, source "user ..."); its auto ranges are not
-            % used (the panels' own auto range, over the faces drawn).
-            % Activation and CV take the recorded ranges below: the same
-            % numbers, with the app's automatic pair told apart
+            % 3D set: an APD range the app recorded (display_limits, source
+            % "user ..."); recorded auto ranges are not used. Activation and
+            % CV take the recorded ranges below
             if isempty(opt.apd_limits) && strcmp(set_name, '3d') && isstruct(m3.manifest) && ...
                     isfield(m3.manifest, 'display_limits') && isstruct(m3.manifest.display_limits) && ...
                     isfield(m3.manifest.display_limits, 'apd')
@@ -12548,9 +12508,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             sub_lines = struct();   % each panel's caption, for the confidence checkbox
             raw_lines = struct();   % the same before wrapping
             wrap_px = struct();     % the width each caption is wrapped to
-            % Atria cut: every mesh panel leaves out the faces without
-            % activation data that reach the open edge. Made from the 3D
-            % activation when there is one, so it is the same for both sets
+            % Atria cut: faces without activation data that reach the open
+            % edge; from the 3D activation when there is one, so both sets match
             cut = struct('keep', [], 'nv', 0);
             pa = cut_panel;
             if isscalar(pa) && strcmp(pa.render_status, 'READY') && isfield(pa.info, 'scalar') && ...
@@ -12933,8 +12892,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 'Enable', enable, 'TooltipString', tip, 'UserData', names, ...
                 'Callback', @(src, ~) obj.viewer_switch_source(fig, names{get(src, 'Value')}));
             obj.viewer_place(fig, h, 'align', 190, 0);
-            % The note: what is shown, or why the 3D maps are not
-            % text: the status line (one line, cut to fit); tip: in full
+            % The note: what is shown, or why the 3D maps are not (tip in full)
             colour = [0.4 0.4 0.4];
             tip = '';
             if strcmp(set_name, '3d')
@@ -12961,9 +12919,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [parts, other] = viewer_stale_parts(obj, m3, vis)
             %% The recipe parts, in words, whose key in the app now differs from the 3D set's ({} when not known)
-            % vis.om_keys: the app's rabbit_om_recipe keys; vis.om_loaded: the
-            % recording loaded in the app. other: that recording is not the one
-            % projected, so nothing is compared (every key would differ)
+            % other: the app's recording is not the one projected, so nothing
+            % is compared (every key would differ)
             parts = {};
             other = false;
             keys_app = [];
@@ -13278,8 +13235,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function viewer_align_status_fit(~, fig)
             %% The align status line cut to its width (an ellipsis at the end); the tooltip keeps the whole text
-            % Called after each change and after each layout (a resize
-            % changes its width). Its full words are in UserData.
+            % After each change and layout; full words in UserData
             h = findobj(fig, 'Tag', 'ReconstructionAlignStatus');
             if isempty(h) || ~isgraphics(h(1)), return; end
             h = h(1);
@@ -13417,8 +13373,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function viewer_pick_hook(obj, fig, ax)
             %% A click on a Maps data panel picks the face for the AP tab (the panel's surface only)
-            % The rim and the inside of the wall take no clicks (cut_style);
-            % Rotate, Pan and Zoom take the clicks while they are on.
+            % Rim and inside of the wall take no clicks; nor while Rotate, Pan or Zoom is on
             for hp = findobj(ax, 'Type', 'patch')'
                 if strcmp(get(hp, 'Tag'), 'viewer_inside') || ~isempty(get(hp, 'ButtonDownFcn')), continue; end
                 set(hp, 'ButtonDownFcn', @(~, ~) obj.viewer_panel_pick(fig, ax), 'PickableParts', 'visible');
@@ -13427,8 +13382,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function f = viewer_panel_pick(obj, fig, ax)
             %% The face under the pointer in a Maps panel, set as the AP tab's picked face (NaN when none)
-            % Not while aligned (the panels are hidden) and only for a plain
-            % click. The AP tab is built first when it has not been shown.
+            % Not while aligned; plain click only; builds the AP tab if needed
             f = NaN;
             if ~isgraphics(fig) || ~isgraphics(ax) || obj.viewer_aligned(fig), return; end
             if ~strcmp(get(fig, 'SelectionType'), 'normal'), return; end
@@ -13605,10 +13559,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [panels, extra, cut_panel] = viewer_source_panels(obj, panels, extra, set_name, m3)
             %% The map panels of the source set shown, and the panel the atria cut is made from
-            % '3d': activation, APD, CV and video from outputs/reprojection/
-            % mesh3d (each checked against the mesh panel); 'cross': as
-            % projected. cut_panel: the 3D activation whenever the set is
-            % made (whichever set is shown), else the projected activation.
+            % '3d': from outputs/reprojection/mesh3d (each checked against the
+            % mesh panel); 'cross': as projected. cut_panel: the 3D activation
+            % whenever the set is made, else the projected activation
             cut_panel = panels(3);
             if ~m3.made, return; end
             a3 = obj.viewer_load_3d(panels(3), fullfile(m3.dir, 'activation_3d.ply'), 'activation', panels(2));
@@ -13656,9 +13609,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function panel = viewer_load_3d(obj, panel, ply, stem, mesh)
             %% One map panel of the 3D processed set: the PLY's mesh, the .cdf's face values
-            % Faces without a value (NaN, or UNASSIGNED in confidence_3d.mat;
-            % a CV speed of 0 or less) are no data; each vertex takes the
-            % mean of its faces with data, as the projected activation.
+            % No data: NaN, UNASSIGNED in confidence_3d.mat, or a CV speed <= 0;
+            % each vertex takes the mean of its faces with data
             panel.source_path = ply;
             [~, nm, ex] = fileparts(ply);
             panel.source_display = ['outputs/reprojection/mesh3d/' nm ex];
@@ -13937,9 +13889,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [h, st] = viewer_draw_apd(obj, ax, v, panel, limits)
             %% APD on the mesh: turbo, auto 1st to 99th percentile or limits ([lo hi] ms)
-            % Vertices without a value are neutral grey; values outside the
-            % range take the outside colours (viewer_out_colours). Matte,
-            % as the activation panel.
+            % No value: neutral grey; outside the range: viewer_out_colours; matte
             h = [];
             st = struct();
             has_faces = v.has_faces && ~isempty(v.faces);
@@ -14313,9 +14263,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function lines = viewer_cv_simultaneous_3d(~, p)
             %% The 3D CV caption lines on near-simultaneous activation: the per-View rule, then the per-face share ({} when neither)
-            % Per-View rule first, naming the Views as the 2D caption does,
-            % then the flagged share of the tested surface area with its two
-            % parts (spread test, fitted speed above 1.5 m/s) when recorded
+            % The flagged share's two parts (spread test, fitted speed above
+            % 1.5 m/s) when recorded
             lines = {};
             folder = fileparts(char(p.source_path));
             m = struct();
@@ -14590,10 +14539,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             %% "Arrows: direction lifted onto the surface (approximate); length 0.4-1 x spacing; outside the colour range at the end length"
             % One Arrows line, the same in the
             % caption and in the details, so a saved footer has it once
-            % (viewer_unique_lines). Faces outside the CV colour range keep
-            % their arrows at the end length (viewer_cv_arrows_build).
-            % source_path (optional): the CV panel's file; for the 3D set
-            % the direction is fitted in each face's tangent plane, not lifted.
+            % (viewer_unique_lines). source_path (optional): the CV panel's
+            % file (3D set: direction fitted in each face's tangent plane)
             what = 'direction lifted onto the surface (approximate)';
             if nargin >= 2 && rabbit_reconstruction_tab.viewer_is_3d(source_path)
                 what = 'CV direction in each face''s tangent plane (3D processed)';
@@ -14743,13 +14690,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function viewer_set_relative(obj, fig, on)
             %% Activation times from the lower end of the colour range (on), or as projected (off)
-            % On by default. The Range box keeps the times as projected:
-            % on, every drawn time less the range's lower end (typed,
-            % recorded or auto), so the colour bar runs from 0; a range
-            % typed while on moves the zero with it (viewer_set_limits).
-            % The colour bar ("activation (ms, 0 = lower limit)") and the
-            % caption ("0 = lower limit (<lo> ms as projected)") follow.
-            % Display only: the saved files keep the times as projected.
+            % On by default; display only (files keep the times as projected).
+            % A range typed while on moves the zero (viewer_set_limits)
             d = getappdata(fig, 'reconstruction_activation');
             if isempty(d) || ~isfield(d, 'handle') || ~isgraphics(d.handle), return; end
             prev = 0;
@@ -14790,7 +14732,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % slot: 'global' (the row under everything), a role ('projected',
             % 'apd_map', 'cv': the row under that panel), '<role>2' (a second
             % row under it, e.g. 'video2', 'projected2'), 'video1' (the
-            % video's first row), 'info_<tile>' (a panel's (i)).
+            % video's first row), 'info_<n>' (panel n's (i)).
             % width: pixels (Inf fills the rest of the row); dy: a vertical
             % shift in pixels (text labels sit a little lower).
             items = getappdata(fig, 'reconstruction_layout');
@@ -17407,9 +17349,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [up, n_rim] = mesh_cut_up(~, pts, faces)
             %% The normal of a trimmed mesh's open rim, pointing away from the mesh ([] if none)
-            % The rim: the largest loop of boundary edges (edges of one
-            % face); at least 20 vertices. Its plane by SVD; the normal
-            % points from the mesh's centroid towards the rim.
+            % Rim: the largest boundary loop (at least 20 vertices); plane by
+            % SVD, normal from the mesh's centroid towards the rim
             up = []; n_rim = 0;
             pts = double(pts); faces = double(faces);
             if isempty(faces) || size(faces, 2) ~= 3, return; end
@@ -17525,13 +17466,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 orient.warning = 'Neither cameras nor a model to orient the view; MATLAB''s default (z up) is used.';
             end
 
-            % Atria up from the cut at the top of the OM data: the
-            % projection trims the mesh above the OM data (mesh-trimmed.ply),
-            % so its open rim is the base and the rim's plane normal points
-            % to the atria. The camera up is how the heart hung in the
-            % images; a heart hanging at an angle then lay sideways in the
-            % viewer (36 deg on the sinus run, owner 3 Dec 2026). The
-            % camera up stays the fallback, and picks the rim's side.
+            % Atria up from the cut (mesh-trimmed.ply): the open rim's plane
+            % normal points to the atria. Camera up (how the heart hung, so a
+            % tilted heart lay sideways) is the fallback and picks the side
             if ~isempty(run_dir)
                 trimmed = fullfile(run_dir, 'outputs', 'mesh-trimmed.ply');
                 if exist(trimmed, 'file') == 2
@@ -17962,9 +17899,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function viewer_panel_csv(obj, fig, role, path)
             %% One Maps panel's values per face (activation, CV or APD) with the face's class and Views
-            % Columns as the window's per-face CSV (viewer_face_csv): the
-            % 3D set's names end in _3d and its CV is the speed on the
-            % surface; no value is an empty cell
+            % Columns as viewer_face_csv; no value is an empty cell
             fd = obj.viewer_face_entry(fig, role);
             if isempty(fd.values)
                 error('om_export:Empty', 'Nothing to save yet: this panel has no values per face.');
@@ -18754,12 +18689,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [out, names] = viewer_out_colours(~, role)
             %VIEWER_OUT_COLOURS Colours of the values below and above the colour range
-            % Every panel: the end colours of its scale, as the 2D maps of
-            % the app. White above (H4-b) read as "no data" on the shaded
-            % mesh, next to the grey of the faces without data, and a narrow
-            % range then looked like a failed projection (owner, 3 Dec 2026).
-            % The captions count the faces outside. out: [] (the end
-            % colours); names: their words.
+            % End colours of each scale, as the app's 2D maps (white read as
+            % "no data" beside the grey faces); captions count faces outside
             out = [];
             names = {'the bottom colour', 'the top colour'};
         end
@@ -18795,8 +18726,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function close_visualisation(obj, fig)
             %CLOSE_VISUALISATION Persist camera state before destroying the figure.
-            % The video playback timer is stopped and removed first; Align
-            % with 2D is turned off, so the camera saved is the 3D one.
+            % Timer stopped first; Align with 2D off, so the 3D camera is saved
             obj.viewer_stop_timer(fig);
             if obj.viewer_aligned(fig), obj.viewer_align_toggle(fig, false); end
             run_dir = getappdata(fig, 'reconstruction_run_dir');
@@ -21261,10 +21191,9 @@ c(end+1) = struct('citation_key', 'laurentini', ...
         end
 
         function [ok, err, info] = open_manifest(obj, manifest_path)
-            %% open_manifest_now, remembered for a few seconds per manifest
-            % Selecting a run opened every run's manifest 37 times, 20 s
-            % (3 Dec 2026). The result is reused while the manifest and the
-            % run's output and stage folders are unchanged, for 20 s.
+            %% open_manifest_now, cached for 20 s per manifest
+            % Reused while the manifest and the run's output and stage folders
+            % are unchanged (selecting a run opened each manifest 37 times)
             persistent cache
             if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
             key = '';
@@ -24585,8 +24514,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
             % filesystem call. A lexical fallback is unsafe:
             % junctions/symlinks can make a path that looks in-run resolve
             % outside the run, so failure returns an empty result.
-            % A resolved path is remembered for 30 s: selecting a run
-            % resolved over 100,000 paths, 12 s (3 Dec 2026).
+            % Cached for 30 s (selecting a run resolves over 100,000 paths)
             persistent seen
             c = '';
             if isempty(p) || ~ischar(p), return; end
@@ -24698,8 +24626,8 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function [txt, ok, err] = read_manifest_utf8_text(obj, path)
             %% read_manifest_utf8_text_now, remembered while the file is unchanged
-            % Selecting a run read about 200 manifests, 8 s (3 Dec 2026).
-            % Keyed by path, modification time and size; the last 64 kept.
+            % Keyed by path, time and size; the last 64 kept (selecting a run
+            % reads about 200 manifests)
             persistent cache
             if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
             key = rabbit_reconstruction_tab.file_signature({path});
@@ -28420,7 +28348,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
 
         function h = sha256_file(obj, path)
             %SHA256_FILE sha256_file_now, remembered while the file's time and size are unchanged
-            % Selecting a run hashed about 560 files, 5 s (3 Dec 2026).
+            % Selecting a run hashes about 560 files
             persistent cache
             if isempty(cache), cache = containers.Map('KeyType', 'char', 'ValueType', 'char'); end
             key = rabbit_reconstruction_tab.file_signature({path});
@@ -28494,7 +28422,7 @@ c(end+1) = struct('citation_key', 'laurentini', ...
                 licence = 'MATLAB-native, this app (analyse_optical_mapping)';
             elseif strcmp(citation_key, 'rhythm') || strcmp(citation_key, 'laughner')
                 % RHYTHM-2.0: the projection's lineage and the adapted
-                % cone filter (MIT, Efimov Lab GWU).
+                % cone filter (MIT, Efimov Lab GWU)
                 licence = 'MIT, Copyright (c) 2017 Efimov Lab, The George Washington University (RHYTHM-2.0, github.com/optocardiography/RHYTHM-2.0)';
             else
                 licence = 'MIT, Copyright (c) 2025 Zhaojie Zeng';

@@ -434,8 +434,7 @@ classdef rabbit_recording_rhythm
 
         function txt = mismatch(r, spread) %#ok<INUSD>
             %% The caution when the marker and the data disagree: none
-            % The CV map's near-simultaneous warning already gives each
-            % view's IQR and limit
+            % The CV map's near-simultaneous warning already gives each View's IQR and limit
             txt = '';
         end
 

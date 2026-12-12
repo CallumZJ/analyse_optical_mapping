@@ -10,20 +10,16 @@ function probe_confidence_classes
 %   K1  0.55: class files for the map and the CV, no class-4 face, the
 %       manifest defines the classes and says 0 still means unassigned in
 %       the values; the checkbox is disabled and says why
-%   K2a 0.30 against 0.55 with leave-one-out off (run directly with the
-%       tab's inputs, which must first reproduce the tab's 0.55 classes):
-%       (i) with DisagreeMs Inf, the faces that become class 4 are exactly
-%       the faces gained; (ii) with the default DisagreeMs, every other face
-%       that becomes class 4 has views further apart than DisagreeMs; (iii)
-%       with DisagreeMs Inf, every face whose class changes within 1-3 goes
-%       from 1 to 2 by gaining exactly one view with edge weight in
-%       [0.30, 0.55), its largest share then below the DIRECT share, and the
-%       class rules on the 0.30 weights give every face's class. Faces that
-%       break one are listed
-%   K2b 0.30 with the defaults (through the tab): no face assigned at 0.55
-%       is lost, every face whose class moves between 1-3 and 4 has a
-%       different leave-one-out drop in the two runs, and the activation
-%       and CV maps have class-4 faces
+%   K2a 0.30 against 0.55, leave-one-out off, run directly with the tab's
+%       inputs (which must reproduce the tab's 0.55 classes): (i) DisagreeMs
+%       Inf: new class-4 faces = faces gained; (ii) default DisagreeMs: other
+%       new class-4 faces have a view spread above DisagreeMs; (iii)
+%       DisagreeMs Inf: every change within 1-3 is 1 -> 2 by one added view
+%       with edge weight in [0.30, 0.55), largest share below DIRECT, and the
+%       class rules reproduce every class
+%   K2b 0.30, defaults, through the tab: no 0.55 face lost, every face moving
+%       between 1-3 and 4 has a different leave-one-out drop, and the
+%       activation and CV maps have class-4 faces
 %   K3  0.30: the checkbox starts unticked (low-confidence fills off by
 %       default below 0.55); ticked, in all three panels only the vertices
 %       of class-4 faces change, each panel has some; the captions say how
@@ -100,20 +96,16 @@ results = add(results, 'K1 0.55: class files, no class 4, classes defined, check
     cb_field(cb, 'Enable'), cb_field(cb, 'TooltipString')));
 close(fig, 'force');
 v55 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
-w55 = load(fullfile(out_dir, 'activation_confidence.mat'));   % for K2's record
+w55 = load(fullfile(out_dir, 'activation_confidence.mat'));   % for K2b
 
 %% K2a: the edge-threshold rule alone (leave-one-out off)
-% The tab cannot turn leave-one-out off, so the projection is run directly
-% with the tab's own inputs (the map and the OM frames, "Map and video"; the
-% cameras, shifts, flips and FOV read from the 0.55 projection's manifest). As a
-% check of those inputs, the direct run with the defaults must give the
-% tab's 0.55 classes.
+% The tab cannot turn leave-one-out off, so run directly with its inputs
+% (cameras, shifts, flips and FOV from the 0.55 manifest); with the defaults
+% that run must give the tab's 0.55 classes
 mj55 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 if ~isfield(mj55, 'fov_mapping'), mj55.fov_mapping = []; end
 if ~isfield(mj55, 'shifts'), mj55.shifts = []; end
-% The manifest's shifts are those applied, turned round on flipped axes
-% (run negates dx of a left-right and dy of an up-down flipped view); the
-% input before that is wanted here
+% Manifest shifts are negated on flipped axes (dx for lr, dy for ud); undo
 flips55 = reshape(cellstr(mj55.view_flips), 1, []);
 if ~isempty(mj55.shifts)
     lr = contains(flips55, 'lr');
@@ -121,8 +113,7 @@ if ~isempty(mj55.shifts)
     mj55.shifts(lr, 1) = -mj55.shifts(lr, 1);
     mj55.shifts(ud, 2) = -mj55.shifts(ud, 2);
 end
-% Each direct run writes its files to a folder of its own, for the
-% per-face spread in its confidence file
+% One folder per direct run, for the per-face spread in its confidence file
 k2_root = tempname;
 mkdir(k2_root);
 k2_cleanup = onCleanup(@() rmdir(k2_root, 's'));
@@ -134,8 +125,7 @@ direct = @(edge, loo, dis, tag) rabbit_rhythm_reproject.run(map, fullfile(run_di
     'OutDir', fullfile(k2_root, tag));
 d55 = direct(0.55, true, [], 'defaults055');
 inputs_ok = isequal(double(d55.face_class(:)), c55);
-% Leave-one-out off; every other setting (the filter included) is the
-% same in each pair of runs
+% Leave-one-out off; all else equal within each pair
 i55 = direct(0.55, false, Inf, 'inf055');
 i30 = direct(0.30, false, Inf, 'inf030');
 n55 = direct(0.55, false, [], 'dis055');
@@ -167,12 +157,9 @@ results = add(results, sprintf(['K2a(ii) 0.30, leave-one-out off, DisagreeMs %g:
     isequal(find(cn30 == 4 & cn55 ~= 4 & gained_n), find(gained_n)), nnz(extra4), dis_ms, numel(bad2), ...
     min([spread_n30(extra4); NaN]), median(spread_n30(extra4)), face_list(bad2, cn55, cn30, n55, n30)));
 
-%% K2a (iii): DisagreeMs Inf: every change within classes 1-3 is a view
-% below 0.55 joining a face one view had
-% Face by face: the change is exactly 1 -> 2; the face gained exactly one
-% counting view and lost none; that view's edge weight is in [0.30, 0.55);
-% the largest share at 0.30 is below DIRECT_SHARE. And the class rules
-% applied to the 0.30 weights give the projection's class of every face.
+%% K2a (iii): DisagreeMs Inf: every change within 1-3 is a view below 0.55 joining a one-view face
+% Per face: exactly 1 -> 2, one counting view gained and none lost, its edge
+% weight in [0.30, 0.55), largest share below DIRECT_SHARE
 op30 = i30.weifr_operator;
 prm30 = op30.params;
 counting55 = i55.view_weights > 0;
@@ -191,11 +178,9 @@ for q1 = 1:3
         T(q1, q2) = nnz(moved13 & ci55 == q1 & ci30 == q2);
     end
 end
-% The class rules on the 0.30 weights (leave-one-out off, no disagreement
-% limit): DIRECT when one view has DIRECT_SHARE of the weight, else OVERLAP;
-% EDGE when no counting view reaches MinEdgeDirect; low confidence when no
-% counting view reaches the default edge weight or the face is seen only
-% past the angle cap; unassigned without a value
+% Class rules on the 0.30 weights: DIRECT at DIRECT_SHARE else OVERLAP; EDGE
+% below MinEdgeDirect; low confidence below the default edge weight or seen
+% only past the angle cap; unassigned without a value
 max_edge30 = max(op30.ledge .* counting30, [], 2);
 want_cls = zeros(size(ci30));
 want_cls(share30 >= prm30.DirectShare) = 1;
@@ -204,7 +189,7 @@ want_cls(max_edge30 < prm30.MinEdgeDirect) = 3;
 want_cls(max_edge30 < prm30.MinEdgeDefault | op30.capped_only(:)) = 4;
 want_cls(~logical(i30.mask(:))) = 5;
 rules_ok = isequal(want_cls, ci30);
-% For the record: the default DisagreeMs runs against the same conditions
+% Default DisagreeMs runs against the same conditions, for the record only
 moved_n = cn55 <= 3 & cn30 <= 3 & cn55 ~= cn30;
 added_n = (n30.view_weights > 0) & ~(n55.view_weights > 0);
 removed_n = (n55.view_weights > 0) & ~(n30.view_weights > 0);
@@ -230,8 +215,7 @@ v30 = read_cdf_values(fullfile(out_dir, 'activation_projected.cdf'));
 w30 = load(fullfile(out_dir, 'activation_confidence.mat'));
 gained = (v30 ~= 0) & ~(v55 ~= 0);
 lost = (v55 ~= 0) & ~(v30 ~= 0);
-% Faces whose class moves between 1-3 and 4 (either way): each must have a
-% leave-one-out drop that differs between the two runs
+% Faces moving between 1-3 and 4 must have a different leave-one-out drop
 d_55 = double(w55.dropped_view(:));
 d_30 = double(w30.dropped_view(:));
 swap = (c55 <= 3 & c30 == 4) | (c55 == 4 & c30 <= 3);
@@ -374,7 +358,7 @@ r(end + 1) = struct('id', id, 'ok', logical(ok), 'detail', detail);
 end
 
 function t = face_list(f, c55, c30, r55, r30)
-% Up to five faces with their classes, counting views, weights and edge weights at both thresholds
+% Up to five faces: classes, weights and edge weights at both thresholds
 t = '';
 for q = reshape(f(1:min(5, numel(f))), 1, [])
     t = sprintf('%s; face %d: class %d -> %d, weights %s -> %s, edge weights %s -> %s', t, q, c55(q), c30(q), ...

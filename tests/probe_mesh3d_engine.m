@@ -3,15 +3,13 @@ function probe_mesh3d_engine
 % Collin Snitchler
 % 07.12.2026
 % Checks E1 to E15:
-%   E1  source_split_flip equals split_canvas + flips (synthetic canvas made
-%       as apply_regions makes it; the real paced canvas too when
-%       OM_TEST_MESH3D_CANVAS and OM_TEST_MESH3D_ROI are set)
+%   E1  source_split_flip equals split_canvas + flips (synthetic; the real
+%       paced canvas too when OM_TEST_MESH3D_CANVAS and OM_TEST_MESH3D_ROI are set)
 %   E2  binning_variance: 0.75 (b = 2) and 4/3 (b = 3)
 %   E3  variance-matched surface Gaussian on a plane: impulse variance within
 %       2 % of kernel2d_variance x p^2 (3 x 3 sigma 0.5; 5 x 5 sigma 1)
-%   E3b binning fold-in: the operator's variance plus the fold kernel's
-%       within 5 % of the binned pixel's (imresize row + pixel box), and the
-%       same end to end from one source pixel
+%   E3b binning fold-in: operator + fold kernel variance within 5 % of the
+%       binned pixel's, also end to end from one source pixel
 %   E4  disc mean and disc median on a plane (area pi r^2, linear field kept,
 %       spikes removed, equal weights give MATLAB's median)
 %   E5  footprint of a 4 x 4 pixel block seen head-on: its area within 2 %,
@@ -24,9 +22,8 @@ function probe_mesh3d_engine
 %   E9b cross-correlation with one far-early face (index shift < 1): the APD
 %       map is kept and the other faces' APD hardly moves
 %   E10 F/F0 blend: halving one View's counts moves the activation by
-%       median <= 0.1 ms, p99 <= 0.5 ms (two Views, a 3 ms View offset;
-%       synthetic); one View's own series blend back to the projection;
-%       E10c the same with a dark offset added to the dimmed View
+%       median <= 0.1 ms, p99 <= 0.5 ms (synthetic); E10b one View's own series
+%       blend back to the projection; E10c the same with a dark offset added
 %   E11 pixel_sizes: p = z scale / f; smoothing class / sqrt(cos), capped at 75 deg
 %   E12 source_reader equals the app's loaded frames (small FITS, partial
 %       load, row flip, polarity flip, a changed file refused)
@@ -49,7 +46,7 @@ t_all = tic;
 %% E1 source_split_flip == split_canvas + flips
 rng(1);
 src = rand(50, 300);
-bounds = [1 81 40 140; 3 151 44 205; 1 1 45 70; 2 221 41 290];   % ROI rows: view2; view3; view1; view4
+bounds = [1 81 40 140; 3 151 44 205; 1 1 45 70; 2 221 41 290];   % ROI rows: View2; View3; View1; View4
 canvas = assemble_rot3(src, bounds);
 fr = [true false true false];
 vf = {'none', 'lr', 'ud', 'lrud'};
@@ -131,7 +128,7 @@ i1 = centre_face(Gc);
 vk = impulse_var(Gc, Kf(:, i1), i1);
 tot = pxc.var_op_pp(i1) + vk;
 vt = (0.75 + 1 / 12) * p_mm ^ 2;
-% End to end, for the record: one source pixel through the operator and the fold
+% End to end: one source pixel through the operator and the fold
 pix = sub2ind([nr nr], 20, 20);
 y = Kf * full(opc.M(:, pix));
 ve = impulse_var_at(Gc, y, pix_centre(cam1, 20, 20));
@@ -460,7 +457,7 @@ record('E14 pre_average / on_average: steps in order, undone map filter left out
     contains(lo(1).two_d, 'box') && ~any(isnan(Xq(dat, :)), 'all') && ~any(isnan(Xo(dat, :)), 'all') && ...
     all(isnan(Xq(~dat, 1))), sprintf('%s', strjoin(arrayfun(@(e) sprintf('%s -> %s', e.two_d, e.three_d), ...
     lg([3 4]), 'UniformOutput', false), ' | ')));
-% The step table in plain words: the menu name, not a code; no 'operator'
+% Step table in plain words: the menu name, not a code; no 'operator'
 lgt = arrayfun(@(e) [e.two_d ' -> ' e.three_d], lg, 'UniformOutput', false);
 record('E14b step table in plain words (normalisation by its menu name, no ''operator'')', ...
     strcmp(lg(8).two_d, 'display normalisation: local') && contains(lg(8).three_d, 'only the video') && ...

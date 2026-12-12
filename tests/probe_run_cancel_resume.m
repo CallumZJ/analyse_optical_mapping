@@ -150,8 +150,7 @@ tab.record_stage_entry(rdir6, canonical_8{1}, meta6, 'injected_wrapper', 130, ..
 [~, ~] = tab.cancel_run(rid6);
 gui_app.recon.reconstruction_render_status(rid6);
 cancel_lines = strjoin(gui_app.recon.ReconstructionResultsText.Value, ' | ');
-% The notice says in plain words that the helper programs may still be
-% running.
+% The notice says the helper programs may still be running
 CR6 = contains(cancel_lines, 'Helper programs it started may still be running.');
 fprintf('CR6 cancellation feedback discloses UNVERIFIED descendant termination: %s\n', tf(CR6));
 if CR6, pass = pass + 1; else, fail = fail + 1; end

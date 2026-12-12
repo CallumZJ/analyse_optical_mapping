@@ -2,11 +2,10 @@ function [base, why] = weifr_reference_baseline(folder)
 %% The WEIFR oracle of probe_reprojection_reference (E6R5-E6R8), or why there is none
 % Collin Snitchler
 % 02.12.2026
-% folder: OM_REPROJECTION_ORACLE_WEIFR, the folder make_weifr_reprojection_oracle
-% wrote. base: the baseline struct of its weifr_oracle.json; [] with why
-% (one plain sentence) when the folder is not set, holds no oracle, the
-% file is not this schema, or its provenance does not say WEIFR (an oracle
-% recorded with RHYTHM or the former reimplementation is not compared).
+% folder: OM_REPROJECTION_ORACLE_WEIFR (make_weifr_reprojection_oracle's
+% output). base: the baseline of its weifr_oracle.json; [] with why (one
+% sentence) when the folder is unset or empty, the schema differs or the
+% provenance is not WEIFR
 base = [];
 folder = char(folder);
 if isempty(folder)

@@ -4,20 +4,18 @@ function probe_reconstruction_keep_area
 % Collin Snitchler
 % 03.12.2026
 % Checks:
-%   K1 a bright centre and a dim rim: the segmentation threshold (0.83,
-%      relative to the frame's maximum) cuts the dim rim off; the run's own
-%      tissue mask (log Otsu) keeps it
-%   K2 a keep area of a 2x2 binned stack comes back at the recording's
-%      frame size, the same pixels (rabbit_segmentation_masks.keep_in_frame)
+%   K1 bright centre, dim rim: the segmentation threshold (0.83 of the frame
+%      maximum) cuts the rim off; the run's tissue mask (log Otsu) keeps it
+%   K2 a 2x2 binned keep area comes back at the recording's frame size, the
+%      same pixels (rabbit_segmentation_masks.keep_in_frame)
 %   K3 an all-ones keep area with its outlines kept is rebuilt from them
 %   K4 the app's binning keeps the area and its outlines, and keep_in_frame
 %      gives the confirmed area at the recording's size again
-%   K5 the views panel of Regions: a random recording frame through
-%      apply_regions' layout and back (keep_crops_for) is the same, view by view
-%   K6 a real paced area (OM_KEEP_AREA_MAT, saved from the app, and
-%      OM_KEEP_CUT_DIR, the cut reconstruction images; skipped without
-%      them): each outline's centre lands in its view's crop and on the
-%      heart in that view's cut image
+%   K5 the Views panel of Regions: a random frame through apply_regions' layout
+%      and back (keep_crops_for) is the same, View by View
+%   K6 a real paced area (OM_KEEP_AREA_MAT and OM_KEEP_CUT_DIR, cut
+%      reconstruction images; skipped without them): each outline's centre
+%      lands in its View's crop and on the heart in that View's cut image
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -118,21 +116,21 @@ else
     K = load(kfile);
     data = struct('region_bounds', double(K.region_bounds), 'rotation', 3, 'height', 400, 'width', 2000);
     ok6 = true; words = {};
-    % baseline: a dot outside every view (above View2's tile), so only the
-    % strips the panel never covered remain; a view the dot reaches gains it
+    % Baseline: a dot outside every View (above View2), so only the strips the
+    % panel never covered remain; a View the dot reaches gains it
     base = nan(K.height, K.width); base(1, round(K.region_widths(1) / K.binning) + 10) = 1;
     cr0 = rabbit_segmentation_masks.keep_crops_for(struct('keep_area_poly', base, 'height', K.height, ...
         'width', K.width, 'cropped', 1), data, double(K.region_bounds_src), true);
     n0 = cellfun(@nnz, cr0);
     for p = 1:numel(K.kv)
-        v = K.kv{p}; cxy = round(mean(v, 1));                       % the outline's centre, panel pixels
+        v = K.kv{p}; cxy = round(mean(v, 1));                       % outline centre, panel pixels
         one = nan(K.height, K.width); one(cxy(2) + (-1:1), cxy(1) + (-1:1)) = 1;
         cr = rabbit_segmentation_masks.keep_crops_for(struct('keep_area_poly', one, 'height', K.height, ...
             'width', K.width, 'cropped', 1), data, double(K.region_bounds_src), true);
         hit = find(cellfun(@nnz, cr) > n0);
         if ~isscalar(hit), ok6 = false; words{end + 1} = sprintf('outline %d: %d views', p, numel(hit)); continue; end %#ok<AGROW>
         b0 = cr0{hit};
-        if isempty(b0), b0 = false(size(cr{hit})); end   % a view the baseline leaves fully excluded
+        if isempty(b0), b0 = false(size(cr{hit})); end   % a View the baseline leaves fully excluded
         [r, c] = find(cr{hit} & ~b0); r = round(mean(r)); c = round(mean(c));
         f = dir(fullfile(cut, sprintf('*_view%d_frame_0001.tif*', hit)));
         T = double(imread(fullfile(cut, f(1).name))); T = T(:, :, 1);

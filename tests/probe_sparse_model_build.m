@@ -81,11 +81,9 @@ function probe_sparse_model_build
 %       as work/final_known_turns and the orientation builds run.
 %   K3  both outer tiles choose the same turn: that orientation build
 %       becomes the final build and only the rig pass runs on it.
-%   C1  a run with a calibration whose view 4 camera is rolled 180 degrees
-%       against view 3: the turns (0, 180) come from the calibration, one
-%       build, no orientation builds, no known turns; the rolls and the
-%       source are recorded. A roll of 90 degrees on view 1 leaves that
-%       tile to the orientation builds, and the stage log says so.
+%   C1  View4's camera rolled 180 degrees in the calibration: turns (0, 180)
+%       from it, one build, no orientation builds; C1b a 90 degree roll on
+%       View1 leaves that View to the orientation builds, and the log says so
 %   G1-G3 the step 2 controls of the app (headless; OM_SFM_SKIP_GUI=1 skips).
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_sparse_model_build"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
@@ -592,10 +590,8 @@ record('K3 same turn for both outer tiles: orientation build reused as final (8 
     logical(Sk3.final.rig_used), sprintf('%s | %d calls', k3_err, numel(callsk3)));
 
 %% C1 the turns from the run's calibration
-% A calibration of four cameras 90 degrees apart about the vertical; view
-% 4's camera rolled 180 degrees about its axis. Whether the fake model then
-% matches the calibration is not what is checked here (the stage result is
-% printed only); the turns are decided before that comparison.
+% Four cameras 90 degrees apart about the vertical, View4's rolled 180
+% degrees; the turns are decided before the fake model is compared
 cal_c1 = fullfile(root, 'cal_c1');
 cams_c1 = struct('tile', {}, 'focal_px', {}, 'k1', {}, 'pp_tile_px', {}, 'R_world_to_cam', {}, ...
     'centre_mm', {}, 'det_R', {}, 'rmse_px', {});
@@ -636,7 +632,7 @@ record('C1 turns from the calibration (view 4 rolled 180): 0 / 180, one build (4
     all(startsWith(reqc1, 'calibration cal_c1')) && isempty(Oc1.known) && isstruct(Oc1.calibration) && ...
     abs(abs(Oc1.calibration.roll_deg(2)) - 180) < 1e-6 && abs(Oc1.calibration.roll_deg(1)) < 1e-6, ...
     sprintf('stage %d (%s) | turns %s | %d calls', c1_ok, c1_err, mat2str(Oc1.turns), numel(callsc1)));
-% view 1 rolled 90 degrees: that tile is left to the orientation builds
+% View1 rolled 90 degrees
 cal_c1b = fullfile(root, 'cal_c1b');
 cal_b = cal_struct;
 cal_b.cameras(1).R_world_to_cam = [0 -1 0; 1 0 0; 0 0 1] * cal_b.cameras(1).R_world_to_cam;
@@ -927,7 +923,7 @@ if isempty(getenv('OM_SFM_SKIP_GUI'))
     a.recon.ReconstructionSparseSourceDropDown.Value = 'built';
     a.recon.reconstruction_sparse_source_changed();
     items_apd = a.recon.ReconstructionStageList.Items;          % pre-selected: "APDe-MVS + COLMAP"
-    % dense cloud "COLMAP"
+    % Dense cloud "COLMAP"
     a.recon.ReconstructionDenseDropDown.Value = 'colmap';
     feval(a.recon.ReconstructionDenseDropDown.ValueChangedFcn, a.recon.ReconstructionDenseDropDown, []);
     items = a.recon.ReconstructionStageList.Items;

@@ -2,19 +2,16 @@ classdef chunk_counting_stack < handle
     %% Stand-in for a recording that counts how much of it is read at once
     % Collin Snitchler
     % 02.12.2026
-    % Test helper only. Put in processed_data.image_stack{1}: it holds a
-    % real stack and answers size, S(:, :, frames) (counting the frames
-    % each read takes) and min / max over time (counted as whole-stack
-    % operations). probe_segmentation_window uses it to show that the
-    % assisted segmentation window's Z-stack reads the recording a chunk at
-    % a time and never works on the whole of it. With fail_id set, a read
-    % fails (out of memory, for example) without filling the memory.
+    % For tests, in processed_data.image_stack{1}: answers size, S(:, :, frames)
+    % (counting frames per read) and min / max (counted as whole-stack
+    % operations), so probe_segmentation_window can show the Z-stack reads in
+    % chunks. With fail_id set every read fails (e.g. out of memory)
     properties
-        data                    % the real stack, height x width x frames
-        largest_read = 0        % the most frames one read took
+        data                    % height x width x frames
+        largest_read = 0        % most frames in one read
         frames_read = 0         % frames read in all
         whole_stack_ops = 0     % min / max over the whole stack
-        fail_id = ''            % when set, every read fails with this error (e.g. 'MATLAB:nomem')
+        fail_id = ''            % error ID every read fails with (e.g. 'MATLAB:nomem')
         fail_message = ''
     end
     methods

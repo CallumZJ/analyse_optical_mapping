@@ -2,18 +2,15 @@ function probe_mesh3d_loo
 %% Probe: 3D leave-one-out (rabbit_mesh3d_loo) and the operator fields it needs
 % Collin Snitchler
 % 07.12.2026
-% Synthetic planes only (the plants are synthetic, not faults seen on the
-% rig):
-%   L1 rabbit_multiview_projection.leave_one_out(op, views), now per_view
-%      + leave_one_out_values, gives the pre-refactor operator exactly
-%      (baseline: the class at commit ae50238, from git)
-%   L2 two Views over a 3 mm seam strip: a local +20 ms patch (1.5 mm) in
-%      View2 is left out by consensus on >= 90 % of the faces consensus
-%      decides, View1 never; without the plant nothing is left out; a
-%      whole-View +20 ms in View2 cannot be told: consensus only keeps the
-%      View of the nearer one-View side near the band edges, Fallback
-%      'none' keeps both elsewhere (undecided), the default gives those the
-%      2D rule; either way only the lower-weight View is ever left out
+% Synthetic planes and plants only:
+%   L1 rabbit_multiview_projection.leave_one_out(op, views) (per_view +
+%      leave_one_out_values) gives the baseline operator exactly (the
+%      class at commit ae50238, from git)
+%   L2 two Views over a 3 mm seam strip: a local +20 ms patch in View2 is
+%      left out on >= 90 % of the faces consensus decides, View1 never;
+%      no plant, nothing left out; a whole-View +20 ms cannot be told
+%      (Fallback 'none' keeps both, the default gives the 2D rule); only
+%      the lower-weight View is ever left out
 %   L2d a 12 mm two-View band, 2 ms/mm slope, patches at random centres:
 %      the grown disc decides more faces than the fixed 2 mm one, all
 %      right; nothing left out without plants
@@ -21,7 +18,7 @@ function probe_mesh3d_loo
 %   L3 the late filter flags a small planted late patch only
 %   L4 faces with three or more Views use the existing loop exactly
 %   L5 op.cams, op.Sraw, op.visible, op.z present; S from Sraw; every
-%      pre-refactor field of build unchanged
+%      baseline field of build unchanged
 %   L6 view_activations: each View's series only on the dilated
 %      multi-View faces, the chain's values in place, progress in [0 1],
 %      cancel stops it (rabbit_mesh3d.project_raw_view stubbed here)
@@ -66,7 +63,7 @@ opts = struct('AngleCap', 85, 'DepthTolerance', 0.005, 'DisagreeMs', 15, 'MinEdg
     'LeaveOneOut', true);
 op = rabbit_multiview_projection.build(planted, cams, pts, cells, cen, nrm, opts);
 
-%% L1 / L5 against the pre-refactor class
+%% L1 / L5 against the baseline class
 [st, txt] = system(sprintf('git -C "%s" show ae50238:rabbit_multiview_projection.m', repo_dir));
 if st == 0 && contains(txt, 'classdef rabbit_multiview_projection')
     base_dir = fullfile(root, 'base');

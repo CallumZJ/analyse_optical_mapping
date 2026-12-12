@@ -5,8 +5,8 @@ classdef om_movie
     % Inputs: app (the Viewing tab's Save movie button), name_for (next free file name)
     % Outputs: <recording>_movie_<start>-<end>_<n>.mp4/.avi (start, end in ms)
     %          in the Save to folder, and its log file
-    % Each frame is drawn as the main view draws it, with the time at the
-    % bottom when insertText (Computer Vision Toolbox) is installed.
+    % Frames as the main view draws them, time stamped when insertText
+    % (Computer Vision Toolbox) is installed
 
     properties (Constant)
         TITLE = 'Save movie'
@@ -15,9 +15,7 @@ classdef om_movie
     methods (Static)
 
         function [ok, movie_file] = save(app, name_for)
-            %% Ask for the format, write the movie and its log file
-            % name_for(name, extension): the next free name in the Save to folder
-            % ok false when nothing was saved; the reason is shown
+            %% Ask for the format, write the movie and its log file; ok false when nothing was saved
             ok = false;
             movie_file = '';
             fig = app.opticalmappingUIFigure;
@@ -74,7 +72,7 @@ classdef om_movie
                     names = {'MP4', 'AVI'};
                 end
             catch
-                % no profile list: AVI only
+                % No profile list: AVI only
             end
         end
 
@@ -142,8 +140,7 @@ classdef om_movie
         end
 
         function [lo, hi] = colour_limits(app, stack)
-            %% The main view's colour limits
-            % hi: the maximum (1 with global mean normalisation) times Max colour map / 100
+            %% Main view's colour limits: hi is the maximum (1 with global mean normalisation) x Max colour map/100
             lo = min(stack(:), [], 'omitnan');
             if app.display.normalisation == 4
                 hi = 1;
@@ -155,7 +152,7 @@ classdef om_movie
 
         function rgb = frame_rgb(stack, k, lo, hi, cmap)
             %% Frame k as uint8 RGB through the colour map, as the main view shows it
-            % lo and NaN -> first colour, hi and above -> last; RGB stacks (0-1) as they are
+            % NaN and lo -> first colour, hi and above -> last; RGB stacks (0-1) as they are
             if ndims(stack) == 4
                 rgb = im2uint8(min(max(double(stack(:, :, :, k)), 0), 1));
                 return;
@@ -183,7 +180,7 @@ classdef om_movie
         end
 
         function tf = can_stamp()
-            %% insertText (Computer Vision Toolbox) is there
+            %% True when insertText (Computer Vision Toolbox) is installed
             tf = exist('insertText', 'file') == 2 || exist('insertText', 'file') == 6;
         end
 

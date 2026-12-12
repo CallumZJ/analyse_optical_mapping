@@ -2,9 +2,8 @@ function probe_midpoint_rmp_prepost
 %% Probe: Generate map, mid-point method with the RMP method "Pre/post"
 % Collin Snitchler
 % 03.12.2026
-% The mid-point method with RMP "Pre/post" read the after-AP crossing from
-% the pixel (k, l), which that loop never sets, so Generate map failed.
-% Checks (headless, synthetic recording: 16 x 16 pixels, 120 frames at
+% The after-AP crossing must not be read from pixel (k, l), which that loop
+% never sets. Checks (headless, synthetic recording: 16 x 16 pixels, 120 frames at
 % 1000 fps, one AP per pixel that returns exactly to its baseline, its
 % upstroke later column by column):
 %   M1 Generate map with mid-point and "Pre/post" makes a map: finite

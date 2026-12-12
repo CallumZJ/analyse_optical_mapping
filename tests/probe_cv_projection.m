@@ -7,19 +7,16 @@ function probe_cv_projection
 % step now projects its speed as it does the activation map; without one,
 % nothing changes. Driven through the app's Reproject run button, headless,
 % on a copy of a completed run.
-%   C1  no CV map: a WEIFR projection (method 'weifr') with its video, no
-%       CV file is written, the run manifest says why, and the viewer's CV
-%       panel says what to do. The
-%       projection is kept as the reference for C2 and C6
-%   C1b no CV map: the activation outputs are byte for byte those of the
-%       WEIFR baseline (OM_EDGE_BASELINE_WEIFR, as probe_edge_threshold
-%       E1b); not run, and said so, without that variable; with it, a
-%       folder without the baseline's files fails
+%   C1  no CV map: a WEIFR projection with its video, no CV file, the run
+%       manifest says why and the viewer's CV panel what to do; the
+%       reference for C2 and C6
+%   C1b no CV map: activation outputs byte for byte as the WEIFR baseline
+%       (OM_EDGE_BASELINE_WEIFR, as probe_edge_threshold E1b); NOT RUN
+%       without it; a folder without the baseline's files fails
 %   C2  with a CV map: cv_projected.cdf/.ply and cv_reprojection_manifest.
-%       json are written, the activation outputs are byte for byte those of
-%       C1 (the CV map changes nothing in them), both manifests record the
-%       CV source and parameters, and the CV projection took the
-%       activation's WEIFR views and leave-one-out drops
+%       json written, activation outputs byte for byte as C1, both
+%       manifests record the CV source and parameters, and CV took the
+%       activation's WEIFR Views and leave-one-out drops
 %   C3  Visualise: the CV panel is in the bottom row with a colour bar in
 %       m/s, its coverage and range
 %   C4  a CV map of another size: a warning, the step still completes, no
@@ -99,9 +96,7 @@ results = add(results, 'C1 no CV map: a WEIFR projection with its video, no CV f
     contains(pcv.render_detail, 'Conduction Velocity tab'), ...
     sprintf('method %s video %d | %s | %s: %s', mj1.method, weifr1, cv_rec.status, ...
     pcv.render_status, pcv.render_detail));
-% C1b, the activation outputs byte for byte as the WEIFR baseline: not run
-% (and said so) when OM_EDGE_BASELINE_WEIFR is not set; once it is set it
-% always runs, and a folder without the baseline's files fails it
+% C1b runs whenever OM_EDGE_BASELINE_WEIFR is set; a folder without its files fails
 if isempty(weifr_base)
     fprintf(['NOT RUN C1b: OM_EDGE_BASELINE_WEIFR is not set (the WEIFR baseline folder; ' ...
         'tests/helpers/make_weifr_edge_baseline.m writes it).\n']);
@@ -133,8 +128,7 @@ if iscell(arts), arts = [arts{:}]; end
 art_paths = strjoin(cellstr(string({arts.path})), ' ');
 n_assigned_c2 = cv_rec.n_assigned;
 no_cut_c2 = ~isfield(cvm, 'activation_cut') && ~isfield(cv_rec, 'activation_cut');   % no cut by default (C6)
-% The CV speed went through the activation's operator: the same views per
-% face and the same leave-one-out drops as the activation map
+% CV through the activation's operator: same Views per face and same drops
 mj2 = jsondecode(fileread(fullfile(out_dir, 'reprojection_manifest.json')));
 op_same = isfield(cvm, 'weifr') && isfield(mj2, 'weifr') && ...
     isequal(cvm.weifr.n_dropped_per_view(:), mj2.weifr.n_dropped_per_view(:)) && ...

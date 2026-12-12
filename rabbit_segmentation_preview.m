@@ -367,10 +367,8 @@ classdef rabbit_segmentation_preview < handle
 
         function load_keep_crops(obj)
             %% Crop the confirmed keep-area mask per view
-            % From processed_data.keep_area_poly (NaN = excluded), one crop
-            % per ROI bounds row in the recording's frame
-            % (rabbit_segmentation_masks.keep_crops_for: the views panel of
-            % Regions and binning undone). Empty when there is no area.
+            % One crop per ROI bounds row in the recording's frame; empty
+            % when there is no keep area
             obj.keep_crops = {};
             if ~isprop(obj.main_app, 'processed_data')
                 return;

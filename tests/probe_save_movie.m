@@ -5,11 +5,10 @@ function probe_save_movie
 % On a short synthetic recording loaded with File > Load file, colour map
 % jet and the colour map saturation at 80 %:
 %   M1  Save movie is shown in the Viewing tab, under Play movie, and enabled
-%   M2  AVI: a <recording>_movie_<start>-<end>_1.avi in the Save to folder
-%       (start and end in whole ms: 0-22 for 12 frames at 500 fps), one frame per
-%       recording frame, the recording's size, in colour: away from the
-%       time stamp each frame is the frame through the colour map (Motion
-%       JPEG, so to a few levels); the log file is written; History says so
+%   M2  AVI: <recording>_movie_<start>-<end>_1.avi in Save to (whole ms: 0-22 for
+%       12 frames at 500 fps), one frame per recording frame, the recording's
+%       size, each frame through the colour map above the time stamp (Motion
+%       JPEG, so to a few levels); the log file; History
 %   M3  MP4, where this MATLAB writes MPEG-4: the same (frames of even size)
 %   M4  Cancel during the writing: no movie file left, no log file
 %   M5  Cancel at the question: nothing written
@@ -38,9 +37,9 @@ rec = fullfile(root, 'synthetic_recording.mat');
 save(rec, 'stack');
 a = analyse_optical_mapping;
 app_cleanup = onCleanup(@() delete(a)); %#ok<NASGU>
-headless_push('uigetfile', rec);                            % File selector
-headless_push('inputdlg', {'500'});                         % Enter fps
-headless_push('uiconfirm', 'Continue');                     % no regions
+headless_push('uigetfile', rec);   % file selector
+headless_push('inputdlg', {'500'});   % enter fps
+headless_push('uiconfirm', 'Continue');   % no regions
 feval(a.LoadfileMenu.MenuSelectedFcn, a.LoadfileMenu, []);
 out = fullfile(root, 'out');
 mkdir(out);
@@ -51,7 +50,7 @@ S = a.processed_data.image_stack{a.display.normalisation};
 lo = min(S(:), [], 'omitnan');
 hi = max(S(:), [], 'omitnan') * 0.8;
 b = a.savemovie;
-stem = 'movie_0-22';                                        % 12 frames at 500 fps from the first: 0 to 22 ms
+stem = 'movie_0-22';   % 12 frames at 500 fps: 0 to 22 ms
 
 record('M1 Save movie is shown in the Viewing tab, under Play movie, and enabled', ...
     strcmp(b.Visible, 'on') && strcmp(b.Enable, 'on') && b.Parent == a.playmovie.Parent && ...
@@ -80,7 +79,7 @@ end
 
 %% M4: Cancel while writing
 before = dir(fullfile(out, '*'));
-setappdata(groot, 'om_headless_cancel_after', 4);           % Cancel at the 4th check
+setappdata(groot, 'om_headless_cancel_after', 4);   % Cancel at the 4th check
 headless_push('uiconfirm', 'AVI');
 feval(b.ButtonPushedFcn, b, []);
 setappdata(groot, 'om_headless_cancel_after', []);
@@ -110,9 +109,8 @@ end
 end
 
 function [ok, detail] = check_movie(out, ext, S, lo, hi, cmap, even, stem)
-% The newest movie file of this kind: frame count, size, and colours away
-% from the time stamp (the bottom tenth)
-f = dir(fullfile(out, ['*movie_*' ext]));                    % <recording>_movie_..._1<ext>
+% Newest movie file of this kind: frame count, size, colours above the time stamp
+f = dir(fullfile(out, ['*movie_*' ext]));   % <recording>_movie_..._1<ext>
 ok = isscalar(f) && endsWith(f(1).name, ['_' stem '_1' ext]);
 detail = sprintf('%d %s file(s): %s (wanted *_%s_1%s)', numel(f), ext, strjoin({f.name}, ', '), stem, ext);
 if ~ok, return; end
@@ -129,7 +127,7 @@ for k = 1:min(n, numel(frames))
     idx = round((S(:, :, k) - lo) ./ (hi - lo) .* (size(cmap, 1) - 1)) + 1;
     idx = min(max(idx, 1), size(cmap, 1));
     want = im2uint8(ind2rgb(idx, cmap));
-    rows = 1:floor(0.85 * h);                                        % above the time stamp
+    rows = 1:floor(0.85 * h);   % above the time stamp
     d = abs(double(frames{k}(rows, 1:w, :)) - double(want(rows, :, :)));
     worst = max(worst, mean(d(:)));
 end

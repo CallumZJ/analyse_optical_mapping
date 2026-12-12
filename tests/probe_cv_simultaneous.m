@@ -10,9 +10,7 @@ function probe_cv_simultaneous
 % alert, History and Results give the measured facts ("View3: the middle
 % half of its pixels activate within 6 ms (limit 9 ms); speeds here are
 % unreliable."); the Visualise caption has the short form
-% (simultaneous_warning(..., 'short')).
-% 02.12.2026: the words are the facts only (the owner's message rule): no
-% cause and no advice.
+% (simultaneous_warning(..., 'short')). Facts only: no cause and no advice
 %   S1  a synthetic four-view map, View2 and View3 activating over about
 %       12 ms (5-95 %): the exact words; over 40 ms in every view: no warning
 %   S2  salt and pepper: 11 % of the pixels of every view far off (+300 ms,

@@ -1,19 +1,16 @@
 function probe_mesh_view_vote
-
-%% Probe: the mesh step's silhouette filter by a vote of the views
+%% Probe: the mesh step's silhouette filter by a vote of the Views
 % Collin Snitchler
 % 03.12.2026
-% Checks (rabbit_mesh_cleanup.view_vote_filter on synthetic cameras, four
-% views of three frames each, and the recipe setting):
-%   V1 a point outside the masks of one view only (that view's masks are
-%      tight) is kept by the vote and dropped by the rule over all images
-%   V2 a point outside the masks of two views is dropped by the vote
-%   V3 a point inside every mask is kept by both
-%   V4 the record: points tested, kept and removed, outside votes per view
-%      and the removed points per view
-%   V5 a point that lands in no image is dropped
-%   V6 the built-in recipe drops a point only when 2 views are outside; a
-%      negative setting is refused; its description says the vote
+% rabbit_mesh_cleanup.view_vote_filter on four synthetic Views of three
+% frames each, and the recipe setting:
+%   V1 outside one (tight) View only: kept by the vote, dropped over all images
+%   V2 outside two Views: dropped
+%   V3 inside every mask: kept by both
+%   V4 the record: tested, kept, removed, outside votes and removed per View
+%   V5 a point in no image is dropped
+%   V6 the built-in recipe needs 2 Views outside, refuses a negative value
+%      and describes the vote
 
 assert(strcmp(getenv('OM_APP_HEADLESS'), '1'), 'Run with OM_APP_HEADLESS=1.');
 repo = fileparts(fileparts(mfilename('fullpath')));
@@ -42,17 +39,17 @@ for v = 1:4
     y = cross(z, x);
     R = [x; y; z];
     mask = true(w, w);
-    if v == 4, mask(:) = false; end              % view 4's masks are tight everywhere
-    if v == 3, mask(:, 1:50) = false; end        % view 3: its left half is outside
+    if v == 4, mask(:) = false; end              % tight masks everywhere
+    if v == 3, mask(:, 1:50) = false; end        % left half outside
     for f = 1:3
         cams(end + 1) = struct('name', sprintf('syn_view%d_frame_%04d.tiff', v, f), 'R', R, ...
             't', -R * C(:), 'f', [100 100], 'c', [50 50], 'width', w, 'height', w, 'mask', mask, 'band', []); %#ok<AGROW>
     end
 end
 R3 = cams(7).R;
-A = [0 0 0];                       % outside only in view 4
-B = -2 * R3(1, :);                 % left in view 3 and outside in view 4
-D = [0 0 100];                     % lands in no image (behind none, but far outside every frame)
+A = [0 0 0];                       % outside only in camera 4
+B = -2 * R3(1, :);                 % left in camera 3 and outside in camera 4
+D = [0 0 100];                     % far outside every frame
 X = [A; B; D];
 [keep, rec] = rabbit_mesh_cleanup.view_vote_filter(X, cams, 0.9, 2);
 pooled = rabbit_sfm_build.silhouette_filter(X, cams, 0.9);

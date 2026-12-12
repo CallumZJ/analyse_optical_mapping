@@ -402,9 +402,8 @@ want9 = sprintf('OM pose: frame %d used', used);
 % "frames 37 and 67 fit as well but are turned 18° and
 % 13° from frame 1"
 want9b = sprintf('frames 37 and 67 fit as well but are turned 18%s and 13%s from frame %d', char(176), char(176), used);
-% the turn is not given as distances on the heart
-% (deg2rad(turn) x the mesh's vertex distances from its centroid) any more:
-% neither under the pose row nor in Next
+% the turn is not given as distances on the heart (deg2rad(turn) x vertex
+% distances from the centroid), neither under the pose row nor in Next
 mesh9 = rabbit_rhythm_reproject.read_ply_mesh(fullfile(run_dir, 'outputs', 'mesh-cleanup.ply'));
 rad9 = sqrt(sum((double(mesh9.pts) - mean(double(mesh9.pts), 1)) .^ 2, 2));
 mm9 = deg2rad(18.4) * [median(rad9), prctile(rad9, 95)];
@@ -983,9 +982,8 @@ share24 = 100 * mean(vv24 > 1.5);
 want24 = sprintf(['WARN CV  %.1f %% of projected vertices > 1.5 m/s; 99th percentile %.1f m/s, max %.1f m/s: ' ...
     'outliers present.'], share24, prctile(vv24(vv24 > 0), 99), max(vv24));
 got24 = regexprep(strjoin(strtrim(rows24.paced), ' '), '\s+', ' ');
-% under a paced CV row the speed line gives the numbers
-% (no "Report:" directive, no "from this box"); the outlier row gives no
-% reporting advice
+% under a paced CV row the speed line gives the numbers, with no
+% "Report:" directive or "from this box"; the outlier row gives no advice
 report24 = ~isempty(regexp(got24, '(Image-plane speed, tilt-corrected,|Image plane|Surface speed) median [\d.]+ m/s \(IQR ', 'once')) && ...
     ~contains(got24, 'from this box') && ~contains(got24, 'Report:') && ~contains(got24, 'report as in') && ...
     ~any(startsWith(strtrim(rows24.sinus), {'Image-plane speed, tilt-corrected,', 'Surface speed median', 'Image plane median'}));
@@ -1149,7 +1147,7 @@ s8_ok = isscalar(g4) && contains(g4.text, 'mesh outside its outline 26') && ...
     contains(g4.text, 'camera-image match') == (iou_v(4) < rabbit_reconstruction_tab.GEOMETRY_SUSPECT_IOU) && ...
     ~any([g30.view] == 1);   % View1: one check at most
 % the view_geometry_suspect record comes first when there
-% (its next entries are empty now: no advice)
+% (its next entries are empty: no advice)
 pm30.view_geometry_suspect = struct('suspect_views', {{'View2'}}, 'warnings', ...
     {{'WARN View2  2 of 3 view checks fired: ready.'}}, 'next', {{''}});
 write_json(pm_path30, pm30);
@@ -1283,10 +1281,8 @@ results = add(results, 'R32 log window pose in the Results words; the fixed row 
     sprintf('%s || %s', a32, strjoin(lab32, ' ')));
 
 %% R33
-% The Results 3D row names the faces its activation comparison is on:
-% "faces with 2D data, rim left out". On the copy's own 3D set when it
-% is made; else on a real mesh3d_manifest.json (OM_TEST_MESH3D_MANIFEST,
-% e.g. an E2E run's) put in the copy, linked to its projection
+% The copy's own 3D set, else a real mesh3d_manifest.json
+% (OM_TEST_MESH3D_MANIFEST, e.g. an E2E run's) linked to its projection
 st33 = rabbit_reconstruction_tab.mesh3d_state(run_dir);
 src33 = 'the run copy''s own 3D set';
 if ~st33.made && isfile(getenv('OM_TEST_MESH3D_MANIFEST'))

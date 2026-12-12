@@ -3,13 +3,11 @@ function probe_membrane_sealed
 %% Probe: the sealed membrane keeps the fitted surface closed
 % Collin Snitchler
 % 03.12.2026
-% Checks (rabbit_membrane_fit on an ellipsoid cloud with an open base, and
-% the recipe setting):
+% Checks (rabbit_membrane_fit on an ellipsoid cloud with an open base; the recipe setting):
 %   S1 seal 1: nothing is cut, the mesh is closed (no boundary edge) and one
 %      piece; the record says sealed and the unsupported base region
-%   S2 seal 0 (the default): the base is cut as before (boundary edges)
-%   S3 the sealed and the cut mesh agree where the cloud is (same vertices
-%      above the base)
+%   S2 seal 0 (the default): the base is cut (boundary edges)
+%   S3 the sealed and the cut mesh agree above the base
 %   S4 the built-in recipe seals the membrane; a value other than true or
 %      false is refused; its description says so
 
@@ -29,7 +27,7 @@ fail = 0;
     end
 
 radii = [0.030 0.025 0.020];
-base_level = -0.5 * radii(3);                 % no points below this height: the open base
+base_level = -0.5 * radii(3);                 % open base: no points below this height
 rng(7);
 d = randn(60000, 3);
 d = d ./ sqrt(sum(d .^ 2, 2));

@@ -2,34 +2,21 @@ function probe_multiview_projection
 %% Probe: WEIFR, the multi-view angle-weighted projection, on synthetic scenes
 % Collin Snitchler
 % 01.12.2026
-% Synthetic meshes with a known activation (linear in space), pinhole
-% cameras and views rendered by ray casting the exact surfaces, projected
-% with rabbit_rhythm_reproject.run(..., 'Method', 'weifr') ('multiview' is
-% its first name and still accepted):
-%   S1-S3 sphere: the activation is recovered, faces facing one camera are
-%         DIRECT, the record and the confidence file hold weights, angles
-%         and spread
-%   L1-L6 plane of large triangles: area-mean recovery, the angles, the
-%         weights cos(theta) x edge weight, the angle cap, faces seen only
-%         past the cap; and on the sphere the edge threshold (L5)
-%   D1    views that disagree by more than DisagreeMs are low confidence
-%   D2    LeaveOneOut (default): of four views one is 30 ms off; it is
-%         dropped, the face takes the other three's value and is not low
-%         confidence
-%   V2    the OM video uses the map's final weights (the dropped view at
-%         zero) and does not choose views per frame
-%   M1    MaskRule 'centroid': a face counts where its centroid is on data
-%   F1    10 % of each view's pixels 280 ms late: left out (named per view in
-%         the record and its words), every face within 1 ms of the truth
-%   F2    the video, the activation and the CV share one mask through one
-%         operator: a left-out pixel changes no frame and no CV value
-%   F3    the view flips that minimise the cross-view disagreement are the
-%         right ones; a wrong up-down flip fails
-%   O1-O3 occlusion: a small sphere in front of the large one hides a patch
-%         from a view; the hidden faces get nothing from that view, the rest
-%         of what it sees does, and the values are not contaminated
-%   V1    the OM video equals projecting each frame as a map
-%   C1    the CV speed with the activation's matrix equals its own projection
+% Synthetic meshes with a known linear activation, pinhole cameras and
+% Views ray cast from the exact surfaces, through rabbit_rhythm_reproject.run
+% with Method 'weifr' (or its alias 'multiview'):
+%   S1-S3 sphere: activation recovered, one-camera faces DIRECT, record and
+%         confidence file hold weights, angles and spread
+%   L1-L6 plane of large triangles: area mean, angles, cos(theta) x edge
+%         weight, angle cap, faces seen only past the cap; L5 edge threshold
+%   D1    Views further apart than DisagreeMs are low confidence
+%   D2    LeaveOneOut drops the one View 30 ms off; three-View value, not low
+%   V1-V2 the OM video equals each frame as a map, with the map's final weights
+%   M1    MaskRule 'centroid'
+%   F1-F4 late outliers left out and named per View; one mask for video,
+%         activation and CV; the right ViewFlips agree best; late-only default
+%   O1-O3 occlusion: hidden faces get nothing from that View, no contamination
+%   C1    CV speed with the activation's matrix equals its own projection
 %   R1    the RHYTHM confidence record is unchanged
 % Usage: matlab -batch "addpath('<repo>/tests'); probe_multiview_projection"
 repo_dir = fileparts(fileparts(mfilename('fullpath')));
@@ -123,7 +110,7 @@ record('L3 weights are cos(theta) x edge weight over the contributing views', ..
     mat2str(mean(op.weights, 1), 3)));
 record('L4 the 87 deg view (past the 85 deg cap) gives nothing', ...
     all(op.weights(~op.capped_only, 4) == 0) && nnz(op.candidate(:, 4)) > 0, sprintf('%d candidate faces', nnz(op.candidate(:, 4))));
-% (on the sphere, whose rims only edge views see)
+% Edge threshold on the sphere, whose rims only edge Views see
 r30 = rabbit_rhythm_reproject.run(sc.canvas, sc.json_path, 'ColmapDir', sc.colmap_dir, ...
     'MeshFile', sc.mesh_path, 'UnitScale', 1, 'Method', 'multiview', 'MinEdgeEdge', 0.3);
 op30 = r30.multiview_operator;
@@ -204,9 +191,8 @@ for t = 1:3
     ref = opl.M * rabbit_multiview_projection.stack(opl, fv);
     dev_v = max(dev_v, max(abs(rl.series(rl.mask, t) - ref(rl.mask))));
 end
-% Frame 2: with the activation's weights view 1 still counts, so its 30 ms
-% shows where view 1 has weight; a frame that chose its own views would
-% have dropped view 1 there and kept the true value
+% Frame 2: with the map's weights View1's 30 ms shows where it has weight
+% (a frame choosing its own Views would have dropped it)
 w1 = rl.view_weights(:, 1);
 sh = four & w1 > 0.05;
 exp2 = truth_p + 30 * w1;
@@ -226,7 +212,7 @@ for k = 1:4
     salt{k}(hit{k}) = salt{k}(hit{k}) + 280;
 end
 salt_canvas = assemble_canvas(salt, qc.bounds);
-% frame 2: the late pixels at 10 s instead; frame 3: the clean map
+% Frame 2: the late pixels at 10 s instead; frame 3: the clean map
 far = salt;
 for k = 1:4, far{k}(hit{k}) = 1e4; end
 s_frames = cat(3, salt_canvas, assemble_canvas(far, qc.bounds), assemble_canvas(qc.views, qc.bounds));
@@ -248,9 +234,7 @@ record('F1 late outliers are left out: every face within 1 ms, the pixels named 
     isequal(rabbit_reconstruction_tab.weifr_outlier_lines(mf), ol.text), ...
     sprintf('max |err| %.3f ms (filter off: median %.1f ms); left out %s of %s; "%s"', max(errf), median(errn), ...
     mat2str(ol.n_late), mat2str(n_hit), ol.text{1}));
-% One planted late and one planted early pixel in a smooth map: the default
-% (late-only) leaves out the late one and keeps the early one; 'both'
-% leaves out both
+% Planted late and early pixels: late-only (default) keeps the early one
 [gx, gy] = meshgrid(1:40, 1:30);
 smooth = 50 + 0.5 * gx + 0.3 * gy;
 smooth(10, 10) = smooth(10, 10) + 60;
@@ -293,8 +277,7 @@ record('F2 one mask through one operator: left-out pixels change no frame and no
     nnz(cols_out), dv, dc));
 
 %% View flips: the right flip agrees best across views
-% View 2's tile mirrored up-down, as an outer view the sparse model images
-% flipped; its correct ViewFlips is 'ud'
+% View2 mirrored up-down, as the sparse model images an outer View; right ViewFlips 'ud'
 fl_views = sc.views;
 fl_views{2} = flipud(fl_views{2});
 fl_canvas = assemble_canvas(fl_views, sc.bounds);
@@ -414,8 +397,7 @@ fprintf('PROBE_OK probe_multiview_projection %d/0\n', pass);
 end
 
 function d = cross_view_disagreement(r, k)
-% Median |difference| between view k's own face values and each other
-% view's, over the faces both see within the angle cap
+% Median |difference| of View k's face values from each other View's, within the cap
 op = r.weifr_operator;
 A = rabbit_multiview_projection.per_view(op, r.views);
 all_d = [];
@@ -455,8 +437,7 @@ R = [x'; y'; z'];
 end
 
 function sc = make_scene(root, tag, pts, faces, cams, surfs, act)
-% Writes the mesh, the COLMAP model and the ROI JSON, and renders each view
-% by casting the ray of every pixel centre at the exact surfaces
+% Mesh, COLMAP model and ROI JSON; each View ray cast from every pixel centre
 folder = fullfile(root, tag);
 mkdir(folder);
 sc.mesh_path = fullfile(folder, 'mesh.ply');

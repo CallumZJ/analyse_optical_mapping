@@ -123,12 +123,12 @@ classdef rabbit_activation_zero
         end
 
         function set_type(app, name)
-            %% The kind of map now in activation_map: Generate map's Type in lower case ('' = not known)
+            %% Kind of map in activation_map: Generate map's Type in lower case ('' = not known)
             app.processed_data.map_type = lower(strtrim(char(name)));
         end
 
         function t = type_of(app)
-            %% The kind of map in activation_map ('' when not known)
+            %% Kind of map in activation_map ('' when not known)
             t = '';
             try
                 if isfield(app.processed_data, 'map_type'), t = char(app.processed_data.map_type); end
@@ -151,7 +151,7 @@ classdef rabbit_activation_zero
         end
 
         function v = ask(app, lo)
-            %% New zero's value: the dialog pre-filled with the lower Y limit lo; [] when cancelled
+            %% New zero's value, pre-filled with the lower Y limit lo; [] when cancelled
             answer = inputdlg('Enter new zero value:', 'Zero input', [1 35], {num2str(lo, 12)});
             v = [];
             if isempty(answer), return; end
@@ -164,9 +164,8 @@ classdef rabbit_activation_zero
         end
 
         function lim = shifted_limits(lim, v, map)
-            %% The colour limits after New zero v: both moved by v, the lower one at least 0
-            % (the Lower Y limit fields take no negative value). A range
-            % left empty: 0 to the map's maximum.
+            %% Colour limits after New zero v: both moved by v, the lower at least 0
+            % Lower Y limit takes no negative value; an empty range becomes 0 to the map maximum
             lim = double(lim(:)') - v;
             lim(1) = max(0, lim(1));
             if ~(lim(2) > lim(1))

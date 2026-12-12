@@ -2,13 +2,12 @@ function probe_segmentation_checkbox
 %% Probe: the assisted area segmentation window has no reconstruction checkbox; runs use their own masks
 % Collin Snitchler
 % 03.12.2026
-% The owner: "Remove the tick, it should just use its own masks".
 %   S1  the window has no checkbox, no reconstruction preview or COLMAP
 %       mask button; no other control shares a cell with Confirm polygon
-%       changes (the hidden-button regression)
+%       changes
 %   S2  Confirm area records threshold and smoothen, with no apply field
-%   S3  an older record with apply ticked (a saved workspace): the window
-%       opens, and Confirm area replaces it with one without apply
+%   S3  an older record with apply ticked (saved workspace): the window
+%       opens and Confirm area replaces it with one without apply
 %   S4  a run uses its own masks: the default recipe makes its own tissue
 %       masks (log Otsu), and the reconstruction tab neither reads the
 %       segmentation record nor writes inputs/segmentation.json

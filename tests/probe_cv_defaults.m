@@ -28,10 +28,9 @@ function probe_cv_defaults
 %       labels inside the window
 %   D8  CV mean: median, IQR, 5th-95th, the count
 %       above 3 m/s, then the mean, then the rhythm lines
-%   D9  the colour bar says what its colours are: New zero keeps the CV
-%       map (its title, its arrows); isolines over it keep it; isolines off
-%       show the activation map, the arrows over it only when ticked (both
-%       named); the CV map again has its own title
+%   D9  the colour bar names its colours: New zero and isolines on keep
+%       the CV map; isolines off show the activation map (arrows only when
+%       ticked); the CV map again has its own title
 %   D1b, D7b Nearest Neighbour reads further off on D1's noisy
 %       wave; the method's tooltip prefers Bayly, as Help does
 % Usage: OM_APP_HEADLESS=1, MATLAB_PREFDIR set to a throw-away folder:
@@ -61,8 +60,8 @@ inner = @(cv) median(reshape(cv(13:end - 12, 13:end - 12, 3), [], 1), 'omitnan')
 v_def = inner(rabbit_cv_map.bayly(rabbit_cv_map.median3(act, V), S, V, 3, rabbit_cv_map.two_frames(fps)));
 v_old = inner(rabbit_cv_map.bayly(act, S, V, 3, 6));
 check('D1', v_def >= 0.45 && v_def <= 0.55, sprintf('0.5 m/s wave, 4 ms noise: %.3f m/s with the defaults, %.3f without', v_def, v_old));
-% Help calls Nearest Neighbour noise-sensitive and prefers Bayly; on the
-% same noisy wave it reads further from 0.5 m/s
+% Help calls Nearest Neighbour noise-sensitive; on the same noisy wave it
+% reads further from 0.5 m/s
 v_nn = inner(rabbit_cv_map.nearest(act, S, V, fps));
 check('D1b', abs(v_nn - 0.5) > abs(v_def - 0.5), sprintf('0.5 m/s wave, 4 ms noise: Nearest Neighbour %.3f m/s, Bayly defaults %.3f', v_nn, v_def));
 
@@ -128,8 +127,7 @@ check('D4', isequaln(cv_app, ref) && contains(h, 'Smoothing: none') && contains(
     strcmp(a.TimemaxmsEditFieldLabel.Text, 'Time max (ms)'), h);
 
 %% D7: the CV tab's wording
-% the method dropdown's tooltip says what each method does, with no
-% preference and no noise claim
+% Tooltip says what each method does, no preference or noise claim
 tip7 = strjoin(cellstr(a.CV_method.Tooltip), ' ');
 check('D7b', contains(tip7, 'Bayly: a quadratic surface fitted within the distance max.') && ...
     contains(tip7, 'Nearest Neighbour: the 3x3 pixels around each point, unsmoothed.') && ...
@@ -179,13 +177,10 @@ check('D7', slow_ok && limits_ok && bar_ok && file_ok, sprintf(['slowest "%s" / 
     mat2str(cv_clim, 4), tip));
 
 %% D9: every path that changes the main view
-% leaves a colour bar that says what its colours are: New zero on the
-% Activation Map tab keeps the CV map on screen (New zero does not change
-% CV; 02.12.2026), with its arrows and title; isolines drawn over it keep
-% it; turned off, the Activation Map tab puts the activation map on screen,
-% with the CV arrows over it only when "CV arrows on the activation map" is
-% ticked (its label, the arrows named); the CV map made again has its own
-% title
+% leaves a colour bar that names its colours: New zero (which does not
+% change CV) and isolines on keep the CV map; isolines off show the
+% activation map, the arrows over it only when "CV arrows on the activation
+% map" is ticked; the CV map made again has its own title
 want_act = {'Activation time (ms)', 'magenta arrows: conduction velocity direction (CV map)'};
 bar_of = @() reshape(cellstr(a.display.colourbar_handle.Label.String), 1, []);   % its lines, as a row
 cv_shown = @(x) ~isempty(x.display.quiver_handle) && all(isvalid(x.display.quiver_handle));   % the arrows are on

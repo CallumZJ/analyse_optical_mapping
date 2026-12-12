@@ -2,12 +2,10 @@ function probe_apd_store
 %% Probe: Generate map keeps the APD map beside the activation map
 % Collin Snitchler
 % 03.12.2026
-% D50: an APD map (Type APD) must exist before a run, and a run projects
-% the activation map and the APD map both. Generate map shows every type in
-% activation_map, so the APD map is also kept as processed_data.apd_map
-% (rabbit_apd_map), and the activation map it replaced as activation_kept.
-% Checks (headless, synthetic recording: 16 x 16 pixels, 120 frames at
-% 1000 fps, one AP per pixel, later column by column):
+% A run projects both maps, but Generate map shows every type in
+% activation_map, so the APD map is kept as processed_data.apd_map
+% (rabbit_apd_map) and the replaced activation map as activation_kept.
+% Checks (headless; 16 x 16 pixels, 120 frames at 1000 fps, one AP per pixel):
 %   S1 Type Activation time, then Type APD (80 %): the APD is shown and
 %      kept with its record (APD %, methods, size); the activation map is
 %      kept with its zero record; a run would take that activation map

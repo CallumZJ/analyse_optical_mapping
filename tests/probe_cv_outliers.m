@@ -117,8 +117,7 @@ for k = 1:2
     [~, cap{k}] = tab.viewer_cv_caption(fig, p);
     delete(fig);
 end
-% the caption's sentence is a WARN (S10) and gives no
-% reporting advice (no "for reporting, use the Results box")
+% The caption's sentence is a WARN (S10) with no reporting advice
 want_o3 = ['WARN ' words_b(10, 2, p99(vals), 'faces shown')];
 check('O3', any(strcmp(cap{1}, want_o3)) && ~any(contains(cap{2}, 'outliers present')) && ...
     ~any(contains(cap{1}, 'for reporting, use the Results box')), ...
